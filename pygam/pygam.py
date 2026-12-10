@@ -2641,6 +2641,24 @@ class LogisticGAM(GAM):
         # ignore any variables
         self._exclude += ["distribution", "link"]
 
+    def fit(self, X, y, weights=None):
+        """
+        Fit the LogisticGAM, accepting any two class labels.
+
+        Labels are encoded via their sorted unique values and exposed as
+        ``classes_`` (#578).
+        """
+        y = np.asarray(y).ravel()
+        uniques = np.unique(y)
+        if uniques.size != 2:
+            raise ValueError(
+                "LogisticGAM requires exactly 2 classes, "
+                f"but found {uniques.size}: {uniques[:10]}"
+            )
+        self.classes_ = uniques
+        y_encoded = (y == uniques[1]).astype("float64")
+        return super(LogisticGAM, self).fit(X, y_encoded, weights)
+
     def accuracy(self, X=None, y=None, mu=None):
         """
         Computes the accuracy of the LogisticGAM.
@@ -2661,6 +2679,8 @@ class LogisticGAM(GAM):
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
 
+        if y is not None and hasattr(self, "classes_"):
+            y = (np.asarray(y) == self.classes_[1]).astype("float64")
         y = check_y(y, self.link, self.distribution, verbose=self.verbose)
         if X is not None:
             X = check_X(
@@ -2706,9 +2726,10 @@ class LogisticGAM(GAM):
         Returns
         -------
         y : np.array of shape (n_samples, )
-            containing binary targets under the model
+            containing predicted labels under the model, drawn from
+            ``classes_``
         """
-        return self.predict_mu(X) > 0.5
+        return self.classes_[(self.predict_mu(X) > 0.5).astype(int)]
 
     def predict_proba(self, X):
         """
