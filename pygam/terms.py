@@ -1767,6 +1767,16 @@ class TermList(Core, MetaTermMixin):
         ]
         self.verbose = any([term.verbose for term in self._terms]) or self.verbose
 
+    def __sklearn_clone__(self):
+        """
+        Deepcopy this TermList under sklearn's clone protocol (#478, #340).
+
+        sklearn's clone() treats any object exposing get_params as an
+        estimator and would rebuild the TermList empty from get_params();
+        this protocol hands clone() a faithful copy instead.
+        """
+        return deepcopy(self)
+
     def __eq__(self, other):
         if isinstance(other, TermList):
             return self.info == other.info
