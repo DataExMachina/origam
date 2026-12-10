@@ -240,6 +240,9 @@ class GAM(Core, MetaTermMixin):
             if self._has_terms():
                 self._set_plurals(plural_kwargs)
             else:
+                # plurals live on the model until fit moves them onto the
+                # terms; get_params() must still report them after fit (#478)
+                self._plurals_init = dict(plural_kwargs)
                 for k, v in plural_kwargs.items():
                     setattr(self, k, v)
 
@@ -301,13 +304,35 @@ class GAM(Core, MetaTermMixin):
         Returns the model's user-facing parameters.
 
         ``terms`` is reported as the constructor specification (kept pristine
-        in ``_terms_init``) rather than the data-resolved state, so sklearn's
-        clone() rebuilds an un-fitted model (#478).
+        in ``_terms_init``) rather than the data-resolved state, and plural
+        parameters survive fit's move onto the terms via ``_plurals_init``,
+        so sklearn's clone() rebuilds the configured, un-fitted model (#478).
         """
         params = super(GAM, self).get_params(deep=deep)
         if "terms" in params and hasattr(self, "_terms_init"):
             params["terms"] = self._terms_init
+        for k, v in getattr(self, "_plurals_init", {}).items():
+            params.setdefault(k, v)
         return params
+
+    def set_params(self, deep=False, force=False, **parameters):
+        """
+        Sets the model's parameters.
+
+        ``terms`` accepts a Term, a TermList or ``'auto'``; both the
+        constructor specification and the working terms are updated, so the
+        change is visible to get_params()/clone() (#478).
+        """
+        if "terms" in parameters:
+            terms = parameters["terms"]
+            if isinstance(terms, Term):
+                parameters["terms"] = TermList(terms)
+            self._terms_init = deepcopy(parameters["terms"])
+            self.terms = deepcopy(parameters["terms"])
+            parameters = {k: v for k, v in parameters.items() if k != "terms"}
+            if not parameters:
+                return self
+        return super(GAM, self).set_params(deep=deep, force=force, **parameters)
 
     def _validate_params(self):
         """Method to sanitize model parameters.
@@ -2594,18 +2619,31 @@ class GAM(Core, MetaTermMixin):
                     "cov": data["stat__cov"],
                     "se": data["stat__se"],
                 }
-        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
             raise ValueError(f"{path} is not a valid pyGAM archive") from error
 
+        if not isinstance(meta, dict):
+            raise ValueError(f"{path} is not a valid pyGAM archive")
+        try:
+            class_name = meta["class"]
+            classes_meta = meta["classes_"]
+            term_knots = meta["term_knots"]
+            statistics_meta = meta["statistics"]
+            params = meta["params"]
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+        if not isinstance(class_name, str):
+            raise ValueError(f"{path} is not a valid pyGAM archive")
+
         if cls is not GAM:
-            if meta["class"] != cls.__name__:
+            if class_name != cls.__name__:
                 raise ValueError(
-                    f"archive holds a {meta['class']}, "
+                    f"archive holds a {class_name}, "
                     f"but {cls.__name__}.load was called"
                 )
-        else:
+        elif class_name != cls.__name__:
             # GAM.load dispatches to the saved model's class (#491)
-            registry = {cls.__name__: cls}
+            registry = {}
 
             def _collect(klass):
                 for subklass in klass.__subclasses__():
@@ -2613,9 +2651,9 @@ class GAM(Core, MetaTermMixin):
                     _collect(subklass)
 
             _collect(cls)
-            if meta["class"] not in registry:
-                raise ValueError(f"archive holds unknown model class {meta['class']}")
-            return registry[meta["class"]].load(path)
+            if class_name not in registry:
+                raise ValueError(f"archive holds unknown model class {class_name}")
+            return registry[class_name].load(path)
 
         try:
             distribution = DISTRIBUTIONS[meta["distribution"]["name"]]()
@@ -2624,30 +2662,29 @@ class GAM(Core, MetaTermMixin):
             link = LINKS[meta["link"]]()
             terms = TermList.build_from_info(meta["terms"])
 
-            gam = cls(terms=terms, callbacks=meta["callbacks"], **meta["params"])
+            gam = cls(terms=terms, callbacks=meta["callbacks"], **params)
+            # compiled knots belong to the working copy only: _terms_init
+            # stays the pristine constructor spec built above
+            _restore_knots(gam.terms, term_knots)
+            gam.distribution = distribution
+            gam.link = link
+            gam._validate_params()
         except (KeyError, TypeError, ValueError, RecursionError) as error:
             raise ValueError(f"{path} is not a valid pyGAM archive") from error
 
-        # compiled knots belong to the working copy only: _terms_init stays
-        # the pristine constructor spec built above
-        _restore_knots(gam.terms, meta["term_knots"])
-        gam.distribution = distribution
-        gam.link = link
-        gam._validate_params()
-
-        if len(coef_) != gam.terms.n_coefs:
+        if coef_.ndim != 1 or len(coef_) != gam.terms.n_coefs:
             raise ValueError(
-                f"archive is inconsistent: {len(coef_)} coefficients "
+                f"archive is inconsistent: {coef_.shape} coefficients "
                 f"for {gam.terms.n_coefs} term coefficients"
             )
         gam.coef_ = coef_
-        if meta["classes_"] is not None:
-            if len(meta["classes_"]) != 2:
+        if classes_meta is not None:
+            if not isinstance(classes_meta, (list, tuple)) or len(classes_meta) != 2:
                 raise ValueError(
                     "archive is inconsistent: classes_ must hold exactly 2 labels"
                 )
-            gam.classes_ = np.asarray(meta["classes_"])
-        gam.statistics_ = {**meta["statistics"], **stats_arrays}
+            gam.classes_ = np.asarray(classes_meta)
+        gam.statistics_ = {**statistics_meta, **stats_arrays}
         gam.logs_ = defaultdict(list)
         return gam
 
