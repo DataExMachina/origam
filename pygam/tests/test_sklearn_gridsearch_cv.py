@@ -35,8 +35,11 @@ def test_gridsearchcv_logistic_gam():
     assert set(np.unique(gs.predict(X))) <= {0, 1}
 
 
-def test_gridsearchcv_nested_lam_routing():
+def test_gridsearchcv_nested_terms_routing():
     X, y = _data()
     gs = GridSearchCV(LinearGAM(s(0)), {"terms__n_splines": [10, 20]})
     gs.fit(X, y)
-    assert gs.best_params_["terms__n_splines"] in [10, 20]
+    best = gs.best_params_["terms__n_splines"]
+    assert [t.n_splines for t in gs.best_estimator_.terms if not t.isintercept] == [
+        best
+    ]

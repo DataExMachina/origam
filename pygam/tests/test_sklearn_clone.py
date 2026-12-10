@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from sklearn.base import clone
+from sklearn.compose import TransformedTargetRegressor
 
 from pygam import LinearGAM, LogisticGAM, s
 
@@ -50,3 +51,27 @@ def test_clone_then_fit_on_different_data():
     X2 = rng.uniform(0, 1, 200)[:, None]
     y2 = np.cos(4 * np.pi * X2[:, 0]) + rng.normal(0, 0.1, 200)
     clone(gam).fit(X2, y2)  # must not raise
+
+
+def test_clone_preserves_constructor_plurals():
+    """get_params must round-trip the full constructor config, plurals
+    included (#478)."""
+    gam = LinearGAM(s(0), lam=5.0)
+    c = clone(gam)
+    assert [t.lam for t in c.terms if not t.isintercept] == [[5.0]]
+
+
+def test_ttr_respects_constructor_lam():
+    """Two differently-smoothed base estimators must fit differently
+    through sklearn wrappers."""
+    rng = np.random.default_rng(0)
+    X = rng.uniform(0, 1, 80)[:, None]
+    y = np.sin(2 * np.pi * X[:, 0]) + rng.normal(0, 0.5, 80)
+
+    stiff = TransformedTargetRegressor(
+        regressor=LinearGAM(s(0), lam=1e4), inverse_func=None
+    ).fit(X, y)
+    loose = TransformedTargetRegressor(
+        regressor=LinearGAM(s(0), lam=1e-4), inverse_func=None
+    ).fit(X, y)
+    assert not np.allclose(stiff.predict(X), loose.predict(X))

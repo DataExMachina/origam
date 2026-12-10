@@ -1,6 +1,5 @@
 """sklearn >= 1.6 estimator tags protocol tests (#481, #422)."""
 
-import numpy as np
 from sklearn.utils import Tags
 
 from pygam import LinearGAM, LogisticGAM, PoissonGAM, s

@@ -30,8 +30,9 @@ def test_save_load_roundtrip_predictions(fitted_linear, tmp_path):
     assert np.isclose(loaded.statistics_["AIC"], gam.statistics_["AIC"])
 
 
-def test_save_load_logistic_classes(fitted_linear, tmp_path):
-    _, X, _ = fitted_linear
+def test_save_load_logistic_classes(tmp_path):
+    rng = np.random.default_rng(1)
+    X = rng.uniform(0, 1, 80)[:, None]
     y = np.where(X[:, 0] > 0.5, "yes", "no")
     gam = LogisticGAM(s(0)).fit(X, y)
     path = tmp_path / "clf.gam"
@@ -49,12 +50,11 @@ def test_saved_file_contains_no_pickle(tmp_path, fitted_linear):
     gam.save(path)
 
     with np.load(path, allow_pickle=False) as data:
-        json.loads(str(data["meta"]))  # metadata is plain json
+        json.loads(str(data["meta"]))
         assert "coef_" in data
 
 
-def test_save_unfitted_raises(fitted_linear, tmp_path):
-    _, _, _ = fitted_linear
+def test_save_unfitted_raises(tmp_path):
     with pytest.raises(AttributeError, match="fit first"):
         LinearGAM(s(0)).save(tmp_path / "unfitted.gam")
 

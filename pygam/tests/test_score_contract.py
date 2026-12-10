@@ -11,7 +11,6 @@ def test_linear_gam_score_is_explained_deviance():
     y = np.sin(2 * np.pi * X[:, 0]) + rng.normal(0, 0.1, 80)
     gam = LinearGAM(s(0)).fit(X, y)
 
-    assert hasattr(gam, "score")
     score = gam.score(X, y)
     assert np.isscalar(score) or np.ndim(score) == 0
     assert -0.1 <= score <= 1.0

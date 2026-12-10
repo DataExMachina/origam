@@ -118,7 +118,7 @@ def _collect_knots(terms):
 
 def _restore_knots(terms, state):
     """Assign saved compiled edge knots back onto (reconstructed) terms."""
-    for term, knots in zip(terms, state):
+    for term, knots in zip(terms, state, strict=True):
         if hasattr(term, "_terms"):
             _restore_knots(term._terms, knots)
         elif knots is not None:
@@ -215,12 +215,6 @@ class GAM(Core, MetaTermMixin):
         self.terms = TermList(terms) if isinstance(terms, Term) else terms
         self.fit_intercept = fit_intercept
 
-        # sklearn estimators must not mutate constructor params: fit-time
-        # resolution (compile) works on a copy, and get_params() reports the
-        # object the constructor received, pristine (#478)
-        self._terms_init = self.terms
-        self.terms = deepcopy(self.terms)
-
         # collect plural kwargs: they are distributed after the internal
         # settings below, once _term_location is available (#230)
         plural_kwargs = {}
@@ -248,6 +242,14 @@ class GAM(Core, MetaTermMixin):
             else:
                 for k, v in plural_kwargs.items():
                     setattr(self, k, v)
+
+        # sklearn estimators must not mutate constructor params: get_params()
+        # reports the fully-resolved constructor spec (plurals included) via
+        # _terms_init, and fit-time resolution (compile) works on a copy
+        # (#478). Keeping _terms_init as the received object also satisfies
+        # sklearn's clone() identity round-trip.
+        self._terms_init = self.terms
+        self.terms = deepcopy(self.terms)
 
         # call super and exclude any variables
         super(GAM, self).__init__()
@@ -2518,7 +2520,7 @@ class GAM(Core, MetaTermMixin):
             callbacks.append(callback._name)
 
         statistics = {
-            k: _jsonable(self.statistics_[k])
+            k: _jsonable(self.statistics_.get(k))
             for k in (
                 "n_samples",
                 "m_features",
@@ -2603,7 +2605,7 @@ class GAM(Core, MetaTermMixin):
                 )
         else:
             # GAM.load dispatches to the saved model's class (#491)
-            registry = {}
+            registry = {cls.__name__: cls}
 
             def _collect(klass):
                 for subklass in klass.__subclasses__():
@@ -2615,23 +2617,38 @@ class GAM(Core, MetaTermMixin):
                 raise ValueError(f"archive holds unknown model class {meta['class']}")
             return registry[meta["class"]].load(path)
 
-        distribution = DISTRIBUTIONS[meta["distribution"]["name"]]()
-        if meta["distribution"]["scale"] is not None:
-            distribution.scale = meta["distribution"]["scale"]
-        link = LINKS[meta["link"]]()
-        terms = TermList.build_from_info(meta["terms"])
-        _restore_knots(terms, meta["term_knots"])
+        try:
+            distribution = DISTRIBUTIONS[meta["distribution"]["name"]]()
+            if meta["distribution"]["scale"] is not None:
+                distribution.scale = meta["distribution"]["scale"]
+            link = LINKS[meta["link"]]()
+            terms = TermList.build_from_info(meta["terms"])
 
-        gam = cls(terms=terms, callbacks=meta["callbacks"], **meta["params"])
+            gam = cls(terms=terms, callbacks=meta["callbacks"], **meta["params"])
+        except (KeyError, TypeError, ValueError, RecursionError) as error:
+            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+
+        # compiled knots belong to the working copy only: _terms_init stays
+        # the pristine constructor spec built above
+        _restore_knots(gam.terms, meta["term_knots"])
         gam.distribution = distribution
         gam.link = link
         gam._validate_params()
+
+        if len(coef_) != gam.terms.n_coefs:
+            raise ValueError(
+                f"archive is inconsistent: {len(coef_)} coefficients "
+                f"for {gam.terms.n_coefs} term coefficients"
+            )
         gam.coef_ = coef_
-        gam.statistics_ = {**meta["statistics"], **stats_arrays}
         if meta["classes_"] is not None:
+            if len(meta["classes_"]) != 2:
+                raise ValueError(
+                    "archive is inconsistent: classes_ must hold exactly 2 labels"
+                )
             gam.classes_ = np.asarray(meta["classes_"])
+        gam.statistics_ = {**meta["statistics"], **stats_arrays}
         gam.logs_ = defaultdict(list)
-        gam._terms_init = deepcopy(gam.terms)
         return gam
 
 
