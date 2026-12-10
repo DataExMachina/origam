@@ -255,10 +255,11 @@ def test_set_params_with_external_param():
 
 def test_set_params_with_phony_param():
     """
-    test set_params should not set any phony param
+    test set_params should reject phony params (sklearn contract, #580)
     """
     gam = GAM()
-    gam.set_params(cat=420)
+    with pytest.raises(ValueError, match="cat"):
+        gam.set_params(cat=420)
     assert not hasattr(gam, "cat")
 
 

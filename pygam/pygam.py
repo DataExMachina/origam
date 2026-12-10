@@ -1219,8 +1219,12 @@ class GAM(Core, MetaTermMixin):
         if self.distribution._known_scale:
             # scale is known, use UBRE
             scale = self.distribution.scale
+            # logical, not bitwise, negation: ~True is -2, which shifted
+            # the score by 2 * scale (#592)
             UBRE = (
-                1.0 / n * dev - (~add_scale) * (scale) + 2.0 * gamma / n * edof * scale
+                1.0 / n * dev
+                - (not add_scale) * (scale)
+                + 2.0 * gamma / n * edof * scale
             )
         else:
             # scale unknown, use GCV
