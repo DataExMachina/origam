@@ -582,9 +582,10 @@ class InvGaussDist(Distribution):
         if weights is None:
             weights = np.ones_like(mu)
         gamma = weights / self.scale
-        # scipy's invgauss(mean=mu_s, scale=s) has mean s * mu_s and shape
-        # s * mu_s**2; matching the GLM Wald density with mean mu and
-        # dispersion phi / w requires mu_s = mu / gamma and s = gamma
+        # scipy's invgauss(mu_s, scale=s) is a Wald distribution with mean
+        # s * mu_s and Wald shape lambda = s; the GLM Wald density with mean
+        # mu and dispersion phi / w has lambda = 1 / (phi / w) = gamma, hence
+        # scale=gamma and mu_s=mu/gamma
         return sp.stats.invgauss.logpdf(y, mu / gamma, scale=gamma)
 
     @divide_weights

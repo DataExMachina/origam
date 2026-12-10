@@ -83,6 +83,10 @@ def validate_callback(callback):
     assert hasattr(callback, "on_loop_start") or hasattr(callback, "on_loop_end"), (
         "callback must have `on_loop_start` or `on_loop_end` method"
     )
+    # class decoration (isinstance(callback, type)) installs on the class
+    # itself; instance validation installs on the instance's class so
+    # binding happens at call time and deepcopy'd copies stay self-contained
+    target = callback if isinstance(callback, type) else type(callback)
     for name in ("on_loop_start", "on_loop_end"):
         method = getattr(callback, name, None)
         if method is None:
@@ -90,9 +94,11 @@ def validate_callback(callback):
         func = getattr(method, "__func__", method)
         if getattr(func, "_is_validated", False):
             continue
-        wrapped = validate_callback_data(method)
+        # wrap the plain function, never the bound method: a bound-method
+        # wrapper would pin its closure to this instance (#573)
+        wrapped = validate_callback_data(func)
         wrapped._is_validated = True
-        setattr(callback, name, wrapped)
+        setattr(target, name, wrapped)
     return callback
 
 

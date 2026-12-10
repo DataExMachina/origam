@@ -827,12 +827,10 @@ class GAM(Core, MetaTermMixin):
             if diff < self.tol:
                 break
 
-        # per-coefficient effective dof: diag of the symmetric shrinkage
-        # V (U1' U1) V' in the whitened coordinates of the stacked [R; E]
-        # system, where U1' = U[:min_n_m, :] keeps all m columns. The matrix
-        # is symmetric PSD with eigenvalues in [0, 1] and the same trace as
-        # the total edof, and it has one entry per coefficient even when the
-        # fit is rank-deficient (n < m), where the old cropped statistic was
+        # per-coefficient effective dof: diag of the symmetric PSD shrinkage
+        # V (U1' U1) V' (eigenvalues in [0, 1]) with U1 = U[:min_n_m, :].
+        # Keeping all m columns gives one entry per coefficient even for
+        # rank-deficient fits (n < m), where the old cropped statistic was
         # shorter than coef_ and summary() printed an empty EDoF
         # (#545, #535, #298, #303)
         U1_full = U[:min_n_m, :]
@@ -1058,7 +1056,11 @@ class GAM(Core, MetaTermMixin):
         B : array of intermediate computations from stable optimization
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
-        U1 : cropped U matrix from SVD.
+        edof : float
+            estimated degrees of freedom
+        weights : array-like shape (n, ) or None, default: None
+            containing sample weights
+        edof_per_coef : array of per-coefficient effective dof from _pirls
 
         Returns
         -------
@@ -1790,13 +1792,8 @@ class GAM(Core, MetaTermMixin):
         data = []
 
         for i, term in enumerate(self.terms):
-            # TODO bug: if the number of samples is less than the number of coefficients
-            # we cant get the edof per term
-            if len(self.statistics_["edof_per_coef"]) == len(self.coef_):
-                idx = self.terms.get_coef_indices(i)
-                edof = np.round(self.statistics_["edof_per_coef"][idx].sum(), 1)
-            else:
-                edof = ""
+            idx = self.terms.get_coef_indices(i)
+            edof = np.round(self.statistics_["edof_per_coef"][idx].sum(), 1)
 
             term_data = {
                 "feature_func": repr(term),
@@ -2648,7 +2645,33 @@ class LogisticGAM(GAM):
         Labels are encoded via their sorted unique values and exposed as
         ``classes_`` (#578).
         """
+        y_encoded = self._encode_labels(y)
+        return super(LogisticGAM, self).fit(X, y_encoded, weights)
+
+    def gridsearch(self, X, y, *args, **kwargs):
+        """
+        Encode raw labels before GAM.gridsearch validates the response (#578).
+        """
+        y_encoded = self._encode_labels(y)
+        classes_ = self.classes_
+        result = super(LogisticGAM, self).gridsearch(X, y_encoded, *args, **kwargs)
+        # candidates re-fit on the encoded labels, which resets classes_;
+        # restore the labels this search was run against
+        self.classes_ = classes_
+        return result
+
+    def _encode_labels(self, y):
+        """
+        Encode raw two-class labels as 0/1 floats, storing them as ``classes_``.
+
+        Raises
+        ------
+        ValueError
+            if the labels are not finite or do not form exactly 2 classes
+        """
         y = np.asarray(y).ravel()
+        if np.issubdtype(y.dtype, np.floating) and not np.isfinite(y).all():
+            raise ValueError("y data must not contain NaN or Inf")
         uniques = np.unique(y)
         if uniques.size != 2:
             raise ValueError(
@@ -2656,8 +2679,7 @@ class LogisticGAM(GAM):
                 f"but found {uniques.size}: {uniques[:10]}"
             )
         self.classes_ = uniques
-        y_encoded = (y == uniques[1]).astype("float64")
-        return super(LogisticGAM, self).fit(X, y_encoded, weights)
+        return (y == uniques[1]).astype("float64")
 
     def accuracy(self, X=None, y=None, mu=None):
         """

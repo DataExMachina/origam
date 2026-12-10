@@ -454,7 +454,17 @@ def check_param(param, param_name, dtype, constraint=None, iterable=True, max_de
         raise TypeError(msg)
 
     # check param is correct dtype
-    if not (param_dt == np.array(flatten(param)).astype(float)).all():
+    try:
+        values = np.array(flatten(param)).astype(float)
+    except (TypeError, ValueError):
+        raise TypeError(msg)
+    if param_dt.size == 0:
+        # empty iterables would pass every comparison vacuously
+        raise TypeError(msg)
+    if not (param_dt == values).all():
+        raise TypeError(msg)
+    if not np.all(np.isfinite(values)):
+        # inf passes dtype and bound checks, then fails deep inside PIRLS
         raise TypeError(msg)
 
     # check constraint
@@ -462,7 +472,10 @@ def check_param(param, param_name, dtype, constraint=None, iterable=True, max_de
         compact = constraint.replace(" ", "")
         for symbol, op in _CONSTRAINT_OPERATORS.items():
             if compact.startswith(symbol):
-                bound = float(compact[len(symbol) :])
+                try:
+                    bound = float(compact[len(symbol) :])
+                except ValueError:
+                    raise ValueError(f"unsupported constraint: {constraint}")
                 if not np.all(op(param_dt, bound)):
                     raise ValueError(msg)
                 break

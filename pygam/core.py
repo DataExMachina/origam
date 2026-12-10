@@ -198,7 +198,15 @@ class Core:
                         f"unknown parameter: {parameter} "
                         f"(no attribute {parent_name})"
                     )
-                setattr(getattr(self, parent_name), sub_name, value)
+                parent = getattr(self, parent_name)
+                admissible_sub = list(getattr(parent, "_plural", [])) + [
+                    k
+                    for k in vars(parent)
+                    if not k.startswith("_") and k[-1] != "_"
+                ]
+                if sub_name not in admissible_sub and not hasattr(parent, sub_name):
+                    raise ValueError(f"unknown parameter: {parameter}")
+                setattr(parent, sub_name, value)
             elif (
                 parameter in param_names
                 or force

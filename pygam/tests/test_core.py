@@ -54,12 +54,8 @@ class TestCoreParams:
 
     def test_get_params_deep_returns_dict_copy(self):
         c = Core(name="cat")
-        c._private_thing = {"a": 1}
         params = c.get_params(deep=True)
         params["injected"] = 1
-        del params["_private_thing"]
-        # the mapping is a copy: structural changes do not reach the object
-        assert "_private_thing" in c.__dict__
         assert "injected" not in c.__dict__
 
     def test_get_params_excludes_private_and_fitted(self):

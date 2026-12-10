@@ -10,7 +10,7 @@ import numpy as np
 from pygam import GAM, f, s
 
 
-def _X_y(coding):
+def _X_y():
     rng = np.random.default_rng(0)
     n = 200
     x1 = rng.uniform(0, 1, n)
@@ -20,7 +20,7 @@ def _X_y(coding):
 
 
 def test_partial_dependence_categories_without_zero_one_hot():
-    X, y = _X_y("one-hot")
+    X, y = _X_y()
     gam = GAM(s(0) + f(1, coding="one-hot")).fit(X, y)
     pdep = gam.partial_dependence(term=1)
     assert pdep.shape == (100,)
@@ -28,7 +28,7 @@ def test_partial_dependence_categories_without_zero_one_hot():
 
 
 def test_partial_dependence_categories_without_zero_dummy():
-    X, y = _X_y("dummy")
+    X, y = _X_y()
     gam = GAM(s(0) + f(1, coding="dummy")).fit(X, y)
     pdep = gam.partial_dependence(term=1)
     assert pdep.shape == (100,)
