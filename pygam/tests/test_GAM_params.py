@@ -4,10 +4,12 @@ import pytest
 from pygam import (
     LinearGAM,
     LogisticGAM,
+    f,
     intercept,
     l,
     s,
 )
+from pygam.terms import SplineTerm
 
 
 def test_lam_non_neg_array_like(cake_X_y):
@@ -108,7 +110,33 @@ class TestRegressions:
         gam = LinearGAM(n_splines=np.arange(9, 10)[0]).fit(X, y)
         assert gam._is_fitted
 
+    def test_categorical_gets_own_n_splines(self, wage_X_y):
+        """
+        #440: categorical dtypes get their own number of splines
+        (one per unique category)
+        """
+        X, y = wage_X_y
+        gam = LinearGAM(s(0) + s(1) + f(2)).fit(X, y)
+        assert gam.dtype[2] == "categorical"
+        factor_term = [t for t in gam.terms if not t.isintercept][-1]
+        assert factor_term.n_splines == len(np.unique(X[:, 2]))
 
-# TODO categorical dtypes get no fit linear even if fit linear TRUE
-# TODO categorical dtypes get their own number of splines
-# TODO can force continuous dtypes on categorical vars if wanted
+    def test_dtype_can_be_forced_per_term(self, wage_X_y):
+        """
+        #440: a term's dtype can be forced, whatever the feature looks like
+        """
+        X, y = wage_X_y
+        gam = LinearGAM(SplineTerm(feature=0, dtype="categorical")).fit(X, y)
+        assert gam.dtype[0] == "categorical"
+
+        gam = LinearGAM(SplineTerm(feature=1, dtype="numerical", n_splines=5)).fit(
+            X, y
+        )
+        assert gam.dtype[0] == "numerical"
+        assert gam._is_fitted
+
+
+# NOTE (#440): the remaining TODO semantics ("categorical dtypes get no fit
+# linear even if fit_linear TRUE" and dtype interaction with LinearTerm,
+# which currently flips the feature dtype to numerical) need a maintainer
+# decision before they can be pinned as expected behavior.
