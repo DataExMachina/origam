@@ -448,36 +448,70 @@ class MetaTermMixin:
 
     def __setattr__(self, name, value):
         if self._has_terms() and name in self._super_get("_plural"):
-            # get the total number of arguments
-            size = np.atleast_1d(flatten(getattr(self, name))).size
-
-            # check shapes
-            if isiterable(value):
-                value = flatten(value)
-                if len(value) != size:
-                    raise ValueError(
-                        f"Expected {name} to have length {size}, but found {name} = {value}"
-                    )
-            else:
-                value = [value] * size
-
-            # now set each term's sequence of arguments
-            for term in self._get_terms()[::-1]:
-                # skip intercept
-                if term.isintercept:
-                    continue
-
-                # how many values does this term get?
-                n = np.atleast_1d(getattr(term, name)).size
-
-                # get the next n values and set them on this term
-                vals = [value.pop() for _ in range(n)][::-1]
-                setattr(term, name, vals[0] if n == 1 else vals)
-
-                term._validate_arguments()
-
+            self._distribute_plural(name, value, validate=True)
             return
         super(MetaTermMixin, self).__setattr__(name, value)
+
+    def _distribute_plural(self, name, value, validate=True):
+        """
+        Distribute a plural parameter's values over the sub-terms.
+
+        Parameters
+        ----------
+        name : str
+            plural parameter name, e.g. ``lam``
+        value : float or iterable of floats
+            value(s) to distribute
+        validate : boolean, default: True
+            whether to validate each term immediately after setting its
+            values. Set to False when distributing several plural
+            parameters at once (see _set_plurals)
+        """
+        # get the total number of arguments
+        size = np.atleast_1d(flatten(getattr(self, name))).size
+
+        # check shapes
+        if isiterable(value):
+            value = flatten(value)
+            if len(value) != size:
+                raise ValueError(
+                    f"Expected {name} to have length {size}, but found {name} = {value}"
+                )
+        else:
+            value = [value] * size
+
+        # now set each term's sequence of arguments
+        for term in self._get_terms()[::-1]:
+            # skip intercept
+            if term.isintercept:
+                continue
+
+            # how many values does this term get?
+            n = np.atleast_1d(getattr(term, name)).size
+
+            # get the next n values and set them on this term
+            vals = [value.pop() for _ in range(n)][::-1]
+            setattr(term, name, vals[0] if n == 1 else vals)
+
+            if validate:
+                term._validate_arguments()
+
+    def _set_plurals(self, plural_kwargs):
+        """
+        Distribute several plural parameters, then validate each term once.
+
+        Validation happens against the final state of all plural parameters,
+        so combinations that are jointly valid but transiently invalid
+        (e.g. a small n_splines distributed before a matching low
+        spline_order, issue #230) do not raise.
+        """
+        for name, value in plural_kwargs.items():
+            self._distribute_plural(name, value, validate=False)
+
+        for term in self._get_terms():
+            if term.isintercept:
+                continue
+            term._validate_arguments()
 
     def __getattr__(self, name):
         if self._has_terms() and name in self._super_get("_plural"):

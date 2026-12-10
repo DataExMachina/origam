@@ -178,10 +178,13 @@ class GAM(Core, MetaTermMixin):
         self.terms = TermList(terms) if isinstance(terms, Term) else terms
         self.fit_intercept = fit_intercept
 
+        # collect plural kwargs: they are distributed after the internal
+        # settings below, once _term_location is available (#230)
+        plural_kwargs = {}
         for k, v in kwargs.items():
             if k not in self._plural:
                 raise TypeError(f"__init__() got an unexpected keyword argument {k}")
-            setattr(self, k, v)
+            plural_kwargs[k] = v
 
         # internal settings
         self._constraint_lam = 1e9  # regularization intensity for constraints
@@ -190,6 +193,18 @@ class GAM(Core, MetaTermMixin):
         # self._opt = 0 # use 0 for numerically stable optimizer, 1 for naive
         self._term_location = "terms"  # for locating sub terms
         # self._include = ['lam']
+
+        # batch plural kwargs: distribute all of them, then validate each
+        # term once against the final state (#230). Runs after
+        # _term_location is set so _has_terms() can find the sub-terms;
+        # with terms='auto' the plurals are stored on the model and moved
+        # onto the terms in _validate_data_dep_params, as before
+        if plural_kwargs:
+            if self._has_terms():
+                self._set_plurals(plural_kwargs)
+            else:
+                for k, v in plural_kwargs.items():
+                    setattr(self, k, v)
 
         # call super and exclude any variables
         super(GAM, self).__init__()
