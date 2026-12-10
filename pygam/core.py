@@ -203,16 +203,18 @@ class Core:
                     sub_params = vars(parent)
                 except TypeError:
                     sub_params = {}
-                admissible_sub = list(getattr(parent, "_plural", [])) + [
+                parent_plural = list(getattr(parent, "_plural", []))
+                admissible_sub = parent_plural + [
                     k
                     for k in sub_params
                     if not k.startswith("_") and k[-1] != "_"
                 ]
-                # same admissibility rule as the top level: no private or
-                # fitted attributes, no method names
-                if (
-                    sub_name not in admissible_sub
-                    or sub_name != sub_name.strip("_")
+                # stricter than the top level: no private or fitted
+                # attributes, no method names; force does not bypass this.
+                # documented _plural names keep their trailing underscores
+                if sub_name not in admissible_sub or (
+                    sub_name != sub_name.strip("_")
+                    and sub_name not in parent_plural
                 ):
                     raise ValueError(f"unknown parameter: {parameter}")
                 setattr(parent, sub_name, value)

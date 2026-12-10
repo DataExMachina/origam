@@ -2113,7 +2113,10 @@ class GAM(Core, MetaTermMixin):
             return self
 
         # copy over the best
-        if keep_best:
+        # skipping when self is already the best is behavior-neutral (the
+        # update installs a value-identical deepcopy) and keeps object
+        # identity meaningful for subclasses that track state adoption
+        if keep_best and best_model is not self:
             # wholesale state copy: get_params no longer exposes fitted state,
             # and __dict__ of a fitted clone is internally consistent
             self.__dict__.update(deepcopy(best_model).__dict__)
@@ -2652,10 +2655,11 @@ class LogisticGAM(GAM):
         y_encoded, uniques = self._encode_labels(y)
         classes_before = getattr(self, "classes_", None)
         result = super(LogisticGAM, self).gridsearch(X, y_encoded, *args, **kwargs)
-        # self's fitted state is replaced only when keep_best adopted a
-        # candidate, whose classes_ were reset to [0, 1] by refitting on the
-        # encoded labels. Identity comparison tells that copy apart from an
-        # untouched model (keep_best=False / no viable candidate).
+        # keep_best=True installs a deepcopy of the best model's state (and is
+        # skipped entirely when self itself is the best), so an adopted
+        # candidate always arrives with a fresh classes_ array holding [0, 1]
+        # from the encoded refit. Restore the raw labels on that identity
+        # change; keep_best=False and self-win leave the original array.
         if self._is_fitted and getattr(self, "classes_", None) is not classes_before:
             self.classes_ = uniques
         return result
@@ -2676,8 +2680,10 @@ class LogisticGAM(GAM):
             if the labels contain NaN/None or do not form exactly 2 classes
         """
         y = np.asarray(y).ravel()
+        if y.dtype == object and any(v is None for v in y):
+            raise ValueError("y data must not contain None")
         if np.any(y != y):
-            # NaN/None in any dtype, including object arrays (#578)
+            # NaN in any dtype, including object arrays (#578)
             raise ValueError("y data must not contain NaN")
         if np.issubdtype(y.dtype, np.floating) and not np.isfinite(y).all():
             raise ValueError("y data must not contain Inf")

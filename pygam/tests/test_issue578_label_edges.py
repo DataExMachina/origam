@@ -48,3 +48,25 @@ def test_gridsearch_keep_best_false_leaves_model_untouched():
     )
     assert list(gam.classes_) == classes_before
     assert np.allclose(gam.coef_, coef_before)
+
+
+def test_gridsearch_warm_start_win_keeps_labels():
+    """A fitted model that wins its own search must not be relabeled (#578)."""
+    X, y = _X_ystrings()
+    gam = LogisticGAM(s(0)).fit(X, y)
+    coef_before = gam.coef_.copy()
+    classes_before = list(gam.classes_)
+
+    # negative lam fails validation, so every candidate is skipped and
+    # self is the best model
+    gam.gridsearch(
+        X,
+        np.where(y == "yes", "cat", "dog"),
+        lam=[-1.0, -2.0],
+        keep_best=True,
+        progress=False,
+    )
+    assert list(gam.classes_) == classes_before
+    assert np.allclose(gam.coef_, coef_before)
+    # the model's own training labels still score
+    assert 0.0 <= gam.accuracy(X, y) <= 1.0
