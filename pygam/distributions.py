@@ -43,12 +43,32 @@ class Distribution(Core):
 
     __metaclass__ = ABCMeta
 
+    # support of the response values; private so it never enters get_params.
+    # _domain_open flags whether the lower/upper bound is exclusive.
+    _domain = (-np.inf, np.inf)
+    _domain_open = (False, False)
+    _domain_str = "(-inf, inf)"
+
     def __init__(self, name=None, scale=None):
         self.scale = scale
         self._known_scale = self.scale is not None
         super(Distribution, self).__init__(name=name)
         if not self._known_scale:
             self._exclude += ["scale"]
+
+    def _in_domain(self, y):
+        """Boolean mask of the response values inside the distribution support."""
+        low, high = self._domain
+        low_open, high_open = self._domain_open
+        if low_open:
+            inside = y > low
+        else:
+            inside = y >= low
+        if high_open:
+            inside = inside & (y < high)
+        else:
+            inside = inside & (y <= high)
+        return inside
 
     def phi(self, y, mu, edof, weights):
         """
@@ -222,6 +242,9 @@ class BinomialDist(Distribution):
         self.levels = levels
         super(BinomialDist, self).__init__(name="binomial", scale=1.0)
         self._exclude.append("scale")
+        self._domain = (0.0, self.levels)
+        self._domain_open = (False, False)
+        self._domain_str = "[0, {}]".format(self.levels)
 
     def log_pdf(self, y, mu, weights=None):
         """
@@ -320,6 +343,9 @@ class PoissonDist(Distribution):
     def __init__(self):
         super(PoissonDist, self).__init__(name="poisson", scale=1.0)
         self._exclude.append("scale")
+        self._domain = (0.0, np.inf)
+        self._domain_open = (False, True)
+        self._domain_str = "[0, inf)"
 
     def log_pdf(self, y, mu, weights=None):
         """
@@ -425,6 +451,9 @@ class GammaDist(Distribution):
 
     def __init__(self, scale=None):
         super(GammaDist, self).__init__(name="gamma", scale=scale)
+        self._domain = (0.0, np.inf)
+        self._domain_open = (True, True)
+        self._domain_str = "(0, inf)"
 
     def log_pdf(self, y, mu, weights=None):
         """
@@ -528,6 +557,9 @@ class InvGaussDist(Distribution):
 
     def __init__(self, scale=None):
         super(InvGaussDist, self).__init__(name="inv_gauss", scale=scale)
+        self._domain = (0.0, np.inf)
+        self._domain_open = (True, True)
+        self._domain_str = "(0, inf)"
 
     def log_pdf(self, y, mu, weights=None):
         """

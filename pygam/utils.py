@@ -245,6 +245,16 @@ def check_y(y, link, dist, min_samples=1, verbose=True):
                     [float("%.2f" % np.min(y)), float("%.2f" % np.max(y))],
                 )
             )
+
+    if not np.all(dist._in_domain(y)):
+        raise ValueError(
+            "y data is not in domain of {} distribution. "
+            "Expected domain: {}, but found {}".format(
+                dist.__class__.__name__,
+                dist._domain_str,
+                [float("%.2f" % np.min(y)), float("%.2f" % np.max(y))],
+            )
+        )
     return y
 
 
