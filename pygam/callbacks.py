@@ -24,7 +24,7 @@ def validate_callback_data(method):
     @wraps(method)
     def method_wrapper(*args, **kwargs):
         """
-
+ 
         Parameters
         ----------
         *args
@@ -34,7 +34,9 @@ def validate_callback_data(method):
         -------
         method's output
         """
-        expected = method.__code__.co_varnames
+        # parameters only: co_varnames also contains locals assigned in the body (#596)
+        n_args = method.__code__.co_argcount + method.__code__.co_kwonlyargcount
+        expected = method.__code__.co_varnames[:n_args]
 
         # rename current gam object
         if "self" in kwargs:
@@ -69,6 +71,10 @@ def validate_callback(callback):
     """
     Validates a callback's on_loop_start and on_loop_end methods.
 
+    Idempotent: methods are wrapped exactly once (marked on the underlying
+    function), so subclass overrides are validated when they are seen, even
+    though the base class was already validated (#573).
+
     Parameters
     ----------
     callback : Callback object
@@ -77,21 +83,19 @@ def validate_callback(callback):
     -------
     validated callback
     """
-    if not (hasattr(callback, "_validated")) or callback._validated is False:
-        assert hasattr(callback, "on_loop_start") or hasattr(callback, "on_loop_end"), (
-            "callback must have `on_loop_start` or `on_loop_end` method"
-        )
-        if hasattr(callback, "on_loop_start"):
-            setattr(
-                callback,
-                "on_loop_start",
-                validate_callback_data(callback.on_loop_start),
-            )
-        if hasattr(callback, "on_loop_end"):
-            setattr(
-                callback, "on_loop_end", validate_callback_data(callback.on_loop_end)
-            )
-        setattr(callback, "_validated", True)
+    assert hasattr(callback, "on_loop_start") or hasattr(callback, "on_loop_end"), (
+        "callback must have `on_loop_start` or `on_loop_end` method"
+    )
+    for name in ("on_loop_start", "on_loop_end"):
+        method = getattr(callback, name, None)
+        if method is None:
+            continue
+        func = getattr(method, "__func__", method)
+        if getattr(func, "_is_validated", False):
+            continue
+        wrapped = validate_callback_data(method)
+        wrapped._is_validated = True
+        setattr(callback, name, wrapped)
     return callback
 
 
