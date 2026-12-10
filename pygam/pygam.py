@@ -2078,7 +2078,9 @@ class GAM(Core, MetaTermMixin):
 
         # copy over the best
         if keep_best:
-            self.set_params(deep=True, force=True, **best_model.get_params(deep=True))
+            # wholesale state copy: get_params no longer exposes fitted state,
+            # and __dict__ of a fitted clone is internally consistent
+            self.__dict__.update(deepcopy(best_model).__dict__)
         if return_scores:
             return OrderedDict(zip(models, scores))
         else:

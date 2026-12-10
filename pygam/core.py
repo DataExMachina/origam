@@ -150,12 +150,17 @@ class Core:
         -------
         dict
         """
-        attrs = self.__dict__
+        # never hand out the live __dict__: callers must be able to mutate
+        # the returned mapping without mutating the estimator (#496, #522)
+        attrs = dict(self.__dict__)
         for attr in self._include:
             attrs[attr] = getattr(self, attr)
 
         if deep is True:
-            return attrs
+            # fitted state (trailing underscore) is an outcome, not a parameter (#521)
+            return dict(
+                [(k, v) for k, v in attrs.items() if k[-1] != "_"]
+            )
         return dict(
             [
                 (k, v)
@@ -181,12 +186,28 @@ class Core:
         -------
         self
         """
-        param_names = self.get_params(deep=deep).keys()
+        param_names = list(self.get_params(deep=deep).keys()) + list(
+            getattr(self, "_plural", [])
+        )
         for parameter, value in parameters.items():
-            if (
+            if "__" in parameter:
+                # nested routing, e.g. terms__n_splines=25 (#580)
+                parent_name, sub_name = parameter.split("__", 1)
+                if not hasattr(self, parent_name):
+                    raise ValueError(
+                        f"unknown parameter: {parameter} "
+                        f"(no attribute {parent_name})"
+                    )
+                setattr(getattr(self, parent_name), sub_name, value)
+            elif (
                 parameter in param_names
                 or force
                 or (hasattr(self, parameter) and parameter == parameter.strip("_"))
             ):
                 setattr(self, parameter, value)
+            else:
+                raise ValueError(
+                    f"unknown parameter: {parameter}. "
+                    f"Valid parameters: {sorted(set(param_names))}"
+                )
         return self
