@@ -24,11 +24,8 @@ def validate_callback_data(method):
     @wraps(method)
     def method_wrapper(*args, **kwargs):
         """
- 
-        Parameters
-        ----------
-        *args
-        **kwargs
+        Pulls the desired arguments from the vars dict and validates that
+        the method's parameters are present.
 
         Returns
         -------

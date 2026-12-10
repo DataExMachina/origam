@@ -27,7 +27,10 @@ def test_check_param_never_evaluates_repr(tmp_path):
 
         def __repr__(self):
             # if this string is ever eval'd, the canary file is created
-            return f"1 if False else __import__('pathlib').Path('{canary}').write_text('p')"
+            return (
+                f"1 if False else "
+                f"__import__('pathlib').Path('{canary}').write_text('p')"
+            )
 
     with pytest.raises((TypeError, ValueError)):
         check_param([Evil()], param_name="lam", dtype="float", constraint="> 0")

@@ -6,7 +6,7 @@ sample shapes are consistent. These tests pin the correct behavior.
 
 import numpy as np
 
-from pygam import LogisticGAM, l, s
+from pygam import LogisticGAM, s
 
 
 def _fitted_gam(terms):
@@ -20,11 +20,15 @@ def _fitted_gam(terms):
 
 def test_sample_coef_shape_matches_coefficients():
     gam, X, y = _fitted_gam(s(0, n_splines=50))
-    draws = gam.sample(X, y, quantity="coef", n_draws=30, n_bootstraps=5, objective="auto")
+    draws = gam.sample(
+        X, y, quantity="coef", n_draws=30, n_bootstraps=5, objective="auto"
+    )
     assert draws.shape == (30, len(gam.coef_))
 
 
 def test_sample_mu_shape_matches_rows():
     gam, X, y = _fitted_gam(s(0, n_splines=25) + s(0, n_splines=25))
-    draws = gam.sample(X, y, quantity="mu", n_draws=30, n_bootstraps=5, objective="auto")
+    draws = gam.sample(
+        X, y, quantity="mu", n_draws=30, n_bootstraps=5, objective="auto"
+    )
     assert draws.shape == (30, X.shape[0])
