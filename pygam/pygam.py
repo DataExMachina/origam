@@ -1,6 +1,9 @@
 """pyGAM Model Clases"""
 
+import importlib.metadata
+import json
 import warnings
+import zipfile
 from collections import OrderedDict, defaultdict
 from copy import deepcopy
 
@@ -86,6 +89,40 @@ from pygam.utils import (
 )
 
 EPS = np.finfo(np.float64).eps  # machine epsilon
+
+
+def _jsonable(value):
+    """Convert numpy containers/scalars into json-serializable python types."""
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    return value
+
+
+def _collect_knots(terms):
+    """Collect per-term compiled edge knots (None where absent), recursively."""
+    state = []
+    for term in terms:
+        if hasattr(term, "_terms"):
+            state.append(_collect_knots(term._terms))
+        else:
+            knots = getattr(term, "edge_knots_", None)
+            state.append(None if knots is None else np.asarray(knots).tolist())
+    return state
+
+
+def _restore_knots(terms, state):
+    """Assign saved compiled edge knots back onto (reconstructed) terms."""
+    for term, knots in zip(terms, state, strict=True):
+        if hasattr(term, "_terms"):
+            _restore_knots(term._terms, knots)
+        elif knots is not None:
+            term.edge_knots_ = np.asarray(knots)
 
 
 class GAM(Core, MetaTermMixin):
@@ -200,11 +237,23 @@ class GAM(Core, MetaTermMixin):
         # with terms='auto' the plurals are stored on the model and moved
         # onto the terms in _validate_data_dep_params, as before
         if plural_kwargs:
+            # recorded on both paths: with explicit terms the plurals ride
+            # inside _terms_init, with auto/None terms they are restored by
+            # get_params() after fit moves them onto the terms (#478)
+            self._plurals_init = dict(plural_kwargs)
             if self._has_terms():
                 self._set_plurals(plural_kwargs)
             else:
                 for k, v in plural_kwargs.items():
                     setattr(self, k, v)
+
+        # sklearn estimators must not mutate constructor params: get_params()
+        # reports the fully-resolved constructor spec (plurals included) via
+        # _terms_init, and fit-time resolution (compile) works on a copy
+        # (#478). Keeping _terms_init as the received object also satisfies
+        # sklearn's clone() identity round-trip.
+        self._terms_init = self.terms
+        self.terms = deepcopy(self.terms)
 
         # call super and exclude any variables
         super(GAM, self).__init__()
@@ -236,6 +285,63 @@ class GAM(Core, MetaTermMixin):
         bool : whether or not the model is fitted
         """
         return hasattr(self, "coef_")
+
+    def __sklearn_tags__(self):
+        """sklearn >= 1.6 estimator tags protocol (#481, #422).
+
+        scikit-learn is imported lazily: it stays an optional dependency,
+        and this method is only invoked by sklearn itself.
+        """
+        from sklearn.utils import RegressorTags, Tags, TargetTags
+
+        return Tags(
+            estimator_type="regressor",
+            target_tags=TargetTags(required=True),
+            regressor_tags=RegressorTags(),
+        )
+
+    def get_params(self, deep=False):
+        """
+        Returns the model's user-facing parameters.
+
+        ``terms`` is reported as the constructor specification (kept pristine
+        in ``_terms_init``) rather than the data-resolved state, and plural
+        parameters survive fit's move onto the terms via ``_plurals_init``,
+        so sklearn's clone() rebuilds the configured, un-fitted model (#478).
+        """
+        params = super(GAM, self).get_params(deep=deep)
+        if "terms" in params and hasattr(self, "_terms_init"):
+            params["terms"] = self._terms_init
+        for k, v in getattr(self, "_plurals_init", {}).items():
+            params.setdefault(k, v)
+        return params
+
+    def set_params(self, deep=False, force=False, **parameters):
+        """
+        Sets the model's parameters.
+
+        ``terms`` accepts a Term, a TermList or ``'auto'``; both the
+        constructor specification and the working terms are updated, so the
+        change is visible to get_params()/clone() (#478).
+        """
+        if "terms" in parameters:
+            terms = parameters["terms"]
+            if isinstance(terms, Term):
+                parameters["terms"] = TermList(terms)
+            self._terms_init = deepcopy(parameters["terms"])
+            self.terms = deepcopy(parameters["terms"])
+            parameters = {k: v for k, v in parameters.items() if k != "terms"}
+            if not parameters:
+                return self
+        plural_updates = {k: v for k, v in parameters.items() if k in self._plural}
+        if plural_updates:
+            # keep the constructor-spec snapshot in sync so get_params()
+            # reports the effective configuration after fit (#478)
+            self._plurals_init = {
+                **getattr(self, "_plurals_init", {}),
+                **plural_updates,
+            }
+        return super(GAM, self).set_params(deep=deep, force=force, **parameters)
 
     def _validate_params(self):
         """Method to sanitize model parameters.
@@ -2408,6 +2514,189 @@ class GAM(Core, MetaTermMixin):
 
         return coef_draws
 
+    def save(self, path):
+        """
+        Save the fitted model to ``path`` as a pickle-free npz archive.
+
+        The archive bundles a plain-JSON metadata block (model class,
+        constructor parameters, term specifications, compiled knots,
+        statistics) with the fitted coefficient arrays, so it loads with
+        ``np.load(..., allow_pickle=False)`` (#491, #344).
+
+        Parameters
+        ----------
+        path : str or path-like
+            destination file
+
+        Raises
+        ------
+        AttributeError
+            if the model has not been fitted
+        ValueError
+            if a non-built-in callback cannot be represented pickle-free
+        """
+        if not self._is_fitted:
+            raise AttributeError("GAM has not been fitted. Call fit first.")
+
+        params = {}
+        for k, v in self.get_params(deep=False).items():
+            if k in ("terms", "callbacks", "distribution", "link"):
+                continue
+            params[k] = _jsonable(v)
+
+        callbacks = []
+        for callback in self.callbacks:
+            if callback.__class__ not in CALLBACKS.values():
+                raise ValueError(
+                    "save() is pickle-free and only supports built-in "
+                    f"callbacks; found {callback.__class__.__name__}"
+                )
+            callbacks.append(callback._name)
+
+        statistics = {
+            k: _jsonable(self.statistics_.get(k))
+            for k in (
+                "n_samples",
+                "m_features",
+                "edof",
+                "scale",
+                "AIC",
+                "AICc",
+                "GCV",
+                "UBRE",
+                "loglikelihood",
+                "deviance",
+            )
+        }
+        statistics["pseudo_r2"] = _jsonable(self.statistics_["pseudo_r2"])
+        statistics["p_values"] = _jsonable(self.statistics_["p_values"])
+
+        meta = {
+            "pygam_version": importlib.metadata.version("pygam"),
+            "class": self.__class__.__name__,
+            "params": params,
+            "callbacks": callbacks,
+            "distribution": {
+                "name": self.distribution._name,
+                "scale": _jsonable(self.distribution.scale),
+            },
+            "link": self.link._name,
+            "classes_": (
+                _jsonable(self.classes_) if hasattr(self, "classes_") else None
+            ),
+            "terms": _jsonable(self.terms.info),
+            "term_knots": _jsonable(_collect_knots(self.terms)),
+            "statistics": statistics,
+        }
+
+        with open(path, "wb") as fh:
+            np.savez(
+                fh,
+                meta=np.array(json.dumps(meta)),
+                coef_=self.coef_,
+                stat__edof_per_coef=self.statistics_["edof_per_coef"],
+                stat__cov=self.statistics_["cov"],
+                stat__se=self.statistics_["se"],
+            )
+
+    @classmethod
+    def load(cls, path):
+        """
+        Load a model saved with :meth:`save` (#491, #344).
+
+        Parameters
+        ----------
+        path : str or path-like
+            archive written by :meth:`save`
+
+        Returns
+        -------
+        GAM instance of the saved subclass
+
+        Raises
+        ------
+        ValueError
+            if the file is not a pyGAM archive, or was saved from a
+            different model class than the one load was called on
+        """
+        try:
+            with np.load(path, allow_pickle=False) as data:
+                meta = json.loads(str(data["meta"]))
+                coef_ = data["coef_"]
+                stats_arrays = {
+                    "edof_per_coef": data["stat__edof_per_coef"],
+                    "cov": data["stat__cov"],
+                    "se": data["stat__se"],
+                }
+        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
+            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+
+        if not isinstance(meta, dict):
+            raise ValueError(f"{path} is not a valid pyGAM archive")
+        try:
+            class_name = meta["class"]
+            classes_meta = meta["classes_"]
+            term_knots = meta["term_knots"]
+            statistics_meta = meta["statistics"]
+            params = meta["params"]
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+        if not isinstance(class_name, str) or not isinstance(statistics_meta, dict):
+            raise ValueError(f"{path} is not a valid pyGAM archive")
+
+        if cls is not GAM:
+            if class_name != cls.__name__:
+                raise ValueError(
+                    f"archive holds a {class_name}, "
+                    f"but {cls.__name__}.load was called"
+                )
+        elif class_name != cls.__name__:
+            # GAM.load dispatches to the saved model's class (#491)
+            registry = {}
+
+            def _collect(klass):
+                for subklass in klass.__subclasses__():
+                    registry[subklass.__name__] = subklass
+                    _collect(subklass)
+
+            _collect(cls)
+            if class_name not in registry:
+                raise ValueError(f"archive holds unknown model class {class_name}")
+            return registry[class_name].load(path)
+
+        try:
+            distribution = DISTRIBUTIONS[meta["distribution"]["name"]]()
+            if meta["distribution"]["scale"] is not None:
+                distribution.scale = meta["distribution"]["scale"]
+            link = LINKS[meta["link"]]()
+            terms = TermList.build_from_info(meta["terms"])
+
+            gam = cls(terms=terms, callbacks=meta["callbacks"], **params)
+            # compiled knots belong to the working copy only: _terms_init
+            # stays the pristine constructor spec built above
+            _restore_knots(gam.terms, term_knots)
+            gam.distribution = distribution
+            gam.link = link
+            gam._validate_params()
+        except (KeyError, TypeError, ValueError, RecursionError) as error:
+            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+
+        if coef_.ndim != 1 or len(coef_) != gam.terms.n_coefs:
+            raise ValueError(
+                f"archive is inconsistent: {coef_.shape} coefficients "
+                f"for {gam.terms.n_coefs} term coefficients"
+            )
+        gam.coef_ = coef_
+        if classes_meta is not None:
+            if not isinstance(classes_meta, (list, tuple)) or len(classes_meta) != 2:
+                raise ValueError(
+                    "archive is inconsistent: classes_ must hold exactly 2 labels"
+                )
+            gam.classes_ = np.asarray(classes_meta)
+        gam.statistics_ = {**statistics_meta, **stats_arrays}
+        gam.logs_ = defaultdict(list)
+        return gam
+
 
 class LinearGAM(GAM):
     """Linear GAM.
@@ -2637,6 +2926,20 @@ class LogisticGAM(GAM):
         # ignore any variables
         self._exclude += ["distribution", "link"]
 
+    def __sklearn_tags__(self):
+        """sklearn >= 1.6 estimator tags protocol (#481, #422).
+
+        scikit-learn is imported lazily: it stays an optional dependency,
+        and this method is only invoked by sklearn itself.
+        """
+        from sklearn.utils import ClassifierTags, Tags, TargetTags
+
+        return Tags(
+            estimator_type="classifier",
+            target_tags=TargetTags(required=True),
+            classifier_tags=ClassifierTags(),
+        )
+
     def fit(self, X, y, weights=None):
         """
         Fit the LogisticGAM, accepting any two class labels.
@@ -2775,19 +3078,21 @@ class LogisticGAM(GAM):
 
     def predict_proba(self, X):
         """
-        Predict targets given model and input X.
+        Predict class probabilities under the model, sklearn-style (#477).
 
         Parameters
         ----------
-        X : array-like of shape (n_samples, m_features), optional (default=None)
+        X : array-like of shape (n_samples, m_features)
             containing the input dataset
 
         Returns
         -------
-        y : np.array of shape (n_samples, )
-            containing expected values under the model
+        proba : np.array of shape (n_samples, 2)
+            column 0 is P(classes_[0]), column 1 is P(classes_[1]);
+            every row sums to 1
         """
-        return self.predict_mu(X)
+        mu = self.predict_mu(X)
+        return np.column_stack([1 - mu, mu])
 
 
 class PoissonGAM(GAM):
