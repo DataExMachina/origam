@@ -178,10 +178,13 @@ class GAM(Core, MetaTermMixin):
         self.terms = TermList(terms) if isinstance(terms, Term) else terms
         self.fit_intercept = fit_intercept
 
+        # collect plural kwargs: they are distributed after the internal
+        # settings below, once _term_location is available (#230)
+        plural_kwargs = {}
         for k, v in kwargs.items():
             if k not in self._plural:
                 raise TypeError(f"__init__() got an unexpected keyword argument {k}")
-            setattr(self, k, v)
+            plural_kwargs[k] = v
 
         # internal settings
         self._constraint_lam = 1e9  # regularization intensity for constraints
@@ -190,6 +193,18 @@ class GAM(Core, MetaTermMixin):
         # self._opt = 0 # use 0 for numerically stable optimizer, 1 for naive
         self._term_location = "terms"  # for locating sub terms
         # self._include = ['lam']
+
+        # batch plural kwargs: distribute all of them, then validate each
+        # term once against the final state (#230). Runs after
+        # _term_location is set so _has_terms() can find the sub-terms;
+        # with terms='auto' the plurals are stored on the model and moved
+        # onto the terms in _validate_data_dep_params, as before
+        if plural_kwargs:
+            if self._has_terms():
+                self._set_plurals(plural_kwargs)
+            else:
+                for k, v in plural_kwargs.items():
+                    setattr(self, k, v)
 
         # call super and exclude any variables
         super(GAM, self).__init__()
@@ -795,11 +810,12 @@ class GAM(Core, MetaTermMixin):
             # mask out small singular values
             # svd_mask = d <= (d.max() * np.sqrt(EPS))
             U1 = U[:min_n_m, :min_n_m]  # keep only top corner of U
-            Vt = Vt[:min_n_m]
-            d_inv = d_inv[:min_n_m]
+            # crops kept in local names: full Vt/d are reused for statistics
+            Vt_c = Vt[:min_n_m]
+            d_inv_c = d_inv[:min_n_m]
 
             # update coefficients
-            B = (Vt.T * d_inv).dot(U1.T).dot(Q.T)
+            B = (Vt_c.T * d_inv_c).dot(U1.T).dot(Q.T)
             coef_new = B.dot(pseudo_data).flatten()
             diff = np.linalg.norm(self.coef_ - coef_new) / np.linalg.norm(coef_new)
             self.coef_ = coef_new  # update
@@ -811,9 +827,27 @@ class GAM(Core, MetaTermMixin):
             if diff < self.tol:
                 break
 
+        # per-coefficient effective dof: diag of the symmetric PSD shrinkage
+        # V (U1' U1) V' (eigenvalues in [0, 1]) with U1 = U[:min_n_m, :].
+        # Keeping all m columns gives one entry per coefficient even for
+        # rank-deficient fits (n < m), where the old cropped statistic was
+        # shorter than coef_ and summary() printed an empty EDoF
+        # (#545, #535, #298, #303)
+        U1_full = U[:min_n_m, :]
+        V = Vt.T
+        edof_per_coef = np.diagonal(
+            V.dot(U1_full.T).dot(U1_full).dot(V.T)
+        )
+
         # estimate statistics even if not converged
         self._estimate_model_statistics(
-            Y, modelmat, inner=None, BW=WB.T, B=B, weights=weights, U1=U1
+            Y,
+            modelmat,
+            inner=None,
+            BW=WB.T,
+            B=B,
+            weights=weights,
+            edof_per_coef=edof_per_coef,
         )
         if diff < self.tol:
             return
@@ -991,7 +1025,7 @@ class GAM(Core, MetaTermMixin):
         )
 
     def _estimate_model_statistics(
-        self, y, modelmat, inner=None, BW=None, B=None, weights=None, U1=None
+        self, y, modelmat, inner=None, BW=None, B=None, weights=None, edof_per_coef=None
     ):
         """
         Method to compute all of the model statistics.
@@ -1022,7 +1056,7 @@ class GAM(Core, MetaTermMixin):
         B : array of intermediate computations from stable optimization
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
-        U1 : cropped U matrix from SVD.
+        edof_per_coef : array of per-coefficient effective dof from _pirls
 
         Returns
         -------
@@ -1030,7 +1064,7 @@ class GAM(Core, MetaTermMixin):
         """
         lp = self._linear_predictor(modelmat=modelmat)
         mu = self.link.mu(lp, self.distribution)
-        self.statistics_["edof_per_coef"] = np.diagonal(U1.dot(U1.T))
+        self.statistics_["edof_per_coef"] = edof_per_coef
         self.statistics_["edof"] = self.statistics_["edof_per_coef"].sum()
         if not self.distribution._known_scale:
             self.distribution.scale = (
@@ -1219,8 +1253,12 @@ class GAM(Core, MetaTermMixin):
         if self.distribution._known_scale:
             # scale is known, use UBRE
             scale = self.distribution.scale
+            # logical, not bitwise, negation: ~True is -2, which shifted
+            # the score by 2 * scale (#592)
             UBRE = (
-                1.0 / n * dev - (~add_scale) * (scale) + 2.0 * gamma / n * edof * scale
+                1.0 / n * dev
+                - (not add_scale) * (scale)
+                + 2.0 * gamma / n * edof * scale
             )
         else:
             # scale unknown, use GCV
@@ -1750,13 +1788,8 @@ class GAM(Core, MetaTermMixin):
         data = []
 
         for i, term in enumerate(self.terms):
-            # TODO bug: if the number of samples is less than the number of coefficients
-            # we cant get the edof per term
-            if len(self.statistics_["edof_per_coef"]) == len(self.coef_):
-                idx = self.terms.get_coef_indices(i)
-                edof = np.round(self.statistics_["edof_per_coef"][idx].sum(), 1)
-            else:
-                edof = ""
+            idx = self.terms.get_coef_indices(i)
+            edof = np.round(self.statistics_["edof_per_coef"][idx].sum(), 1)
 
             term_data = {
                 "feature_func": repr(term),
@@ -2051,9 +2084,12 @@ class GAM(Core, MetaTermMixin):
                 if models:
                     coef = models[-1].coef_
                     gam.set_params(coef_=coef, force=True, verbose=False)
-                gam.fit(X, y, weights)
+                # weights by keyword: subclasses like PoissonGAM take an
+                # exposure parameter before weights, so a positional call
+                # applies the exposure twice (#600)
+                gam.fit(X, y, weights=weights)
 
-            except ValueError as error:
+            except (TypeError, ValueError) as error:
                 msg = str(error) + "\non model with params:\n" + str(param_grid)
                 msg += "\nskipping...\n"
                 if self.verbose:
@@ -2077,8 +2113,13 @@ class GAM(Core, MetaTermMixin):
             return self
 
         # copy over the best
-        if keep_best:
-            self.set_params(deep=True, force=True, **best_model.get_params(deep=True))
+        # skipping when self is already the best is behavior-neutral (the
+        # update installs a value-identical deepcopy) and keeps object
+        # identity meaningful for subclasses that track state adoption
+        if keep_best and best_model is not self:
+            # wholesale state copy: get_params no longer exposes fitted state,
+            # and __dict__ of a fitted clone is internally consistent
+            self.__dict__.update(deepcopy(best_model).__dict__)
         if return_scores:
             return OrderedDict(zip(models, scores))
         else:
@@ -2596,6 +2637,64 @@ class LogisticGAM(GAM):
         # ignore any variables
         self._exclude += ["distribution", "link"]
 
+    def fit(self, X, y, weights=None):
+        """
+        Fit the LogisticGAM, accepting any two class labels.
+
+        Labels are encoded via their sorted unique values and exposed as
+        ``classes_`` (#578).
+        """
+        y_encoded, uniques = self._encode_labels(y)
+        self.classes_ = uniques
+        return super(LogisticGAM, self).fit(X, y_encoded, weights)
+
+    def gridsearch(self, X, y, *args, **kwargs):
+        """
+        Encode raw labels before GAM.gridsearch validates the response (#578).
+        """
+        y_encoded, uniques = self._encode_labels(y)
+        classes_before = getattr(self, "classes_", None)
+        result = super(LogisticGAM, self).gridsearch(X, y_encoded, *args, **kwargs)
+        # keep_best=True installs a deepcopy of the best model's state (and is
+        # skipped entirely when self itself is the best), so an adopted
+        # candidate always arrives with a fresh classes_ array holding [0, 1]
+        # from the encoded refit. Restore the raw labels on that identity
+        # change; keep_best=False and self-win leave the original array.
+        if self._is_fitted and getattr(self, "classes_", None) is not classes_before:
+            self.classes_ = uniques
+        return result
+
+    def _encode_labels(self, y):
+        """
+        Validate two-class labels and return them encoded as 0/1 floats.
+
+        Does not mutate the model; callers decide where ``classes_`` goes.
+
+        Returns
+        -------
+        (encoded labels, sorted unique labels)
+
+        Raises
+        ------
+        ValueError
+            if the labels contain NaN/None or do not form exactly 2 classes
+        """
+        y = np.asarray(y).ravel()
+        if y.dtype == object and any(v is None for v in y):
+            raise ValueError("y data must not contain None")
+        if np.any(y != y):
+            # NaN in any dtype, including object arrays (#578)
+            raise ValueError("y data must not contain NaN")
+        if np.issubdtype(y.dtype, np.floating) and not np.isfinite(y).all():
+            raise ValueError("y data must not contain Inf")
+        uniques = np.unique(y)
+        if uniques.size != 2:
+            raise ValueError(
+                "LogisticGAM requires exactly 2 classes, "
+                f"but found {uniques.size}: {uniques[:10]}"
+            )
+        return (y == uniques[1]).astype("float64"), uniques
+
     def accuracy(self, X=None, y=None, mu=None):
         """
         Computes the accuracy of the LogisticGAM.
@@ -2616,6 +2715,14 @@ class LogisticGAM(GAM):
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
 
+        if y is not None and hasattr(self, "classes_"):
+            # y must use the original labels from classes_
+            y_array = np.asarray(y).ravel()
+            if not np.isin(np.unique(y_array), self.classes_).all():
+                raise ValueError(
+                    f"y data contains labels outside classes_: {self.classes_}"
+                )
+            y = (y_array == self.classes_[1]).astype("float64")
         y = check_y(y, self.link, self.distribution, verbose=self.verbose)
         if X is not None:
             X = check_X(
@@ -2661,9 +2768,10 @@ class LogisticGAM(GAM):
         Returns
         -------
         y : np.array of shape (n_samples, )
-            containing binary targets under the model
+            containing predicted labels under the model, drawn from
+            ``classes_``
         """
-        return self.predict_mu(X) > 0.5
+        return self.classes_[(self.predict_mu(X) > 0.5).astype(int)]
 
     def predict_proba(self, X):
         """

@@ -27,6 +27,18 @@ class OptimizationError(ValueError):
     """Exception class to raise if PIRLS optimization fails."""
 
 
+# supported constraint operators for check_param. This replaces the former
+# eval("np." + repr(values) + constraint) composition, which executed
+# user-derived strings inside eval (CWE-95).
+_CONSTRAINT_OPERATORS = {
+    ">=": np.greater_equal,
+    "<=": np.less_equal,
+    "==": np.equal,
+    ">": np.greater,
+    "<": np.less,
+}
+
+
 def cholesky(A, sparse=True, verbose=True):  # noqa: F811
     """
     Choose the best possible cholesky factorizor.
@@ -53,8 +65,10 @@ def cholesky(A, sparse=True, verbose=True):  # noqa: F811
             # permutation matrix P
             P = sp.sparse.lil_array(A.shape)
             p = F.P()
-            # require OWNDATA = True
-            p = np.require(p, requirements="O")
+            # require OWNDATA and WRITEABLE: CHOLMOD's permutation can be a
+            # read-only array that owns its data, which crashes scipy's LIL
+            # assignment downstream (#337)
+            p = np.require(p, requirements="OW")
             P[np.arange(len(p)), p] = 1
 
             # permute
@@ -245,6 +259,16 @@ def check_y(y, link, dist, min_samples=1, verbose=True):
                     [float("%.2f" % np.min(y)), float("%.2f" % np.max(y))],
                 )
             )
+
+    if not np.all(dist._in_domain(y)):
+        raise ValueError(
+            "y data is not in domain of {} distribution. "
+            "Expected domain: {}, but found {}".format(
+                dist.__class__.__name__,
+                dist._domain_str,
+                [float("%.2f" % np.min(y)), float("%.2f" % np.max(y))],
+            )
+        )
     return y
 
 
@@ -430,13 +454,33 @@ def check_param(param, param_name, dtype, constraint=None, iterable=True, max_de
         raise TypeError(msg)
 
     # check param is correct dtype
-    if not (param_dt == np.array(flatten(param)).astype(float)).all():
+    try:
+        values = param_dt.astype(float)
+    except (TypeError, ValueError):
+        raise TypeError(msg)
+    if param_dt.size == 0:
+        # empty iterables would pass every comparison vacuously
+        raise TypeError(msg)
+    if not (param_dt == values).all():
+        raise TypeError(msg)
+    if not np.all(np.isfinite(values)):
+        # inf passes dtype and bound checks, then fails deep inside PIRLS
         raise TypeError(msg)
 
     # check constraint
     if constraint is not None:
-        if not (eval("np." + repr(param_dt) + constraint)).all():
-            raise ValueError(msg)
+        compact = constraint.replace(" ", "")
+        for symbol, op in _CONSTRAINT_OPERATORS.items():
+            if compact.startswith(symbol):
+                try:
+                    bound = float(compact[len(symbol) :])
+                except ValueError:
+                    raise ValueError(f"unsupported constraint: {constraint}")
+                if not np.all(op(param_dt, bound)):
+                    raise ValueError(msg)
+                break
+        else:
+            raise ValueError(f"unsupported constraint: {constraint}")
 
     return param
 

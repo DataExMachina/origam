@@ -1,6 +1,7 @@
 """Link Functions"""
 
 import numpy as np
+from scipy.special import expit
 
 from pygam.core import Core
 
@@ -118,8 +119,7 @@ class LogitLink(Link):
         -------
         mu : np.array of length n
         """
-        elp = np.exp(lp)
-        return dist.levels * elp / (elp + 1)
+        return dist.levels * expit(lp)
 
     def gradient(self, mu, dist):
         """
@@ -134,7 +134,10 @@ class LogitLink(Link):
         -------
         grad : np.array of length n
         """
-        return dist.levels / (mu * (dist.levels - mu))
+        # at mu == 0 or mu == levels the derivative is mathematically infinite;
+        # PIRLS masks these rows out via _mask(), so return inf without warning
+        with np.errstate(divide="ignore"):
+            return dist.levels / (mu * (dist.levels - mu))
 
 
 class LogLink(Link):

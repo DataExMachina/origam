@@ -100,10 +100,9 @@ def test_more_splines_than_samples(mcycle_X_y):
     gam = LinearGAM(s(0, n_splines=n + 1)).fit(X, y)
     assert gam._is_fitted
 
-    # TODO here is our bug:
-    # we cannot display the term-by-term effective DoF because we have fewer
-    # values than coefficients
-    assert len(gam.statistics_["edof_per_coef"]) < len(gam.coef_)
+    # #545/#535 fixed: edof_per_coef has one entry per coefficient, so
+    # term-by-term effective DoF is displayable even for rank-deficient fits
+    assert len(gam.statistics_["edof_per_coef"]) == len(gam.coef_)
     gam.summary()
 
 
@@ -255,10 +254,11 @@ def test_set_params_with_external_param():
 
 def test_set_params_with_phony_param():
     """
-    test set_params should not set any phony param
+    test set_params should reject phony params (sklearn contract, #580)
     """
     gam = GAM()
-    gam.set_params(cat=420)
+    with pytest.raises(ValueError, match="cat"):
+        gam.set_params(cat=420)
     assert not hasattr(gam, "cat")
 
 
