@@ -127,7 +127,8 @@ class NormalDist(Distribution):
         """
         if weights is None:
             weights = np.ones_like(mu)
-        scale = self.scale / weights
+        # sample weights enter the variance (precision), not the std
+        scale = self.scale / weights**0.5
         return sp.stats.norm.logpdf(y, loc=mu, scale=scale)
 
     @divide_weights
@@ -549,7 +550,10 @@ class InvGaussDist(Distribution):
         if weights is None:
             weights = np.ones_like(mu)
         gamma = weights / self.scale
-        return sp.stats.invgauss.logpdf(y, mu, scale=1.0 / gamma)
+        # scipy's invgauss(mean=mu_s, scale=s) has mean s * mu_s and shape
+        # s * mu_s**2; matching the GLM Wald density with mean mu and
+        # dispersion phi / w requires mu_s = mu / gamma and s = gamma
+        return sp.stats.invgauss.logpdf(y, mu / gamma, scale=gamma)
 
     @divide_weights
     def V(self, mu):
@@ -609,6 +613,11 @@ class InvGaussDist(Distribution):
         -------
         random_samples : np.array of same shape as mu
         """
+        if self.scale is None:
+            raise ValueError(
+                "InvGaussDist.scale must be set (e.g. by fitting a model) "
+                "before sampling; got None"
+            )
         return np.random.wald(mean=mu, scale=self.scale, size=None)
 
 
