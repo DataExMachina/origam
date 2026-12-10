@@ -1056,10 +1056,6 @@ class GAM(Core, MetaTermMixin):
         B : array of intermediate computations from stable optimization
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
-        edof : float
-            estimated degrees of freedom
-        weights : array-like shape (n, ) or None, default: None
-            containing sample weights
         edof_per_coef : array of per-coefficient effective dof from _pirls
 
         Returns
@@ -2093,7 +2089,7 @@ class GAM(Core, MetaTermMixin):
                 # applies the exposure twice (#600)
                 gam.fit(X, y, weights=weights)
 
-            except ValueError as error:
+            except (TypeError, ValueError) as error:
                 msg = str(error) + "\non model with params:\n" + str(param_grid)
                 msg += "\nskipping...\n"
                 if self.verbose:
@@ -2645,41 +2641,53 @@ class LogisticGAM(GAM):
         Labels are encoded via their sorted unique values and exposed as
         ``classes_`` (#578).
         """
-        y_encoded = self._encode_labels(y)
+        y_encoded, uniques = self._encode_labels(y)
+        self.classes_ = uniques
         return super(LogisticGAM, self).fit(X, y_encoded, weights)
 
     def gridsearch(self, X, y, *args, **kwargs):
         """
         Encode raw labels before GAM.gridsearch validates the response (#578).
         """
-        y_encoded = self._encode_labels(y)
-        classes_ = self.classes_
+        y_encoded, uniques = self._encode_labels(y)
+        classes_before = getattr(self, "classes_", None)
         result = super(LogisticGAM, self).gridsearch(X, y_encoded, *args, **kwargs)
-        # candidates re-fit on the encoded labels, which resets classes_;
-        # restore the labels this search was run against
-        self.classes_ = classes_
+        # self's fitted state is replaced only when keep_best adopted a
+        # candidate, whose classes_ were reset to [0, 1] by refitting on the
+        # encoded labels. Identity comparison tells that copy apart from an
+        # untouched model (keep_best=False / no viable candidate).
+        if self._is_fitted and getattr(self, "classes_", None) is not classes_before:
+            self.classes_ = uniques
         return result
 
     def _encode_labels(self, y):
         """
-        Encode raw two-class labels as 0/1 floats, storing them as ``classes_``.
+        Validate two-class labels and return them encoded as 0/1 floats.
+
+        Does not mutate the model; callers decide where ``classes_`` goes.
+
+        Returns
+        -------
+        (encoded labels, sorted unique labels)
 
         Raises
         ------
         ValueError
-            if the labels are not finite or do not form exactly 2 classes
+            if the labels contain NaN/None or do not form exactly 2 classes
         """
         y = np.asarray(y).ravel()
+        if np.any(y != y):
+            # NaN/None in any dtype, including object arrays (#578)
+            raise ValueError("y data must not contain NaN")
         if np.issubdtype(y.dtype, np.floating) and not np.isfinite(y).all():
-            raise ValueError("y data must not contain NaN or Inf")
+            raise ValueError("y data must not contain Inf")
         uniques = np.unique(y)
         if uniques.size != 2:
             raise ValueError(
                 "LogisticGAM requires exactly 2 classes, "
                 f"but found {uniques.size}: {uniques[:10]}"
             )
-        self.classes_ = uniques
-        return (y == uniques[1]).astype("float64")
+        return (y == uniques[1]).astype("float64"), uniques
 
     def accuracy(self, X=None, y=None, mu=None):
         """
@@ -2702,7 +2710,13 @@ class LogisticGAM(GAM):
             raise AttributeError("GAM has not been fitted. Call fit first.")
 
         if y is not None and hasattr(self, "classes_"):
-            y = (np.asarray(y) == self.classes_[1]).astype("float64")
+            # y must use the original labels from classes_
+            y_array = np.asarray(y).ravel()
+            if not np.isin(np.unique(y_array), self.classes_).all():
+                raise ValueError(
+                    f"y data contains labels outside classes_: {self.classes_}"
+                )
+            y = (y_array == self.classes_[1]).astype("float64")
         y = check_y(y, self.link, self.distribution, verbose=self.verbose)
         if X is not None:
             X = check_X(

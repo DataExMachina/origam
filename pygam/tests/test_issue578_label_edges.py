@@ -30,3 +30,21 @@ def test_gridsearch_accepts_string_labels():
     gam = LogisticGAM(s(0)).gridsearch(X, y, lam=[0.6, 1.0], progress=False)
     assert list(gam.classes_) == ["no", "yes"]
     assert set(np.unique(gam.predict(X))) <= {"no", "yes"}
+
+
+def test_gridsearch_keep_best_false_leaves_model_untouched():
+    """Scoring a grid without keep_best must not relabel the fitted model."""
+    X, y = _X_ystrings()
+    gam = LogisticGAM(s(0)).fit(X, y)
+    coef_before = gam.coef_.copy()
+    classes_before = list(gam.classes_)
+
+    gam.gridsearch(
+        X,
+        np.where(y == "yes", "cat", "dog"),
+        lam=[0.6, 1.0],
+        keep_best=False,
+        progress=False,
+    )
+    assert list(gam.classes_) == classes_before
+    assert np.allclose(gam.coef_, coef_before)

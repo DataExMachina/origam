@@ -199,12 +199,21 @@ class Core:
                         f"(no attribute {parent_name})"
                     )
                 parent = getattr(self, parent_name)
+                try:
+                    sub_params = vars(parent)
+                except TypeError:
+                    sub_params = {}
                 admissible_sub = list(getattr(parent, "_plural", [])) + [
                     k
-                    for k in vars(parent)
+                    for k in sub_params
                     if not k.startswith("_") and k[-1] != "_"
                 ]
-                if sub_name not in admissible_sub and not hasattr(parent, sub_name):
+                # same admissibility rule as the top level: no private or
+                # fitted attributes, no method names
+                if (
+                    sub_name not in admissible_sub
+                    or sub_name != sub_name.strip("_")
+                ):
                     raise ValueError(f"unknown parameter: {parameter}")
                 setattr(parent, sub_name, value)
             elif (

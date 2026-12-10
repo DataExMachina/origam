@@ -455,7 +455,7 @@ def check_param(param, param_name, dtype, constraint=None, iterable=True, max_de
 
     # check param is correct dtype
     try:
-        values = np.array(flatten(param)).astype(float)
+        values = param_dt.astype(float)
     except (TypeError, ValueError):
         raise TypeError(msg)
     if param_dt.size == 0:
