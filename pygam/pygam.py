@@ -237,12 +237,13 @@ class GAM(Core, MetaTermMixin):
         # with terms='auto' the plurals are stored on the model and moved
         # onto the terms in _validate_data_dep_params, as before
         if plural_kwargs:
+            # recorded on both paths: with explicit terms the plurals ride
+            # inside _terms_init, with auto/None terms they are restored by
+            # get_params() after fit moves them onto the terms (#478)
+            self._plurals_init = dict(plural_kwargs)
             if self._has_terms():
                 self._set_plurals(plural_kwargs)
             else:
-                # plurals live on the model until fit moves them onto the
-                # terms; get_params() must still report them after fit (#478)
-                self._plurals_init = dict(plural_kwargs)
                 for k, v in plural_kwargs.items():
                     setattr(self, k, v)
 
@@ -332,6 +333,14 @@ class GAM(Core, MetaTermMixin):
             parameters = {k: v for k, v in parameters.items() if k != "terms"}
             if not parameters:
                 return self
+        plural_updates = {k: v for k, v in parameters.items() if k in self._plural}
+        if plural_updates:
+            # keep the constructor-spec snapshot in sync so get_params()
+            # reports the effective configuration after fit (#478)
+            self._plurals_init = {
+                **getattr(self, "_plurals_init", {}),
+                **plural_updates,
+            }
         return super(GAM, self).set_params(deep=deep, force=force, **parameters)
 
     def _validate_params(self):
@@ -2632,7 +2641,7 @@ class GAM(Core, MetaTermMixin):
             params = meta["params"]
         except (KeyError, TypeError) as error:
             raise ValueError(f"{path} is not a valid pyGAM archive") from error
-        if not isinstance(class_name, str):
+        if not isinstance(class_name, str) or not isinstance(statistics_meta, dict):
             raise ValueError(f"{path} is not a valid pyGAM archive")
 
         if cls is not GAM:

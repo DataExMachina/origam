@@ -88,6 +88,45 @@ def test_load_malformed_meta_raises_value_error(tmp_path):
         GAM.load(path)
 
 
+def test_set_params_terms_then_clone_no_keyerror():
+    """set_params(terms=...) on a plural-constructed model must survive
+    sklearn's clone round-trip (constructor plurals + explicit terms)."""
+    m = LinearGAM(lam=5.0)
+    m.set_params(terms=s(0))
+    c = clone(m)  # must not raise KeyError: 'lam'
+    assert [t.lam for t in c.terms if not t.isintercept] == [[5.0]]
+
+
+def test_set_params_lam_survives_fit_and_clone():
+    X, y = _data()
+    m = LinearGAM(lam=5.0)
+    m.set_params(lam=10.0)
+    m.fit(X, y)
+    c = clone(m)
+    c.fit(X, y)
+    assert [t.lam for t in c.terms if not t.isintercept] == [[10.0]]
+
+
+def _flatten_lam(gam):
+    return [list(np.atleast_1d(t.lam)) for t in gam.terms if not t.isintercept]
+
+
+def test_clone_of_gridsearch_result_uses_selected_lam():
+    X, y = _data()
+    gam = LinearGAM(s(0), lam=5.0)
+    gam.gridsearch(X, y, lam=[0.1, 1.0], progress=False)
+    selected = _flatten_lam(gam)
+    c = clone(gam)
+    assert _flatten_lam(c) == selected
+
+
+def test_clone_preserves_explicit_terms_set_params_lam():
+    m = LinearGAM(s(0), lam=5.0)
+    m.set_params(lam=10.0)
+    c = clone(m)
+    assert [t.lam for t in c.terms if not t.isintercept] == [[10.0]]
+
+
 def test_load_rejects_inconsistent_coef_shape(tmp_path):
     import json
 
