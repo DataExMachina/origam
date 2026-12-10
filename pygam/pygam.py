@@ -795,11 +795,12 @@ class GAM(Core, MetaTermMixin):
             # mask out small singular values
             # svd_mask = d <= (d.max() * np.sqrt(EPS))
             U1 = U[:min_n_m, :min_n_m]  # keep only top corner of U
-            Vt = Vt[:min_n_m]
-            d_inv = d_inv[:min_n_m]
+            # crops kept in local names: full Vt/d are reused for statistics
+            Vt_c = Vt[:min_n_m]
+            d_inv_c = d_inv[:min_n_m]
 
             # update coefficients
-            B = (Vt.T * d_inv).dot(U1.T).dot(Q.T)
+            B = (Vt_c.T * d_inv_c).dot(U1.T).dot(Q.T)
             coef_new = B.dot(pseudo_data).flatten()
             diff = np.linalg.norm(self.coef_ - coef_new) / np.linalg.norm(coef_new)
             self.coef_ = coef_new  # update
@@ -811,9 +812,29 @@ class GAM(Core, MetaTermMixin):
             if diff < self.tol:
                 break
 
+        # per-coefficient effective dof: diag of the symmetric shrinkage
+        # V (U1' U1) V' in the whitened coordinates of the stacked [R; E]
+        # system, where U1' = U[:min_n_m, :] keeps all m columns. The matrix
+        # is symmetric PSD with eigenvalues in [0, 1] and the same trace as
+        # the total edof, and it has one entry per coefficient even when the
+        # fit is rank-deficient (n < m), where the old cropped statistic was
+        # shorter than coef_ and summary() printed an empty EDoF
+        # (#545, #535, #298, #303)
+        U1_full = U[:min_n_m, :]
+        V = Vt.T
+        edof_per_coef = np.diagonal(
+            V.dot(U1_full.T).dot(U1_full).dot(V.T)
+        )
+
         # estimate statistics even if not converged
         self._estimate_model_statistics(
-            Y, modelmat, inner=None, BW=WB.T, B=B, weights=weights, U1=U1
+            Y,
+            modelmat,
+            inner=None,
+            BW=WB.T,
+            B=B,
+            weights=weights,
+            edof_per_coef=edof_per_coef,
         )
         if diff < self.tol:
             return
@@ -991,7 +1012,7 @@ class GAM(Core, MetaTermMixin):
         )
 
     def _estimate_model_statistics(
-        self, y, modelmat, inner=None, BW=None, B=None, weights=None, U1=None
+        self, y, modelmat, inner=None, BW=None, B=None, weights=None, edof_per_coef=None
     ):
         """
         Method to compute all of the model statistics.
@@ -1030,7 +1051,7 @@ class GAM(Core, MetaTermMixin):
         """
         lp = self._linear_predictor(modelmat=modelmat)
         mu = self.link.mu(lp, self.distribution)
-        self.statistics_["edof_per_coef"] = np.diagonal(U1.dot(U1.T))
+        self.statistics_["edof_per_coef"] = edof_per_coef
         self.statistics_["edof"] = self.statistics_["edof_per_coef"].sum()
         if not self.distribution._known_scale:
             self.distribution.scale = (
