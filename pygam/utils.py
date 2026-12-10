@@ -27,6 +27,18 @@ class OptimizationError(ValueError):
     """Exception class to raise if PIRLS optimization fails."""
 
 
+# supported constraint operators for check_param. This replaces the former
+# eval("np." + repr(values) + constraint) composition, which executed
+# user-derived strings inside eval (CWE-95).
+_CONSTRAINT_OPERATORS = {
+    ">=": np.greater_equal,
+    "<=": np.less_equal,
+    "==": np.equal,
+    ">": np.greater,
+    "<": np.less,
+}
+
+
 def cholesky(A, sparse=True, verbose=True):  # noqa: F811
     """
     Choose the best possible cholesky factorizor.
@@ -53,8 +65,10 @@ def cholesky(A, sparse=True, verbose=True):  # noqa: F811
             # permutation matrix P
             P = sp.sparse.lil_array(A.shape)
             p = F.P()
-            # require OWNDATA = True
-            p = np.require(p, requirements="O")
+            # require OWNDATA and WRITEABLE: CHOLMOD's permutation can be a
+            # read-only array that owns its data, which crashes scipy's LIL
+            # assignment downstream (#337)
+            p = np.require(p, requirements="OW")
             P[np.arange(len(p)), p] = 1
 
             # permute
@@ -445,8 +459,15 @@ def check_param(param, param_name, dtype, constraint=None, iterable=True, max_de
 
     # check constraint
     if constraint is not None:
-        if not (eval("np." + repr(param_dt) + constraint)).all():
-            raise ValueError(msg)
+        compact = constraint.replace(" ", "")
+        for symbol, op in _CONSTRAINT_OPERATORS.items():
+            if compact.startswith(symbol):
+                bound = float(compact[len(symbol) :])
+                if not np.all(op(param_dt, bound)):
+                    raise ValueError(msg)
+                break
+        else:
+            raise ValueError(f"unsupported constraint: {constraint}")
 
     return param
 
