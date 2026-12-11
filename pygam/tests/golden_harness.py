@@ -21,13 +21,14 @@ and verification is tolerance-based by design.
 import argparse
 import datetime
 import json
+import platform
 import subprocess
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
 import scipy
-from sklearn.exceptions import DataConversionWarning  # noqa: F401
 
 import pygam
 from pygam import GAM, GammaGAM, InvGaussGAM, LinearGAM, LogisticGAM, PoissonGAM, s
@@ -40,6 +41,9 @@ SEED_BASE = 1000
 N_SAMPLES = 600
 N_GRID = 50
 DEFAULT_RTOR = 1e-8
+# the manifest is repo-tracked content: an absurd rtol must fail loudly
+# instead of silently disarming verification for a scenario
+MAX_RTOR = 1e-4
 
 OUTPUT_KEYS = frozenset(
     {
@@ -199,9 +203,16 @@ SCENARIOS = [
 ]
 
 
-def _fit_scenario(scenario, index):
+def _seed_for(scenario):
+    """Deterministic per-scenario seed, stable under matrix insertion
+    (positional seeds would reseed every later scenario when one is
+    added mid-matrix)."""
+    return SEED_BASE + zlib.crc32(scenario["name"].encode("utf-8"))
+
+
+def _fit_scenario(scenario, index=None):
     """Build the seeded data, fit, and return (gam, X_grid, fit_seconds)."""
-    rng = np.random.default_rng(SEED_BASE + index)
+    rng = np.random.default_rng(_seed_for(scenario))
     X = rng.uniform(0.05, 1, (N_SAMPLES, 2))
     y = scenario["y_fn"](rng, X)
 
@@ -251,14 +262,18 @@ def _git_sha():
         return None
 
 
-def record(out_dir=ARCHIVE_DIR):
-    """Fit every scenario on fixed seeds and freeze the outputs."""
+def record(out_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
+    """Fit every scenario on fixed seeds and freeze the outputs.
+
+    Both the archives and the manifest are written under ``out_dir``;
+    the committed defaults are ``ARCHIVE_DIR`` and ``MANIFEST_PATH``.
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     scenario_meta = []
-    for index, scenario in enumerate(SCENARIOS):
-        gam, X_grid, fit_seconds = _fit_scenario(scenario, index)
+    for scenario in SCENARIOS:
+        gam, X_grid, fit_seconds = _fit_scenario(scenario)
         outputs = _capture(gam, X_grid)
         np.savez(out_dir / f"{scenario['name']}.npz", **outputs)
         scenario_meta.append(
@@ -269,8 +284,14 @@ def record(out_dir=ARCHIVE_DIR):
                 "weights": scenario["weights"],
                 "exposure": scenario["exposure"],
                 "constraints": scenario["constraints"],
+                "seed": _seed_for(scenario),
                 "outputs": {k: list(v.shape) for k, v in outputs.items()},
-                "tolerance": {"rtol": DEFAULT_RTOR},
+                "tolerance": {
+                    # global-relative: one denominator max|expected| per
+                    # key, not elementwise (see compare_golden)
+                    "kind": "global_relative_max_abs",
+                    "rtol": DEFAULT_RTOR,
+                },
                 "fit_seconds": round(fit_seconds, 4),
             }
         )
@@ -278,7 +299,7 @@ def record(out_dir=ARCHIVE_DIR):
     manifest = {
         "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "git_sha": _git_sha(),
-        "python": platform_python(),
+        "python": platform.python_version(),
         "numpy": np.__version__,
         "scipy": scipy.__version__,
         "pygam_version": getattr(pygam, "__version__", None),
@@ -290,36 +311,32 @@ def record(out_dir=ARCHIVE_DIR):
         ),
         "scenarios": scenario_meta,
     }
-    MANIFEST_PATH.write_text(json.dumps(manifest, indent=2))
-    return {"recorded": len(SCENARIOS), "manifest": MANIFEST_PATH}
-
-
-def platform_python():
-    import platform
-
-    return platform.python_version()
+    manifest_path = Path(manifest_path)
+    manifest_path.write_text(json.dumps(manifest, indent=2))
+    return {"recorded": len(SCENARIOS), "manifest": manifest_path}
 
 
 def load_manifest(path=MANIFEST_PATH):
     return json.loads(Path(path).read_text())
 
 
-def verify(golden_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
+def verify(archive_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
     """Re-fit every manifest scenario and compare against the archives.
 
     Returns ``{"ok": bool, "mismatches": [...], "missing": [...],
-    "orphans": [...]}`` - ok is True only when every scenario verifies
-    and there are no missing or orphaned archives.
+    "orphans": [...], "unfrozen": [...]}`` - ok is True only when every
+    manifest scenario verifies, every harness scenario is frozen, and
+    there are no missing or orphaned archives.
     """
-    golden_dir = Path(golden_dir)
+    archive_dir = Path(archive_dir)
     manifest = load_manifest(manifest_path)
     by_name = {s["name"]: s for s in SCENARIOS}
 
     mismatches = []
     missing = []
-    for index, meta in enumerate(manifest["scenarios"]):
+    for meta in manifest["scenarios"]:
         name = meta["name"]
-        archive = golden_dir / f"{name}.npz"
+        archive = archive_dir / f"{name}.npz"
         if not archive.exists():
             missing.append(name)
             continue
@@ -332,28 +349,46 @@ def verify(golden_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
                 }
             )
             continue
-        with np.load(archive) as data:
-            expected = {k: data[k] for k in data.files}
-        gam, X_grid, _ = _fit_scenario(by_name[name], index)
+        rtol = float(meta.get("tolerance", {}).get("rtol", DEFAULT_RTOR))
+        if not 0 < rtol <= MAX_RTOR:
+            mismatches.append(
+                {
+                    "scenario": name,
+                    "detail": f"manifest rtol {rtol!r} outside "
+                    f"(0, {MAX_RTOR}] - refusing to verify",
+                }
+            )
+            continue
+        try:
+            with np.load(archive, allow_pickle=False) as data:
+                expected = {k: data[k] for k in data.files}
+        except ValueError as error:
+            # object-dtype archives fail closed here (allow_pickle=False)
+            mismatches.append(
+                {"scenario": name, "detail": f"archive unreadable: {error}"}
+            )
+            continue
+        gam, X_grid, _ = _fit_scenario(by_name[name])
         observed = _capture(gam, X_grid)
         try:
-            compare_golden(
-                observed,
-                expected,
-                rtol=meta.get("tolerance", {}).get("rtol", DEFAULT_RTOR),
-            )
+            compare_golden(observed, expected, rtol=rtol)
         except GoldenDriftError as error:
             mismatches.append({"scenario": name, "detail": str(error)})
 
-    archived_names = {p.stem for p in golden_dir.glob("*.npz")}
+    archived_names = {p.stem for p in archive_dir.glob("*.npz")}
     manifest_names = {s["name"] for s in manifest["scenarios"]}
     orphans = sorted(archived_names - manifest_names)
+    # a scenario defined in code but absent from manifest+archives must
+    # fail verification too - otherwise new scenarios silently escape
+    # the golden net
+    unfrozen = sorted(set(by_name) - manifest_names)
 
     return {
-        "ok": not (mismatches or missing or orphans),
+        "ok": not (mismatches or missing or orphans or unfrozen),
         "mismatches": mismatches,
         "missing": missing,
         "orphans": orphans,
+        "unfrozen": unfrozen,
     }
 
 

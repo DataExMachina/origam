@@ -58,6 +58,12 @@ def compare_golden(observed, expected, rtol=1e-8, per_key_rtol=None, path=""):
                 f"{key_path}: shape {obs_arr.shape} != golden {exp_arr.shape}"
             )
             continue
+        if not np.isfinite(exp_arr).all():
+            bad = np.argwhere(~np.isfinite(exp_arr))
+            drifts.append(
+                f"{key_path}: NaN/inf in golden values at indices {bad.tolist()[:5]}"
+            )
+            continue
         if not np.isfinite(obs_arr).all():
             bad = np.argwhere(~np.isfinite(obs_arr))
             drifts.append(

@@ -1,6 +1,6 @@
 {
-  "created": "2026-12-11T22:28:01.845214+00:00",
-  "git_sha": "cf447f31c5d9557b216c8f37d9b75eb221d5ed8e",
+  "created": "2026-12-11T22:31:05.081867+00:00",
+  "git_sha": "75a41855eacdac5543e75579b5e89bce9847ee46",
   "python": "3.13.7",
   "numpy": "2.5.5",
   "scipy": "1.16.3",
@@ -16,6 +16,7 @@
       "weights": false,
       "exposure": false,
       "constraints": null,
+      "seed": 2009987600,
       "outputs": {
         "coef_": [
           41
@@ -42,9 +43,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0035
+      "fit_seconds": 0.0044
     },
     {
       "name": "normal_log_link",
@@ -53,6 +55,7 @@
       "weights": false,
       "exposure": false,
       "constraints": null,
+      "seed": 2064142003,
       "outputs": {
         "coef_": [
           41
@@ -79,9 +82,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0067
+      "fit_seconds": 0.0066
     },
     {
       "name": "logistic_logit",
@@ -90,6 +94,7 @@
       "weights": false,
       "exposure": false,
       "constraints": null,
+      "seed": 2149089109,
       "outputs": {
         "coef_": [
           41
@@ -116,9 +121,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.006
+      "fit_seconds": 0.0074
     },
     {
       "name": "poisson_log",
@@ -127,6 +133,7 @@
       "weights": false,
       "exposure": false,
       "constraints": null,
+      "seed": 2254836032,
       "outputs": {
         "coef_": [
           41
@@ -153,9 +160,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0059
+      "fit_seconds": 0.0058
     },
     {
       "name": "poisson_log_exposure",
@@ -164,6 +172,7 @@
       "weights": false,
       "exposure": true,
       "constraints": null,
+      "seed": 1699682288,
       "outputs": {
         "coef_": [
           41
@@ -190,9 +199,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0064
+      "fit_seconds": 0.0058
     },
     {
       "name": "poisson_identity",
@@ -201,6 +211,7 @@
       "weights": false,
       "exposure": false,
       "constraints": null,
+      "seed": 4250183434,
       "outputs": {
         "coef_": [
           41
@@ -227,9 +238,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0092
+      "fit_seconds": 0.0061
     },
     {
       "name": "gamma_inverse",
@@ -238,6 +250,7 @@
       "weights": false,
       "exposure": false,
       "constraints": null,
+      "seed": 2403463159,
       "outputs": {
         "coef_": [
           41
@@ -264,9 +277,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0034
+      "fit_seconds": 0.0035
     },
     {
       "name": "gamma_log_link",
@@ -275,6 +289,7 @@
       "weights": false,
       "exposure": false,
       "constraints": null,
+      "seed": 392012816,
       "outputs": {
         "coef_": [
           41
@@ -301,9 +316,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0035
+      "fit_seconds": 0.0034
     },
     {
       "name": "invgauss_inverse",
@@ -312,6 +328,7 @@
       "weights": false,
       "exposure": false,
       "constraints": null,
+      "seed": 2586852782,
       "outputs": {
         "coef_": [
           41
@@ -338,9 +355,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0042
+      "fit_seconds": 0.0043
     },
     {
       "name": "linear_weights",
@@ -349,6 +367,7 @@
       "weights": true,
       "exposure": false,
       "constraints": null,
+      "seed": 4124966704,
       "outputs": {
         "coef_": [
           41
@@ -375,9 +394,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0032
+      "fit_seconds": 0.0034
     },
     {
       "name": "logistic_weights",
@@ -386,6 +406,7 @@
       "weights": true,
       "exposure": false,
       "constraints": null,
+      "seed": 1519636417,
       "outputs": {
         "coef_": [
           41
@@ -412,9 +433,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0059
+      "fit_seconds": 0.0071
     },
     {
       "name": "linear_monotonic_inc",
@@ -423,6 +445,7 @@
       "weights": false,
       "exposure": false,
       "constraints": "monotonic_inc",
+      "seed": 863458010,
       "outputs": {
         "coef_": [
           41
@@ -449,9 +472,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0137
+      "fit_seconds": 0.0134
     },
     {
       "name": "poisson_monotonic_dec",
@@ -460,6 +484,7 @@
       "weights": false,
       "exposure": false,
       "constraints": "monotonic_dec",
+      "seed": 1570116813,
       "outputs": {
         "coef_": [
           41
@@ -486,9 +511,10 @@
         ]
       },
       "tolerance": {
+        "kind": "global_relative_max_abs",
         "rtol": 1e-08
       },
-      "fit_seconds": 0.0142
+      "fit_seconds": 0.0121
     }
   ]
 }

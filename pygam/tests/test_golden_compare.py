@@ -56,6 +56,15 @@ def test_nan_drift_is_reported():
         compare_golden({"coef_": np.array([np.nan])}, {"coef_": np.array([1.0])})
 
 
+def test_nan_in_expected_is_reported():
+    """A non-finite golden value must fail closed, not bless itself
+    (review round 1: NaN in expected made rel=NaN and passed)."""
+    with pytest.raises(GoldenDriftError, match="golden"):
+        compare_golden({"coef_": np.array([1.0])}, {"coef_": np.array([np.nan])})
+    with pytest.raises(GoldenDriftError, match="golden"):
+        compare_golden({"coef_": np.array([1.0])}, {"coef_": np.array([np.inf])})
+
+
 def test_per_key_tolerance_override():
     expected = {"cov": np.array([1.0]), "coef_": np.array([1.0])}
     compare_golden(
