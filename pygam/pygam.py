@@ -173,8 +173,6 @@ def _grid_touches_model_matrix(param_grids):
     for key in param_grids:
         if key in _MODEL_MAT_PARAMS:
             return True
-        if key.split("__", 1)[0] in _MODEL_MAT_PARAMS:
-            return True
     return False
 
 

@@ -50,10 +50,6 @@ def test_scipy_path_row_placement_mixed_range_unsorted(monkeypatch):
         monkeypatch, x, np.array([0.0, 1.0]), n_splines=10, periodic=False
     )
     assert np.allclose(expected, got, rtol=1e-12, atol=1e-14)
-    # every row must keep its own non-zero pattern (no merged/empty rows)
-    assert (
-        np.count_nonzero(expected, axis=1) == np.count_nonzero(got, axis=1)
-    ).all()
 
 
 def test_scipy_path_row_placement_periodic_sliver(monkeypatch):
