@@ -268,6 +268,7 @@ class GAM(Core, MetaTermMixin):
         callbacks=["deviance", "diffs"],
         fit_intercept=True,
         verbose=False,
+        gamma=1.4,
         **kwargs,
     ):
         self.max_iter = max_iter
@@ -276,6 +277,8 @@ class GAM(Core, MetaTermMixin):
         self.link = link
         self.callbacks = callbacks
         self.verbose = verbose
+        # variance-inflation factor exaggerating EDoF in GCV/UBRE (#76)
+        self.gamma = gamma
         self.terms = TermList(terms) if isinstance(terms, Term) else terms
         self.fit_intercept = fit_intercept
 
@@ -1257,7 +1260,7 @@ class GAM(Core, MetaTermMixin):
         self.statistics_["AICc"] = self._estimate_AICc(y=y, mu=mu, weights=weights)
         self.statistics_["pseudo_r2"] = self._estimate_r2(y=y, mu=mu, weights=weights)
         self.statistics_["GCV"], self.statistics_["UBRE"] = self._estimate_GCV_UBRE(
-            modelmat=modelmat, y=y, weights=weights
+            modelmat=modelmat, y=y, weights=weights, gamma=self.gamma
         )
         self.statistics_["loglikelihood"] = self._loglikelihood(y, mu, weights=weights)
         self.statistics_["deviance"] = self.distribution.deviance(
