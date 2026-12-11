@@ -2031,6 +2031,8 @@ class GAM(Core, MetaTermMixin):
         progress=True,
         warm_start=True,
         n_jobs=1,
+        n_iter=None,
+        random_state=None,
         **param_grids,
     ):
         """
@@ -2231,6 +2233,15 @@ class GAM(Core, MetaTermMixin):
         param_grid_list = []
         for candidate in combine(*grids):
             param_grid_list.append(dict(zip(params, candidate)))
+
+        # optional random subsampling of the grid (#130)
+        if n_iter is not None:
+            if n_iter < 1:
+                raise ValueError(f"n_iter must be >= 1, but found n_iter = {n_iter}")
+            if len(param_grid_list) > n_iter:
+                rng = np.random.default_rng(random_state)
+                keep = np.sort(rng.choice(len(param_grid_list), size=n_iter, replace=False))
+                param_grid_list = [param_grid_list[i] for i in keep]
 
         # set up data collection
         best_model = None  # keep the best model
