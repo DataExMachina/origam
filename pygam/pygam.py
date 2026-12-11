@@ -136,6 +136,18 @@ def _edof_per_coef_from_svd(U1_full, V):
     return (M * M).sum(axis=0)
 
 
+def _mask_small_singular_values(d, factor=np.sqrt(EPS)):
+    """Invert a singular-value spectrum, zeroing near-singular entries (#25).
+
+    Entries at or below ``d.max() * factor`` are treated as numerically
+    zero: their inverse is set to exactly 0, capping the amplification
+    of the pseudoinverse at 1/factor. Well-separated spectra pass
+    through unchanged. mgcv applies the same cutoff (Wood, 2006).
+    """
+    cutoff = d.max() * factor
+    return np.divide(1.0, d, out=np.zeros_like(d), where=d > cutoff)
+
+
 class GAM(Core, MetaTermMixin):
     """Generalized Additive Model.
 
@@ -922,10 +934,9 @@ class GAM(Core, MetaTermMixin):
 
             # SVD
             U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
-            d_inv = d**-1  # invert the singular values
+            # invert, zeroing near-singular values (mgcv-style cutoff, #25)
+            d_inv = _mask_small_singular_values(d)
 
-            # mask out small singular values
-            # svd_mask = d <= (d.max() * np.sqrt(EPS))
             U1 = U[:min_n_m, :min_n_m]  # keep only top corner of U
             # crops kept in local names: full Vt/d are reused for statistics
             Vt_c = Vt[:min_n_m]
