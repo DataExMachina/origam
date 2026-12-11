@@ -23,9 +23,49 @@ def test_scenario_matrix_covers_the_required_axes():
     assert any(s["constraints"] for s in gh.SCENARIOS)
     names = [s["name"] for s in gh.SCENARIOS]
     assert len(names) == len(set(names))
+    # term structures the M5 sparse core must protect (review: the M4
+    # matrix was all two-univariate-spline scenarios)
+    assert any("tensor" in n for n in names), "no tensor-product scenario"
+    assert any("factor" in n for n in names), "no factor-term scenario"
+    assert any("mixed" in n for n in names), "no mixed-term scenario"
     # seeds derive from names: inserting a scenario must not reseed others
     seeds = [gh._seed_for(s) for s in gh.SCENARIOS]
     assert len(set(seeds)) == len(seeds)
+
+
+def test_tolerance_policy_staged_per_family():
+    """The M4 recap's staged policy: per-key overrides on every scenario
+    (tight for normal/identity, looser for GLMs, loosest variance for
+    inv_gauss) - starting points, calibrated empirically at M5-W5."""
+    for scenario in gh.SCENARIOS:
+        tolerance = scenario["tolerance"]
+        assert tolerance["kind"] == "global_relative_max_abs"
+        per_key = tolerance["per_key_rtol"]
+        assert set(per_key) == {
+            "coef_",
+            "predictions",
+            "edof",
+            "edof_per_coef",
+            "scale",
+            "AIC",
+            "AICc",
+            "loglikelihood",
+            "deviance",
+            "gcv_ubre",
+            "se",
+            "ci",
+        }
+        is_glm = not (scenario["family"] == "normal" and scenario["link"] == "identity")
+        first_order = 1e-7 if is_glm else 1e-8
+        variance = 1e-4 if scenario["family"] == "inv_gauss" else (
+            1e-5 if is_glm else 1e-7
+        )
+        for key in ("coef_", "predictions", "edof", "edof_per_coef"):
+            assert per_key[key] == first_order, (scenario["name"], key)
+        for key in ("scale", "AIC", "AICc", "loglikelihood", "deviance", "gcv_ubre"):
+            assert per_key[key] == first_order, (scenario["name"], key)
+        assert per_key["se"] == variance, (scenario["name"], "se")
+        assert per_key["ci"] == variance, (scenario["name"], "ci")
 
 
 def test_record_then_verify_roundtrip(tmp_path):

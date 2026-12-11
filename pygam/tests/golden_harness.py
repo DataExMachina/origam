@@ -32,7 +32,18 @@ import numpy as np
 import scipy
 
 import pygam
-from pygam import GAM, GammaGAM, InvGaussGAM, LinearGAM, LogisticGAM, PoissonGAM, s
+from pygam import (
+    GAM,
+    GammaGAM,
+    InvGaussGAM,
+    LinearGAM,
+    LogisticGAM,
+    PoissonGAM,
+    f,
+    l,
+    s,
+    te,
+)
 from pygam.tests.golden.compare import GoldenDriftError, compare_golden
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
@@ -45,6 +56,44 @@ DEFAULT_RTOR = 1e-8
 # the manifest is repo-tracked content: an absurd rtol must fail loudly
 # instead of silently disarming verification for a scenario
 MAX_RTOR = 1e-4
+
+# staged per-family tolerance policy (M4 recap §4c): starting points for
+# the M5-W5 calibration, not measured bounds. Global-relative semantics
+# (one denominator max|expected| per key), so "looser" tolerances on
+# variance outputs compensate the solve's condition-number amplification
+_TOLERANCE_POLICY = [
+    (
+        ("coef_", "predictions", "edof", "edof_per_coef"),
+        {"normal": 1e-8, "glm": 1e-7},
+    ),
+    (
+        ("scale", "AIC", "AICc", "loglikelihood", "deviance", "gcv_ubre"),
+        {"normal": 1e-8, "glm": 1e-7},
+    ),
+    (
+        ("se", "ci"),
+        {"normal": 1e-7, "glm": 1e-5, "inv_gauss": 1e-4},
+    ),
+]
+
+
+def _tolerance_for(family, link):
+    is_glm = not (family == "normal" and link == "identity")
+    per_key = {}
+    for keys, tolerances in _TOLERANCE_POLICY:
+        if family == "inv_gauss" and "inv_gauss" in tolerances:
+            tol = tolerances["inv_gauss"]
+        elif is_glm:
+            tol = tolerances["glm"]
+        else:
+            tol = tolerances["normal"]
+        for key in keys:
+            per_key[key] = tol
+    return {
+        "kind": "global_relative_max_abs",
+        "rtol": DEFAULT_RTOR,
+        "per_key_rtol": per_key,
+    }
 
 OUTPUT_KEYS = frozenset(
     {
@@ -85,7 +134,26 @@ def _y_counts(rng, X):
     return rng.poisson(np.exp(0.3 + X.sum(axis=1)))
 
 
-def _scenario(name, family, link, factory, y_fn, weights=False, exposure=False):
+def _x_default(rng):
+    # MUST stay identical to the pre-x_fn draw so existing archives
+    # verify without re-recording (the seed stream shifts otherwise)
+    return rng.uniform(0.05, 1, (N_SAMPLES, 2))
+
+
+def _x_with_factor(n_cont, n_cat=4):
+    """Continuous columns followed by one trailing categorical column."""
+
+    def build(rng):
+        cont = rng.uniform(0.05, 1, (N_SAMPLES, n_cont))
+        cat = rng.integers(0, n_cat, (N_SAMPLES, 1)).astype(float)
+        return np.hstack([cont, cat])
+
+    return build
+
+
+def _scenario(
+    name, family, link, factory, y_fn, weights=False, exposure=False, x_fn=_x_default
+):
     return {
         "name": name,
         "family": family,
@@ -95,6 +163,8 @@ def _scenario(name, family, link, factory, y_fn, weights=False, exposure=False):
         "weights": weights,
         "exposure": exposure,
         "constraints": None,
+        "x_fn": x_fn,
+        "tolerance": _tolerance_for(family, link),
     }
 
 
@@ -201,6 +271,38 @@ SCENARIOS = [
         _y_counts,
         "monotonic_dec",
     ),
+    # term-structure coverage for the M5 sparse-core swap (M4 recap §4b):
+    # tensor products, factor terms, and a mixed spline/linear/factor model
+    _scenario(
+        "linear_tensor",
+        "normal",
+        "identity",
+        lambda: LinearGAM(te(0, 1, n_splines=[8, 8])),
+        _y_linear,
+    ),
+    _scenario(
+        "linear_factor",
+        "normal",
+        "identity",
+        lambda: LinearGAM(s(0) + f(1)),
+        _y_linear,
+        x_fn=_x_with_factor(n_cont=1),
+    ),
+    _scenario(
+        "poisson_mixed",
+        "poisson",
+        "log",
+        lambda: PoissonGAM(s(0) + l(1) + f(2)),
+        _y_counts,
+        x_fn=_x_with_factor(n_cont=2, n_cat=3),
+    ),
+    _scenario(
+        "logistic_tensor",
+        "binomial",
+        "logit",
+        lambda: LogisticGAM(te(0, 1, n_splines=[8, 8])),
+        _y_binary,
+    ),
 ]
 
 
@@ -214,7 +316,7 @@ def _seed_for(scenario):
 def _fit_scenario(scenario, index=None):
     """Build the seeded data, fit, and return (gam, X_grid, fit_seconds)."""
     rng = np.random.default_rng(_seed_for(scenario))
-    X = rng.uniform(0.05, 1, (N_SAMPLES, 2))
+    X = scenario["x_fn"](rng)
     y = scenario["y_fn"](rng, X)
 
     kwargs = {}
@@ -291,12 +393,7 @@ def record(out_dir=ARCHIVE_DIR, manifest_path=None):
                 "constraints": scenario["constraints"],
                 "seed": _seed_for(scenario),
                 "outputs": {k: list(v.shape) for k, v in outputs.items()},
-                "tolerance": {
-                    # global-relative: one denominator max|expected| per
-                    # key, not elementwise (see compare_golden)
-                    "kind": "global_relative_max_abs",
-                    "rtol": DEFAULT_RTOR,
-                },
+                "tolerance": scenario["tolerance"],
                 "fit_seconds": round(fit_seconds, 4),
             }
         )
@@ -354,13 +451,21 @@ def verify(archive_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
                 }
             )
             continue
-        rtol = float(meta.get("tolerance", {}).get("rtol", DEFAULT_RTOR))
-        if not 0 < rtol <= MAX_RTOR:
+        tolerance = meta.get("tolerance", {})
+        rtol = float(tolerance.get("rtol", DEFAULT_RTOR))
+        per_key_rtol = {
+            k: float(v) for k, v in tolerance.get("per_key_rtol", {}).items()
+        }
+        labeled = {"rtol(global)": rtol, **{
+            f"rtol({k})": v for k, v in per_key_rtol.items()
+        }}
+        out_of_range = {k: v for k, v in labeled.items() if not 0 < v <= MAX_RTOR}
+        if out_of_range:
             mismatches.append(
                 {
                     "scenario": name,
-                    "detail": f"manifest rtol {rtol!r} outside "
-                    f"(0, {MAX_RTOR}] - refusing to verify",
+                    "detail": f"manifest rtol values outside "
+                    f"(0, {MAX_RTOR}] - refusing to verify: {out_of_range}",
                 }
             )
             continue
@@ -377,7 +482,12 @@ def verify(archive_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
         gam, X_grid, _ = _fit_scenario(by_name[name])
         observed = _capture(gam, X_grid)
         try:
-            compare_golden(observed, expected, rtol=rtol)
+            compare_golden(
+                observed,
+                expected,
+                rtol=rtol,
+                per_key_rtol=per_key_rtol,
+            )
         except GoldenDriftError as error:
             mismatches.append({"scenario": name, "detail": str(error)})
 
