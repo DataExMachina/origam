@@ -200,6 +200,16 @@ class Term(Core):
                 f"expected 1 lam per penalty, but found lam = {self.lam}, penalties = {self.penalties}"
             )
 
+        # check lam_bounds: a real bound (or one per penalty) added to lam
+        # in the penalty (#26)
+        if self.lam_bounds is not None:
+            if not isiterable(self.lam_bounds):
+                self.lam_bounds = [self.lam_bounds]
+            for bound in self.lam_bounds:
+                check_param(
+                    bound, param_name="lam_bounds", dtype="float", constraint=">= 0"
+                )
+
         # constraints
         if not isiterable(self.constraints):
             self.constraints = [self.constraints]
@@ -354,8 +364,9 @@ class Term(Core):
             Ps.append(np.multiply(P, lam))
         total = np.sum(Ps)
         # Wood (2006) pg 177: the minimum-smoothing matrix H = bounds * S
-        # is added to the term penalty (#26)
-        bounds = getattr(self, "lam_bounds", None)
+        # is added to the term penalty (#26); with multiple penalties per
+        # term the bound applies to their sum
+        bounds = self.lam_bounds
         if bounds is not None:
             total = total + np.multiply(np.sum(base_matrices), np.sum(bounds))
         return total
@@ -892,8 +903,6 @@ class SplineTerm(Term):
             dtype=dtype,
             verbose=verbose,
         )
-        # Wood (2006) pg 177: H = bounds * S is added to the term penalty,
-        # imposing a minimum smoothing level (#26)
 
         self._exclude += ["fit_linear", "fit_splines"]
 

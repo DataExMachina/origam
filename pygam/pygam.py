@@ -2,6 +2,7 @@
 
 import importlib.metadata
 import json
+import numbers
 import warnings
 import zipfile
 from collections import OrderedDict, defaultdict
@@ -162,6 +163,7 @@ _MODEL_MAT_PARAMS = frozenset(
         "n_splines",
         "spline_order",
         "basis",
+        "edge_knots_",
     }
 )
 
@@ -180,12 +182,24 @@ def _fit_gridsearch_candidate(
     base, X, y, weights, param_grid, modelmat, warm_coef, objective
 ):
     """Fit one gridsearch candidate; run in a worker process for
-    ``n_jobs > 1`` (#406, #124)."""
-    gam = deepcopy(base)
-    gam.set_params(**param_grid)
-    if warm_coef is not None:
-        gam.set_params(coef_=warm_coef, force=True, verbose=False)
-    gam.fit(X, y, weights=weights, _modelmat=modelmat)
+    ``n_jobs > 1`` (#406, #124).
+
+    Returns ``(gam, score)``, or ``None`` when the candidate fails with
+    the same skip-on-(TypeError, ValueError) policy as the sequential
+    path.
+    """
+    try:
+        gam = deepcopy(base)
+        gam.set_params(**param_grid)
+        if warm_coef is not None:
+            gam.set_params(coef_=warm_coef, force=True, verbose=False)
+        gam.fit(X, y, weights=weights, _modelmat=modelmat)
+    except (TypeError, ValueError) as error:
+        msg = str(error) + "\non model with params:\n" + str(param_grid)
+        msg += "\nskipping...\n"
+        if base.verbose:
+            warnings.warn(msg)
+        return None
     return gam, gam.statistics_[objective]
 
 
@@ -425,6 +439,16 @@ class GAM(Core, MetaTermMixin):
         if not isinstance(self.fit_intercept, bool):
             raise ValueError(
                 f"fit_intercept must be type bool, but found {self.fit_intercept.__class__}"
+            )
+
+        # gamma: fail before fitting rather than mid-statistics (#76)
+        if not isinstance(self.gamma, numbers.Real) or isinstance(self.gamma, bool):
+            raise ValueError(
+                f"gamma must be a real number >= 1, but found {self.gamma!r}"
+            )
+        if self.gamma < 1:
+            raise ValueError(
+                f"gamma scaling should be greater than 1, but found gamma = {self.gamma}"
             )
 
         # terms
@@ -1021,8 +1045,6 @@ class GAM(Core, MetaTermMixin):
         self._estimate_model_statistics(
             Y,
             modelmat,
-            inner=None,
-            BW=WB.T,
             cov_base=A1.dot(U1.T.dot(U1)).dot(A1.T),
             weights=weights,
             edof_per_coef=edof_per_coef,
@@ -1203,7 +1225,7 @@ class GAM(Core, MetaTermMixin):
         )
 
     def _estimate_model_statistics(
-        self, y, modelmat, inner=None, BW=None, cov_base=None, weights=None, edof_per_coef=None
+        self, y, modelmat, cov_base=None, weights=None, edof_per_coef=None
     ):
         """
         Method to compute all of the model statistics.
@@ -1229,8 +1251,6 @@ class GAM(Core, MetaTermMixin):
           output data vector of shape (n_samples, )
         modelmat : array-like, default: None
             contains the spline basis for each feature evaluated at the input
-        inner : array of intermediate computations from naive optimization
-        BW : array of intermediate computations from either optimization
         cov_base : array of shape (m, m)
             scale-free frequentist covariance of the coefficients,
             (V d^-1 U1'U1 d^-1 V') from the stable optimizer
@@ -1406,8 +1426,7 @@ class GAM(Core, MetaTermMixin):
         """
         if gamma < 1:
             raise ValueError(
-                "gamma scaling should be greater than 1, but found gamma = {}",
-                format(gamma),
+                f"gamma scaling should be greater than 1, but found gamma = {gamma}"
             )
 
         if modelmat is None:
@@ -2082,6 +2101,29 @@ class GAM(Core, MetaTermMixin):
         progress : bool, optional
             whether to display a progress bar
 
+        warm_start : bool, optional (default: True)
+            whether each candidate initializes from the coefficients of
+            the best candidate fitted so far (the historical behavior).
+            ``warm_start=False`` fits every candidate from its initial
+            estimate. The selected lambda is identical either way.
+
+        n_jobs : int, optional (default: 1)
+            number of jobs to run candidates in parallel, dispatched
+            through joblib. Requires the optional dependency joblib
+            (``pip install pygam[perf]``). Parallel candidates cannot
+            chain warm starts (no execution order): they seed from
+            ``self.coef_`` when the model is already fitted.
+
+        n_iter : int, optional (default: None)
+            if set, only ``n_iter`` candidates - sampled without
+            replacement from the grid - are fitted instead of the full
+            cartesian product. Must be >= 1; values larger than the grid
+            fit everything.
+
+        random_state : int, optional (default: None)
+            seed for ``n_iter`` subsampling. None gives a different
+            subset on every call.
+
         **kwargs
             pairs of parameters and iterables of floats, or
             parameters and iterables of iterables of floats.
@@ -2339,7 +2381,12 @@ class GAM(Core, MetaTermMixin):
                         continue
                     yield gam, gam.statistics_[objective]
 
-        for gam, score in pbar(fitted()):
+        for result in pbar(fitted()):
+            if result is None:
+                # worker-reported candidate failure (same policy as the
+                # sequential path)
+                continue
+            gam, score = result
             # record results
             n_fitted += 1
             if return_scores:

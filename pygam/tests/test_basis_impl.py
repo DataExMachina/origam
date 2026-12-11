@@ -14,66 +14,88 @@ from pygam import utils
 from pygam.utils import b_spline_basis
 
 
-def _check_equivalence(x, edge_knots, **kwargs):
-    utils._basis_impl = "deboor"
+def _check_equivalence(monkeypatch, x, edge_knots, **kwargs):
+    monkeypatch.setattr(utils, "_basis_impl", "deboor")
     expected = b_spline_basis(x, edge_knots, **kwargs)
-    utils._basis_impl = "scipy"
+    monkeypatch.setattr(utils, "_basis_impl", "scipy")
     got = b_spline_basis(x, edge_knots, **kwargs)
-    utils._basis_impl = "deboor"
-    return expected, got
+    return np.asarray(expected.todense()), np.asarray(got.todense())
 
 
-def test_scipy_path_matches_deboor_on_interpolation_region():
+def test_scipy_path_matches_deboor_on_interpolation_region(monkeypatch):
     rng = np.random.default_rng(0)
     x = rng.uniform(0, 1, 500)
-    edge_knots = np.array([0.0, 1.0])
-    expected, got = _check_equivalence(x, edge_knots, n_splines=10)
-    expected, got = np.asarray(expected.todense()), np.asarray(got.todense())
+    expected, got = _check_equivalence(
+        monkeypatch, x, np.array([0.0, 1.0]), n_splines=10
+    )
     assert np.allclose(expected, got, rtol=1e-12, atol=1e-14)
-    # the two implementations must agree to near machine precision
-    denom = np.max(np.abs(expected)) or 1.0
-    assert np.max(np.abs(expected - got)) / denom < 1e-12
 
 
-def test_scipy_path_matches_deboor_with_extrapolation():
+def test_scipy_path_matches_deboor_with_extrapolation(monkeypatch):
     rng = np.random.default_rng(0)
-    x = np.r_[rng.uniform(-0.4, 0.0, 60), rng.uniform(0, 1, 300), rng.uniform(1.0, 1.4, 60)]
-    edge_knots = np.array([0.0, 1.0])
-    expected, got = _check_equivalence(x, edge_knots, n_splines=10)
-    expected, got = np.asarray(expected.todense()), np.asarray(got.todense())
+    x = np.r_[
+        rng.uniform(-0.4, 0.0, 60), rng.uniform(0, 1, 300), rng.uniform(1.0, 1.4, 60)
+    ]
+    expected, got = _check_equivalence(
+        monkeypatch, x, np.array([0.0, 1.0]), n_splines=10, periodic=False
+    )
     assert np.allclose(expected, got, rtol=1e-12, atol=1e-14)
 
 
-def test_scipy_path_matches_deboor_periodic():
+def test_scipy_path_row_placement_mixed_range_unsorted(monkeypatch):
+    """Exterior points before interior points must not scramble rows
+    (review round 1: interior COO rows were never remapped)."""
+    x = np.array([2.0, 0.5, -0.5, 0.25, 1.5])
+    expected, got = _check_equivalence(
+        monkeypatch, x, np.array([0.0, 1.0]), n_splines=10, periodic=False
+    )
+    assert np.allclose(expected, got, rtol=1e-12, atol=1e-14)
+    # every row must keep its own non-zero pattern (no merged/empty rows)
+    assert (
+        np.count_nonzero(expected, axis=1) == np.count_nonzero(got, axis=1)
+    ).all()
+
+
+def test_scipy_path_row_placement_periodic_sliver(monkeypatch):
+    """A wrapped point just past 1 is exterior even for periodic bases."""
+    x = np.array([1.0 + 5e-10, 0.5, 0.25])
+    expected, got = _check_equivalence(
+        monkeypatch, x, np.array([0.0, 1.0]), n_splines=10, periodic=True
+    )
+    assert expected.shape == got.shape
+    assert np.allclose(expected, got, rtol=1e-12, atol=1e-14)
+
+
+def test_scipy_path_matches_deboor_periodic(monkeypatch):
     rng = np.random.default_rng(0)
     x = rng.uniform(0, 1, 400)
-    edge_knots = np.array([0.0, 1.0])
-    expected, got = _check_equivalence(x, edge_knots, n_splines=10, periodic=True)
-    expected, got = np.asarray(expected.todense()), np.asarray(got.todense())
+    expected, got = _check_equivalence(
+        monkeypatch, x, np.array([0.0, 1.0]), n_splines=10, periodic=True
+    )
     assert np.allclose(expected, got, rtol=1e-12, atol=1e-14)
 
 
-def test_scipy_path_lower_order():
+def test_scipy_path_lower_order(monkeypatch):
     rng = np.random.default_rng(0)
     x = rng.uniform(0, 1, 200)
-    expected, got = _check_equivalence(x, np.array([0.0, 1.0]), n_splines=8, spline_order=2)
-    expected, got = np.asarray(expected.todense()), np.asarray(got.todense())
+    expected, got = _check_equivalence(
+        monkeypatch, x, np.array([0.0, 1.0]), n_splines=8, spline_order=2
+    )
     assert np.allclose(expected, got, rtol=1e-12, atol=1e-14)
 
 
-def test_scipy_path_fit_equivalence():
+def test_scipy_path_fit_equivalence(monkeypatch):
     """A fit on the scipy basis must match the de Boor fit. Fits use a
     tight tol so both solvers fully converge: the remaining difference
-    is basis-evaluation precision (~1e-10), not solver noise."""
+    is basis-evaluation precision amplified by the solve conditioning."""
     rng = np.random.default_rng(0)
     X = rng.uniform(0, 1, (600, 2))
     y = np.sin(2 * np.pi * X).sum(axis=1) + rng.normal(0, 0.1, 600)
 
-    utils._basis_impl = "deboor"
+    monkeypatch.setattr(utils, "_basis_impl", "deboor")
     a = LinearGAM(s(0) + s(1), lam=5.0, tol=1e-12).fit(X, y)
-    utils._basis_impl = "scipy"
+    monkeypatch.setattr(utils, "_basis_impl", "scipy")
     b = LinearGAM(s(0) + s(1), lam=5.0, tol=1e-12).fit(X, y)
-    utils._basis_impl = "deboor"
 
     # the two bases agree to ~1e-12 (global relative); the solve amplifies
     # that by the problem conditioning, so the converged coefficients and
@@ -105,11 +127,10 @@ def test_scipy_path_actually_uses_design_matrix(monkeypatch):
     monkeypatch.setattr(BSpline, "design_matrix", staticmethod(spy))
 
     x = np.linspace(0, 1, 100)
-    utils._basis_impl = "deboor"
+    monkeypatch.setattr(utils, "_basis_impl", "deboor")
     b_spline_basis(x, np.array([0.0, 1.0]), n_splines=10)
     assert calls == []
 
-    utils._basis_impl = "scipy"
+    monkeypatch.setattr(utils, "_basis_impl", "scipy")
     b_spline_basis(x, np.array([0.0, 1.0]), n_splines=10)
-    utils._basis_impl = "deboor"
     assert len(calls) == 1

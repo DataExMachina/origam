@@ -725,17 +725,13 @@ def _deboor_basis_core(x, aug_knots, spline_order, periodic):
         prev_bases = bases[-2:]
         bases = left + right
 
-    if periodic and spline_order > 0:
-        # make spline domain periodic
-        bases[:, :spline_order] = np.max(
-            [bases[:, :spline_order], bases[:, -spline_order:]], axis=0
-        )
-        # remove extra splines used only for ensuring correct domain
-        bases = bases[:, :-spline_order]
-
     # extrapolate
     # since we have repeated end-knots, only the last 2 basis functions are
     # non-zero at the end-knots, and they have equal and opposite gradient.
+    # this runs BEFORE the periodic merge-trim so the gradient anchors and
+    # the basis rows share the same (pre-trim) width; for non-periodic
+    # bases the trim below is a no-op (the wrapped-sliver case used to
+    # crash here with mismatched widths)
     if (any(x_extrapolte_r) or any(x_extrapolte_l)) and spline_order > 0:
         bases[~x_interpolate] = 0.0
 
@@ -753,6 +749,15 @@ def _deboor_basis_core(x, aug_knots, spline_order, periodic):
         if any(x_extrapolte_r):
             val = grads[1] * (x[x_extrapolte_r] - 1) + bases[-1]
             bases[x_extrapolte_r] = val
+
+    if periodic and spline_order > 0:
+        # make spline domain periodic
+        bases[:, :spline_order] = np.max(
+            [bases[:, :spline_order], bases[:, -spline_order:]], axis=0
+        )
+        # remove extra splines used only for ensuring correct domain
+        bases = bases[:, :-spline_order]
+
     # get rid of the added values at 0, and 1
     return bases[:-2]
 
@@ -785,6 +790,12 @@ def b_spline_basis(
         whether to repeat basis functions (True) or linearly extrapolate (False).
     verbose : bool, default: True
         whether to print warnings
+    impl : str, optional (default: None)
+        basis implementation: 'deboor' (the historical vectorized numpy
+        recursion) or 'scipy' (C ``scipy.interpolate.BSpline.design_matrix``
+        for in-range points, De Boor core for extrapolated ones - outputs
+        are equivalent, extrapolation included). None uses the module-level
+        ``_basis_impl`` default ('deboor').
 
     Returns
     -------
@@ -854,7 +865,7 @@ def b_spline_basis(
         from scipy.interpolate import BSpline
 
         n = len(x)
-        columns = n_splines
+        columns = n_splines - spline_order * periodic
         interior_idxs = np.where(x_interpolate)[0]
         exterior_idxs = np.where(~x_interpolate)[0]
         parts = []
@@ -870,7 +881,11 @@ def b_spline_basis(
                 dm = sp.sparse.hstack(
                     [head.maximum(tail), dm[:, spline_order:-spline_order]]
                 ).tocsc()
-            parts.append(dm.tocoo())
+            dm = dm.tocoo()
+            # restore original row positions (design_matrix numbers rows
+            # over the interior subset only)
+            dm.row = interior_idxs[dm.row]
+            parts.append(dm)
         if len(exterior_idxs):
             ext = sp.sparse.csc_array(
                 _deboor_basis_core(x[exterior_idxs], aug_knots, spline_order, periodic)
