@@ -88,6 +88,7 @@ class Term(Core):
         self,
         feature,
         lam=0.6,
+        lam_bounds=None,
         dtype="numerical",
         fit_linear=False,
         fit_splines=True,
@@ -98,6 +99,9 @@ class Term(Core):
         self.feature = feature
 
         self.lam = lam
+        # Wood (2006) pg 177: minimum-smoothing bound; only spline terms
+        # apply it, but every term accepts it so term info round-trips (#26)
+        self.lam_bounds = lam_bounds
         self.dtype = dtype
         self.fit_linear = fit_linear
         self.fit_splines = fit_splines
@@ -561,7 +565,7 @@ class Intercept(Term):
         contains dict with the sufficient information to duplicate the term
     """
 
-    def __init__(self, verbose=False):
+    def __init__(self, verbose=False, lam_bounds=None):
         self._name = "intercept_term"
         self._minimal_name = "intercept"
 
@@ -570,6 +574,7 @@ class Intercept(Term):
             fit_linear=False,
             fit_splines=False,
             lam=None,
+            lam_bounds=lam_bounds,
             penalties=None,
             constraints=None,
             verbose=verbose,
@@ -688,12 +693,13 @@ class LinearTerm(Term):
         contains dict with the sufficient information to duplicate the term
     """
 
-    def __init__(self, feature, lam=0.6, penalties="auto", verbose=False):
+    def __init__(self, feature, lam=0.6, lam_bounds=None, penalties="auto", verbose=False):
         self._name = "linear_term"
         self._minimal_name = "l"
         super(LinearTerm, self).__init__(
             feature=feature,
             lam=lam,
+            lam_bounds=lam_bounds,
             penalties=penalties,
             constraints=None,
             dtype="numerical",
@@ -878,6 +884,7 @@ class SplineTerm(Term):
         super(SplineTerm, self).__init__(
             feature=feature,
             lam=lam,
+            lam_bounds=lam_bounds,
             penalties=penalties,
             constraints=constraints,
             fit_linear=False,
@@ -887,7 +894,6 @@ class SplineTerm(Term):
         )
         # Wood (2006) pg 177: H = bounds * S is added to the term penalty,
         # imposing a minimum smoothing level (#26)
-        self.lam_bounds = lam_bounds
 
         self._exclude += ["fit_linear", "fit_splines"]
 
@@ -1055,12 +1061,19 @@ class FactorTerm(SplineTerm):
     _encodings = ["one-hot", "dummy"]
 
     def __init__(
-        self, feature, lam=0.6, penalties="auto", coding="one-hot", verbose=False
+        self,
+        feature,
+        lam=0.6,
+        lam_bounds=None,
+        penalties="auto",
+        coding="one-hot",
+        verbose=False,
     ):
         self.coding = coding
         super(FactorTerm, self).__init__(
             feature=feature,
             lam=lam,
+            lam_bounds=lam_bounds,
             dtype="categorical",
             spline_order=0,
             penalties=penalties,
