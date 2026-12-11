@@ -665,6 +665,103 @@ def gen_edge_knots(data, dtype, verbose=True):
         return knots
 
 
+# which implementation builds the B-spline basis (M3-06, #408):
+#   "deboor" - vectorized De Boor recursion in numpy (historical)
+#   "scipy"  - C scipy.interpolate.BSpline.design_matrix for in-range
+#              points, De Boor core for extrapolated ones
+_basis_impl = "deboor"
+
+
+def _deboor_basis_core(x, aug_knots, spline_order, periodic):
+    """
+    Vectorized De Boor recursion on already-rescaled points (#408).
+
+    Parameters
+    ----------
+    x : 1-D array
+        points rescaled to [0, 1] (and periodic-wrapped when applicable)
+    aug_knots : array
+        augmented knot vector on the rescaled domain
+    spline_order : int
+    periodic : bool
+        whether to merge the wrapped edge basis functions
+
+    Returns
+    -------
+    dense array of shape (len(x), m)
+    """
+    # append 0 and 1 in order to get derivatives for extrapolation
+    x = np.r_[x, 0.0, 1.0]
+
+    # determine extrapolation indices
+    x_extrapolte_l = x < 0
+    x_extrapolte_r = x > 1
+    x_interpolate = ~(x_extrapolte_r + x_extrapolte_l)
+
+    # formatting
+    x = np.atleast_2d(x).T
+
+    # prepare Haar Basis
+    bases = (x >= aug_knots[:-1]).astype(int) * (x < aug_knots[1:]).astype(int)
+    bases[-1] = bases[-2][::-1]  # force symmetric bases at 0 and 1
+
+    # do recursion from Hastie et al. vectorized
+    maxi = len(aug_knots) - 1
+    for m in range(2, spline_order + 2):
+        maxi -= 1
+
+        # left sub-basis
+        num = x - aug_knots[:maxi]
+        num *= bases[:, :maxi]
+        denom = aug_knots[m - 1 : maxi + m - 1] - aug_knots[:maxi]
+        left = num / denom
+
+        # right sub-basis
+        num = (aug_knots[m : maxi + m] - x) * bases[:, 1 : maxi + 1]
+        denom = aug_knots[m : maxi + m] - aug_knots[1 : maxi + 1]
+        right = num / denom
+
+        # track previous bases and update
+        prev_bases = bases[-2:]
+        bases = left + right
+
+    # extrapolate
+    # since we have repeated end-knots, only the last 2 basis functions are
+    # non-zero at the end-knots, and they have equal and opposite gradient.
+    # this runs BEFORE the periodic merge-trim so the gradient anchors and
+    # the basis rows share the same (pre-trim) width; for non-periodic
+    # bases the trim below is a no-op (the wrapped-sliver case used to
+    # crash here with mismatched widths)
+    if (any(x_extrapolte_r) or any(x_extrapolte_l)) and spline_order > 0:
+        bases[~x_interpolate] = 0.0
+
+        denom = aug_knots[spline_order:-1] - aug_knots[: -spline_order - 1]
+        left = prev_bases[:, :-1] / denom
+
+        denom = aug_knots[spline_order + 1 :] - aug_knots[1:-spline_order]
+        right = prev_bases[:, 1:] / denom
+
+        grads = (spline_order) * (left - right)
+
+        if any(x_extrapolte_l):
+            val = grads[0] * x[x_extrapolte_l] + bases[-2]
+            bases[x_extrapolte_l] = val
+        if any(x_extrapolte_r):
+            val = grads[1] * (x[x_extrapolte_r] - 1) + bases[-1]
+            bases[x_extrapolte_r] = val
+
+    if periodic and spline_order > 0:
+        # make spline domain periodic
+        bases[:, :spline_order] = np.max(
+            [bases[:, :spline_order], bases[:, -spline_order:]], axis=0
+        )
+        # remove extra splines used only for ensuring correct domain
+        bases = bases[:, :-spline_order]
+
+    # get rid of the added values at 0, and 1
+    return bases[:-2]
+
+
 def b_spline_basis(
     x,
     edge_knots,
@@ -673,6 +770,7 @@ def b_spline_basis(
     sparse=True,  # noqa: F811
     periodic=True,
     verbose=True,
+    impl=None,
 ):
     """
     Tool to generate b-spline basis using vectorized De Boor recursion
@@ -692,6 +790,12 @@ def b_spline_basis(
         whether to repeat basis functions (True) or linearly extrapolate (False).
     verbose : bool, default: True
         whether to print warnings
+    impl : str, optional (default: None)
+        basis implementation: 'deboor' (the historical vectorized numpy
+        recursion) or 'scipy' (C ``scipy.interpolate.BSpline.design_matrix``
+        for in-range points, De Boor core for extrapolated ones - outputs
+        are equivalent, extrapolation included). None uses the module-level
+        ``_basis_impl`` default ('deboor').
 
     Returns
     -------
@@ -737,81 +841,69 @@ def b_spline_basis(
     if periodic:
         x = x % (1 + 1e-9)
 
-    # append 0 and 1 in order to get derivatives for extrapolation
-    x = np.r_[x, 0.0, 1.0]
-
     # determine extrapolation indices
     x_extrapolte_l = x < 0
     x_extrapolte_r = x > 1
     x_interpolate = ~(x_extrapolte_r + x_extrapolte_l)
-
-    # formatting
-    x = np.atleast_2d(x).T
 
     # augment knots
     aug = np.arange(1, spline_order + 1) * diff
     aug_knots = np.r_[-aug[::-1], boundary_knots, 1 + aug]
     aug_knots[-1] += 1e-9  # want last knot inclusive
 
-    # prepare Haar Basis
-    bases = (x >= aug_knots[:-1]).astype(int) * (x < aug_knots[1:]).astype(int)
-    bases[-1] = bases[-2][::-1]  # force symmetric bases at 0 and 1
-
-    # do recursion from Hastie et al. vectorized
-    maxi = len(aug_knots) - 1
-    for m in range(2, spline_order + 2):
-        maxi -= 1
-
-        # left sub-basis
-        num = x - aug_knots[:maxi]
-        num *= bases[:, :maxi]
-        denom = aug_knots[m - 1 : maxi + m - 1] - aug_knots[:maxi]
-        left = num / denom
-
-        # right sub-basis
-        num = (aug_knots[m : maxi + m] - x) * bases[:, 1 : maxi + 1]
-        denom = aug_knots[m : maxi + m] - aug_knots[1 : maxi + 1]
-        right = num / denom
-
-        # track previous bases and update
-        prev_bases = bases[-2:]
-        bases = left + right
-
-    if periodic and spline_order > 0:
-        # make spline domain periodic
-        bases[:, :spline_order] = np.max(
-            [bases[:, :spline_order], bases[:, -spline_order:]], axis=0
+    impl = _basis_impl if impl is None else impl
+    if impl not in ("deboor", "scipy"):
+        raise ValueError(
+            f"unknown basis implementation {impl!r}: use 'deboor' or 'scipy'"
         )
-        # remove extra splines used only for ensuring correct domain
-        bases = bases[:, :-spline_order]
 
-    # extrapolate
-    # since we have repeated end-knots, only the last 2 basis functions are
-    # non-zero at the end-knots, and they have equal and opposite gradient.
-    if (any(x_extrapolte_r) or any(x_extrapolte_l)) and spline_order > 0:
-        bases[~x_interpolate] = 0.0
+    if impl == "deboor":
+        bases = _deboor_basis_core(x, aug_knots, spline_order, periodic)
+    else:
+        # C implementation for in-range points (#408); extrapolated points
+        # keep the de Boor linear extension so behavior is identical
+        from scipy.interpolate import BSpline
 
-        denom = aug_knots[spline_order:-1] - aug_knots[: -spline_order - 1]
-        left = prev_bases[:, :-1] / denom
-
-        denom = aug_knots[spline_order + 1 :] - aug_knots[1:-spline_order]
-        right = prev_bases[:, 1:] / denom
-
-        grads = (spline_order) * (left - right)
-
-        if any(x_extrapolte_l):
-            val = grads[0] * x[x_extrapolte_l] + bases[-2]
-            bases[x_extrapolte_l] = val
-        if any(x_extrapolte_r):
-            val = grads[1] * (x[x_extrapolte_r] - 1) + bases[-1]
-            bases[x_extrapolte_r] = val
-    # get rid of the added values at 0, and 1
-    bases = bases[:-2]
+        n = len(x)
+        columns = n_splines - spline_order * periodic
+        interior_idxs = np.where(x_interpolate)[0]
+        exterior_idxs = np.where(~x_interpolate)[0]
+        parts = []
+        if len(interior_idxs):
+            dm = BSpline.design_matrix(
+                x[interior_idxs], aug_knots, spline_order, extrapolate=False
+            )
+            if periodic and spline_order > 0:
+                # make the domain periodic exactly as the de Boor path does:
+                # elementwise max of the wrapped edge columns, then trim
+                head = dm[:, :spline_order]
+                tail = dm[:, -spline_order:]
+                dm = sp.sparse.hstack(
+                    [head.maximum(tail), dm[:, spline_order:-spline_order]]
+                ).tocsc()
+            dm = dm.tocoo()
+            # restore original row positions (design_matrix numbers rows
+            # over the interior subset only)
+            dm.row = interior_idxs[dm.row]
+            parts.append(dm)
+        if len(exterior_idxs):
+            ext = sp.sparse.csc_array(
+                _deboor_basis_core(x[exterior_idxs], aug_knots, spline_order, periodic)
+            ).tocoo()
+            # restore original row positions
+            ext.row = exterior_idxs[ext.row]
+            parts.append(ext)
+        if len(parts) == 1:
+            bases = parts[0].tocsc()
+        else:
+            rows = np.concatenate([part.row for part in parts])
+            cols = np.concatenate([part.col for part in parts])
+            data = np.concatenate([part.data for part in parts])
+            bases = sp.sparse.csc_array((data, (rows, cols)), shape=(n, columns))
 
     if sparse:
-        return sp.sparse.csc_array(bases)
-
-    return bases
+        return bases if sp.sparse.issparse(bases) else sp.sparse.csc_array(bases)
+    return bases.toarray() if sp.sparse.issparse(bases) else bases
 
 
 def ylogydu(y, u):

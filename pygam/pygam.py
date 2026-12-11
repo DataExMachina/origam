@@ -2,6 +2,7 @@
 
 import importlib.metadata
 import json
+import numbers
 import warnings
 import zipfile
 from collections import OrderedDict, defaultdict
@@ -125,6 +126,81 @@ def _restore_knots(terms, state):
             term.edge_knots_ = np.asarray(knots)
 
 
+def _edof_per_coef_from_svd(U1_full, V):
+    """diag(V (U1'U1) V') without materializing any m x m product (#575).
+
+    With M = U1_full @ V.T the diagonal of M'M is the squared column
+    norm of M, so the diagonal is extracted in O(k x m) memory instead
+    of chaining three m x m products.
+    """
+    M = U1_full.dot(V.T)
+    return (M * M).sum(axis=0)
+
+
+def _mask_small_singular_values(d, factor=np.sqrt(EPS)):
+    """Invert a singular-value spectrum, zeroing near-singular entries (#25).
+
+    Entries at or below ``d.max() * factor`` are treated as numerically
+    zero: their inverse is set to exactly 0, capping the amplification
+    of the pseudoinverse at 1/factor. Well-separated spectra pass
+    through unchanged. mgcv applies the same cutoff (Wood, 2006).
+    """
+    cutoff = d.max() * factor
+    return np.divide(1.0, d, out=np.zeros_like(d), where=d > cutoff)
+
+
+# parameters whose value changes the model matrix (basis structure);
+# gridsearch may reuse a single model matrix only when none of these
+# are searched (#90, #107)
+_MODEL_MAT_PARAMS = frozenset(
+    {
+        "terms",
+        "fit_intercept",
+        "feature",
+        "dtype",
+        "fit_linear",
+        "fit_splines",
+        "n_splines",
+        "spline_order",
+        "basis",
+        "edge_knots_",
+    }
+)
+
+
+def _grid_touches_model_matrix(param_grids):
+    """Whether any searched parameter changes the model matrix (#90, #107)."""
+    for key in param_grids:
+        if key in _MODEL_MAT_PARAMS:
+            return True
+    return False
+
+
+def _fit_gridsearch_candidate(
+    base, X, y, weights, param_grid, modelmat, warm_coef, objective
+):
+    """Fit one gridsearch candidate; run in a worker process for
+    ``n_jobs > 1`` (#406, #124).
+
+    Returns ``(gam, score)``, or ``None`` when the candidate fails with
+    the same skip-on-(TypeError, ValueError) policy as the sequential
+    path.
+    """
+    try:
+        gam = deepcopy(base)
+        gam.set_params(**param_grid)
+        if warm_coef is not None:
+            gam.set_params(coef_=warm_coef, force=True, verbose=False)
+        gam.fit(X, y, weights=weights, _modelmat=modelmat)
+    except (TypeError, ValueError) as error:
+        msg = str(error) + "\non model with params:\n" + str(param_grid)
+        msg += "\nskipping...\n"
+        if base.verbose:
+            warnings.warn(msg)
+        return None
+    return gam, gam.statistics_[objective]
+
+
 class GAM(Core, MetaTermMixin):
     """Generalized Additive Model.
 
@@ -204,6 +280,7 @@ class GAM(Core, MetaTermMixin):
         callbacks=["deviance", "diffs"],
         fit_intercept=True,
         verbose=False,
+        gamma=1.4,
         **kwargs,
     ):
         self.max_iter = max_iter
@@ -212,6 +289,8 @@ class GAM(Core, MetaTermMixin):
         self.link = link
         self.callbacks = callbacks
         self.verbose = verbose
+        # variance-inflation factor exaggerating EDoF in GCV/UBRE (#76)
+        self.gamma = gamma
         self.terms = TermList(terms) if isinstance(terms, Term) else terms
         self.fit_intercept = fit_intercept
 
@@ -358,6 +437,16 @@ class GAM(Core, MetaTermMixin):
         if not isinstance(self.fit_intercept, bool):
             raise ValueError(
                 f"fit_intercept must be type bool, but found {self.fit_intercept.__class__}"
+            )
+
+        # gamma: fail before fitting rather than mid-statistics (#76)
+        if not isinstance(self.gamma, numbers.Real) or isinstance(self.gamma, bool):
+            raise ValueError(
+                f"gamma must be a real number >= 1, but found {self.gamma!r}"
+            )
+        if self.gamma < 1:
+            raise ValueError(
+                f"gamma scaling should be greater than 1, but found gamma = {self.gamma}"
             )
 
         # terms
@@ -833,7 +922,7 @@ class GAM(Core, MetaTermMixin):
         # not sure if this is faster...
         # return np.linalg.pinv(modelmat.T.dot(modelmat)).dot(modelmat.T.dot(y_))
 
-    def _pirls(self, X, Y, weights):
+    def _pirls(self, X, Y, weights, modelmat=None):
         """
         Performs stable PIRLS iterations to estimate GAM coefficients.
 
@@ -845,12 +934,16 @@ class GAM(Core, MetaTermMixin):
             containing target data
         weights : array-like of shape (n, )
             containing sample weights
+        modelmat : sparse matrix of shape (n, m), optional
+            pre-built model matrix; built from ``X`` when omitted
+            (gridsearch reuses one matrix across candidates, #90, #107)
 
         Returns
         -------
         None
         """
-        modelmat = self._modelmat(X)  # build a basis matrix for the GLM
+        if modelmat is None:
+            modelmat = self._modelmat(X)  # build a basis matrix for the GLM
         n, m = modelmat.shape
 
         # initialize GLM coefficients if model is not yet fitted
@@ -911,18 +1004,21 @@ class GAM(Core, MetaTermMixin):
 
             # SVD
             U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
-            d_inv = d**-1  # invert the singular values
+            # invert, zeroing near-singular values (mgcv-style cutoff, #25)
+            d_inv = _mask_small_singular_values(d)
 
-            # mask out small singular values
-            # svd_mask = d <= (d.max() * np.sqrt(EPS))
             U1 = U[:min_n_m, :min_n_m]  # keep only top corner of U
             # crops kept in local names: full Vt/d are reused for statistics
             Vt_c = Vt[:min_n_m]
             d_inv_c = d_inv[:min_n_m]
 
             # update coefficients
-            B = (Vt_c.T * d_inv_c).dot(U1.T).dot(Q.T)
-            coef_new = B.dot(pseudo_data).flatten()
+            # the coefficient map is applied on the fly:
+            # coef = (V d^-1) U1' (Q' z). Materializing the m x n map B
+            # (as this code did before, #575) costs O(m n) memory per
+            # PIRLS iteration
+            A1 = Vt_c.T * d_inv_c
+            coef_new = A1.dot(U1.T.dot(Q.T.dot(pseudo_data))).flatten()
             diff = np.linalg.norm(self.coef_ - coef_new) / np.linalg.norm(coef_new)
             self.coef_ = coef_new  # update
 
@@ -938,20 +1034,16 @@ class GAM(Core, MetaTermMixin):
         # Keeping all m columns gives one entry per coefficient even for
         # rank-deficient fits (n < m), where the old cropped statistic was
         # shorter than coef_ and summary() printed an empty EDoF
-        # (#545, #535, #298, #303)
+        # (#545, #535, #298, #303). Computed without any m x m product
+        # (#575)
         U1_full = U[:min_n_m, :]
-        V = Vt.T
-        edof_per_coef = np.diagonal(
-            V.dot(U1_full.T).dot(U1_full).dot(V.T)
-        )
+        edof_per_coef = _edof_per_coef_from_svd(U1_full, Vt.T)
 
         # estimate statistics even if not converged
         self._estimate_model_statistics(
             Y,
             modelmat,
-            inner=None,
-            BW=WB.T,
-            B=B,
+            cov_base=A1.dot(U1.T.dot(U1)).dot(A1.T),
             weights=weights,
             edof_per_coef=edof_per_coef,
         )
@@ -997,7 +1089,7 @@ class GAM(Core, MetaTermMixin):
             if hasattr(callback, "on_loop_end"):
                 self.logs_[str(callback)].append(callback.on_loop_end(**variables))
 
-    def fit(self, X, y, weights=None):
+    def fit(self, X, y, weights=None, *, _modelmat=None):
         """Fit the generalized additive model.
 
         Parameters
@@ -1047,7 +1139,7 @@ class GAM(Core, MetaTermMixin):
         self.statistics_["m_features"] = X.shape[1]
 
         # optimize
-        self._pirls(X, y, weights)
+        self._pirls(X, y, weights, modelmat=_modelmat)
         # if self._opt == 0:
         #     self._pirls(X, y, weights)
         # if self._opt == 1:
@@ -1131,7 +1223,7 @@ class GAM(Core, MetaTermMixin):
         )
 
     def _estimate_model_statistics(
-        self, y, modelmat, inner=None, BW=None, B=None, weights=None, edof_per_coef=None
+        self, y, modelmat, cov_base=None, weights=None, edof_per_coef=None
     ):
         """
         Method to compute all of the model statistics.
@@ -1157,9 +1249,9 @@ class GAM(Core, MetaTermMixin):
           output data vector of shape (n_samples, )
         modelmat : array-like, default: None
             contains the spline basis for each feature evaluated at the input
-        inner : array of intermediate computations from naive optimization
-        BW : array of intermediate computations from either optimization
-        B : array of intermediate computations from stable optimization
+        cov_base : array of shape (m, m)
+            scale-free frequentist covariance of the coefficients,
+            (V d^-1 U1'U1 d^-1 V') from the stable optimizer
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
         edof_per_coef : array of per-coefficient effective dof from _pirls
@@ -1180,15 +1272,13 @@ class GAM(Core, MetaTermMixin):
                 ** 0.5
             )
         self.statistics_["scale"] = self.distribution.scale
-        self.statistics_["cov"] = (
-            (B.dot(B.T)) * self.distribution.scale** 2
-        )  # parameter covariances. no need to remove a W because we are using W^2. Wood pg 184  # noqa: E501
+        self.statistics_["cov"] = cov_base * self.distribution.scale**2
         self.statistics_["se"] = self.statistics_["cov"].diagonal() ** 0.5
         self.statistics_["AIC"] = self._estimate_AIC(y=y, mu=mu, weights=weights)
         self.statistics_["AICc"] = self._estimate_AICc(y=y, mu=mu, weights=weights)
         self.statistics_["pseudo_r2"] = self._estimate_r2(y=y, mu=mu, weights=weights)
         self.statistics_["GCV"], self.statistics_["UBRE"] = self._estimate_GCV_UBRE(
-            modelmat=modelmat, y=y, weights=weights
+            modelmat=modelmat, y=y, weights=weights, gamma=self.gamma
         )
         self.statistics_["loglikelihood"] = self._loglikelihood(y, mu, weights=weights)
         self.statistics_["deviance"] = self.distribution.deviance(
@@ -1334,8 +1424,7 @@ class GAM(Core, MetaTermMixin):
         """
         if gamma < 1:
             raise ValueError(
-                "gamma scaling should be greater than 1, but found gamma = {}",
-                format(gamma),
+                f"gamma scaling should be greater than 1, but found gamma = {gamma}"
             )
 
         if modelmat is None:
@@ -1543,7 +1632,14 @@ class GAM(Core, MetaTermMixin):
         idxs = self.terms.get_coef_indices(term)
         cov = self.statistics_["cov"][idxs][:, idxs]
 
-        var = (modelmat.dot(cov) * modelmat.toarray()).sum(axis=1)
+        # diag(modelmat cov modelmat') without a second dense n x m array
+        # (#575): gather the dense product along the sparse pattern and
+        # reduce per row (sparse.multiply would densify internally)
+        modelmat = modelmat.tocsr()
+        product = modelmat.dot(cov)  # dense (n, m)
+        rows = np.repeat(np.arange(product.shape[0]), np.diff(modelmat.indptr))
+        gathered = product[rows, modelmat.indices] * modelmat.data
+        var = np.bincount(rows, weights=gathered, minlength=product.shape[0])
         if prediction:
             var += self.distribution.scale**2
 
@@ -1953,6 +2049,10 @@ class GAM(Core, MetaTermMixin):
         keep_best=True,
         objective="auto",
         progress=True,
+        warm_start=True,
+        n_jobs=1,
+        n_iter=None,
+        random_state=None,
         **param_grids,
     ):
         """
@@ -1998,6 +2098,29 @@ class GAM(Core, MetaTermMixin):
 
         progress : bool, optional
             whether to display a progress bar
+
+        warm_start : bool, optional (default: True)
+            whether each candidate initializes from the coefficients of
+            the best candidate fitted so far (the historical behavior).
+            ``warm_start=False`` fits every candidate from its initial
+            estimate. The selected lambda is identical either way.
+
+        n_jobs : int, optional (default: 1)
+            number of jobs to run candidates in parallel, dispatched
+            through joblib. Requires the optional dependency joblib
+            (``pip install pygam[perf]``). Parallel candidates cannot
+            chain warm starts (no execution order): they seed from
+            ``self.coef_`` when the model is already fitted.
+
+        n_iter : int, optional (default: None)
+            if set, only ``n_iter`` candidates - sampled without
+            replacement from the grid - are fitted instead of the full
+            cartesian product. Must be >= 1; values larger than the grid
+            fit everything.
+
+        random_state : int, optional (default: None)
+            seed for ``n_iter`` subsampling. None gives a different
+            subset on every call.
 
         **kwargs
             pairs of parameters and iterables of floats, or
@@ -2154,20 +2277,30 @@ class GAM(Core, MetaTermMixin):
         for candidate in combine(*grids):
             param_grid_list.append(dict(zip(params, candidate)))
 
+        # optional random subsampling of the grid (#130)
+        if n_iter is not None:
+            if n_iter < 1:
+                raise ValueError(f"n_iter must be >= 1, but found n_iter = {n_iter}")
+            if len(param_grid_list) > n_iter:
+                rng = np.random.default_rng(random_state)
+                keep = np.sort(rng.choice(len(param_grid_list), size=n_iter, replace=False))
+                param_grid_list = [param_grid_list[i] for i in keep]
+
         # set up data collection
         best_model = None  # keep the best model
         best_score = np.inf
         scores = []
         models = []
+        n_fitted = 0
 
         # check if our model has been fitted already and store it
         if self._is_fitted:
-            models.append(self)
-            scores.append(self.statistics_[objective])
-
-            # our model is currently the best
-            best_model = models[-1]
-            best_score = scores[-1]
+            n_fitted += 1
+            best_model = self
+            best_score = self.statistics_[objective]
+            if return_scores:
+                models.append(self)
+                scores.append(best_score)
 
         # make progressbar optional
         if progress:
@@ -2177,42 +2310,98 @@ class GAM(Core, MetaTermMixin):
             def pbar(x):
                 return x
 
-        # loop through candidate model params
-        for param_grid in pbar(param_grid_list):
+        # the model matrix depends only on the basis structure: when no
+        # searched parameter touches it, build it once and hand it to
+        # every candidate (#90, #107). A throwaway probe is compiled on
+        # THIS X so the shared matrix matches per-candidate compilation
+        # without mutating self's own compiled state
+        shared_modelmat = None
+        if not _grid_touches_model_matrix(param_grids):
+            probe = deepcopy(self)
+            probe._validate_data_dep_params(X)
+            # _modelmat reads the fitted-context feature count, which
+            # fit() sets from X just before optimizing
+            probe.statistics_ = {"m_features": X.shape[1]}
+            shared_modelmat = probe._modelmat(X)
+
+        # candidate fitting: sequential (streaming, memory flat in grid
+        # size) or dispatched to joblib workers (#406, #124)
+        if n_jobs != 1:
             try:
-                # try fitting
-                # define new model
-                gam = deepcopy(self)
-                gam.set_params(self.get_params())
-                gam.set_params(**param_grid)
+                from joblib import Parallel, delayed
+            except ImportError as error:
+                raise ImportError(
+                    "gridsearch(n_jobs != 1) requires joblib; "
+                    "install it with: pip install pygam[perf]"
+                ) from error
+            # parallel candidates cannot chain warm starts (no execution
+            # order): they seed from self's coefficients when available
+            warm_coef = self.coef_ if warm_start and self._is_fitted else None
 
-                # warm start with parameters from previous build
-                if models:
-                    coef = models[-1].coef_
-                    gam.set_params(coef_=coef, force=True, verbose=False)
-                # weights by keyword: subclasses like PoissonGAM take an
-                # exposure parameter before weights, so a positional call
-                # applies the exposure twice (#600)
-                gam.fit(X, y, weights=weights)
+            def fitted():
+                return Parallel(n_jobs=n_jobs, return_as="generator")(
+                    delayed(_fit_gridsearch_candidate)(
+                        self,
+                        X,
+                        y,
+                        weights,
+                        param_grid,
+                        shared_modelmat,
+                        warm_coef,
+                        objective,
+                    )
+                    for param_grid in param_grid_list
+                )
 
-            except (TypeError, ValueError) as error:
-                msg = str(error) + "\non model with params:\n" + str(param_grid)
-                msg += "\nskipping...\n"
-                if self.verbose:
-                    warnings.warn(msg)
+        else:
+
+            def fitted():
+                for param_grid in param_grid_list:
+                    try:
+                        # define new model
+                        gam = deepcopy(self)
+                        gam.set_params(**param_grid)
+
+                        # warm start with parameters from the best build
+                        # so far
+                        if warm_start and best_model is not None:
+                            coef = best_model.coef_
+                            gam.set_params(coef_=coef, force=True, verbose=False)
+                        # weights by keyword: subclasses like PoissonGAM
+                        # take an exposure parameter before weights, so a
+                        # positional call applies the exposure twice (#600)
+                        gam.fit(X, y, weights=weights, _modelmat=shared_modelmat)
+                    except (TypeError, ValueError) as error:
+                        msg = str(error) + "\non model with params:\n" + str(param_grid)
+                        msg += "\nskipping...\n"
+                        if self.verbose:
+                            warnings.warn(msg)
+                        continue
+                    yield gam, gam.statistics_[objective]
+
+        for result in pbar(fitted()):
+            if result is None:
+                # worker-reported candidate failure (same policy as the
+                # sequential path)
                 continue
-
+            gam, score = result
             # record results
-            models.append(gam)
-            scores.append(gam.statistics_[objective])
+            n_fitted += 1
+            if return_scores:
+                # opt-in historical contract: every fitted candidate is
+                # returned (memory scales with the grid)
+                models.append(gam)
+                scores.append(score)
 
-            # track best
-            if scores[-1] < best_score:
-                best_model = models[-1]
-                best_score = scores[-1]
+            # track best: with return_scores=False only the running best
+            # candidate is retained, so retained memory stays flat in
+            # grid size (#242, #187)
+            if score < best_score:
+                best_model = gam
+                best_score = score
 
         # problems
-        if len(models) == 0:
+        if n_fitted == 0:
             msg = "No models were fitted."
             if self.verbose:
                 warnings.warn(msg)
@@ -2940,7 +3129,7 @@ class LogisticGAM(GAM):
             classifier_tags=ClassifierTags(),
         )
 
-    def fit(self, X, y, weights=None):
+    def fit(self, X, y, weights=None, *, _modelmat=None):
         """
         Fit the LogisticGAM, accepting any two class labels.
 
@@ -2949,7 +3138,7 @@ class LogisticGAM(GAM):
         """
         y_encoded, uniques = self._encode_labels(y)
         self.classes_ = uniques
-        return super(LogisticGAM, self).fit(X, y_encoded, weights)
+        return super(LogisticGAM, self).fit(X, y_encoded, weights, _modelmat=_modelmat)
 
     def gridsearch(self, X, y, *args, **kwargs):
         """
@@ -3302,7 +3491,7 @@ class PoissonGAM(GAM):
 
         return y, weights
 
-    def fit(self, X, y, exposure=None, weights=None):
+    def fit(self, X, y, exposure=None, weights=None, *, _modelmat=None):
         """Fit the generalized additive model.
 
         Parameters
@@ -3330,7 +3519,7 @@ class PoissonGAM(GAM):
             Returns fitted GAM object
         """
         y, weights = self._exposure_to_weights(y, exposure, weights)
-        return super(PoissonGAM, self).fit(X, y, weights)
+        return super(PoissonGAM, self).fit(X, y, weights, _modelmat=_modelmat)
 
     def predict(self, X, exposure=None):
         """

@@ -88,6 +88,7 @@ class Term(Core):
         self,
         feature,
         lam=0.6,
+        lam_bounds=None,
         dtype="numerical",
         fit_linear=False,
         fit_splines=True,
@@ -98,6 +99,9 @@ class Term(Core):
         self.feature = feature
 
         self.lam = lam
+        # Wood (2006) pg 177: minimum-smoothing bound; only spline terms
+        # apply it, but every term accepts it so term info round-trips (#26)
+        self.lam_bounds = lam_bounds
         self.dtype = dtype
         self.fit_linear = fit_linear
         self.fit_splines = fit_splines
@@ -195,6 +199,16 @@ class Term(Core):
             raise ValueError(
                 f"expected 1 lam per penalty, but found lam = {self.lam}, penalties = {self.penalties}"
             )
+
+        # check lam_bounds: a real bound (or one per penalty) added to lam
+        # in the penalty (#26)
+        if self.lam_bounds is not None:
+            if not isiterable(self.lam_bounds):
+                self.lam_bounds = [self.lam_bounds]
+            for bound in self.lam_bounds:
+                check_param(
+                    bound, param_name="lam_bounds", dtype="float", constraint=">= 0"
+                )
 
         # constraints
         if not isiterable(self.constraints):
@@ -327,6 +341,7 @@ class Term(Core):
             return np.array([[0.0]])
 
         Ps = []
+        base_matrices = []
         for penalty, lam in zip(self.penalties, self.lam):
             if penalty == "auto":
                 if self.dtype == "numerical":
@@ -345,8 +360,16 @@ class Term(Core):
                 penalty = PENALTIES[penalty]
 
             P = penalty(self.n_coefs, coef=None)  # penalties dont need coef
+            base_matrices.append(P)
             Ps.append(np.multiply(P, lam))
-        return np.sum(Ps)
+        total = np.sum(Ps)
+        # Wood (2006) pg 177: the minimum-smoothing matrix H = bounds * S
+        # is added to the term penalty (#26); with multiple penalties per
+        # term the bound applies to their sum
+        bounds = self.lam_bounds
+        if bounds is not None:
+            total = total + np.multiply(np.sum(base_matrices), np.sum(bounds))
+        return total
 
     def build_constraints(self, coef, constraint_lam, constraint_l2):
         """
@@ -403,6 +426,7 @@ class MetaTermMixin:
         "fit_linear",
         "fit_splines",
         "lam",
+        "lam_bounds",
         "n_splines",
         "spline_order",
         "constraints",
@@ -552,7 +576,7 @@ class Intercept(Term):
         contains dict with the sufficient information to duplicate the term
     """
 
-    def __init__(self, verbose=False):
+    def __init__(self, verbose=False, lam_bounds=None):
         self._name = "intercept_term"
         self._minimal_name = "intercept"
 
@@ -561,6 +585,7 @@ class Intercept(Term):
             fit_linear=False,
             fit_splines=False,
             lam=None,
+            lam_bounds=lam_bounds,
             penalties=None,
             constraints=None,
             verbose=verbose,
@@ -679,12 +704,13 @@ class LinearTerm(Term):
         contains dict with the sufficient information to duplicate the term
     """
 
-    def __init__(self, feature, lam=0.6, penalties="auto", verbose=False):
+    def __init__(self, feature, lam=0.6, lam_bounds=None, penalties="auto", verbose=False):
         self._name = "linear_term"
         self._minimal_name = "l"
         super(LinearTerm, self).__init__(
             feature=feature,
             lam=lam,
+            lam_bounds=lam_bounds,
             penalties=penalties,
             constraints=None,
             dtype="numerical",
@@ -847,6 +873,7 @@ class SplineTerm(Term):
         n_splines=20,
         spline_order=3,
         lam=0.6,
+        lam_bounds=None,
         penalties="auto",
         constraints=None,
         dtype="numerical",
@@ -868,6 +895,7 @@ class SplineTerm(Term):
         super(SplineTerm, self).__init__(
             feature=feature,
             lam=lam,
+            lam_bounds=lam_bounds,
             penalties=penalties,
             constraints=constraints,
             fit_linear=False,
@@ -1042,12 +1070,19 @@ class FactorTerm(SplineTerm):
     _encodings = ["one-hot", "dummy"]
 
     def __init__(
-        self, feature, lam=0.6, penalties="auto", coding="one-hot", verbose=False
+        self,
+        feature,
+        lam=0.6,
+        lam_bounds=None,
+        penalties="auto",
+        coding="one-hot",
+        verbose=False,
     ):
         self.coding = coding
         super(FactorTerm, self).__init__(
             feature=feature,
             lam=lam,
+            lam_bounds=lam_bounds,
             dtype="categorical",
             spline_order=0,
             penalties=penalties,
@@ -2039,6 +2074,7 @@ def s(
     n_splines=20,
     spline_order=3,
     lam=0.6,
+    lam_bounds=None,
     penalties="auto",
     constraints=None,
     dtype="numerical",
@@ -2058,6 +2094,7 @@ def s(
         n_splines=n_splines,
         spline_order=spline_order,
         lam=lam,
+        lam_bounds=lam_bounds,
         penalties=penalties,
         constraints=constraints,
         dtype=dtype,
