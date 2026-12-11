@@ -176,6 +176,19 @@ def _grid_touches_model_matrix(param_grids):
     return False
 
 
+def _fit_gridsearch_candidate(
+    base, X, y, weights, param_grid, modelmat, warm_coef, objective
+):
+    """Fit one gridsearch candidate; run in a worker process for
+    ``n_jobs > 1`` (#406, #124)."""
+    gam = deepcopy(base)
+    gam.set_params(**param_grid)
+    if warm_coef is not None:
+        gam.set_params(coef_=warm_coef, force=True, verbose=False)
+    gam.fit(X, y, weights=weights, _modelmat=modelmat)
+    return gam, gam.statistics_[objective]
+
+
 class GAM(Core, MetaTermMixin):
     """Generalized Additive Model.
 
@@ -2017,6 +2030,7 @@ class GAM(Core, MetaTermMixin):
         objective="auto",
         progress=True,
         warm_start=True,
+        n_jobs=1,
         **param_grids,
     ):
         """
@@ -2256,33 +2270,64 @@ class GAM(Core, MetaTermMixin):
             probe.statistics_ = {"m_features": X.shape[1]}
             shared_modelmat = probe._modelmat(X)
 
-        # loop through candidate model params
-        for param_grid in pbar(param_grid_list):
+        # candidate fitting: sequential (streaming, memory flat in grid
+        # size) or dispatched to joblib workers (#406, #124)
+        if n_jobs != 1:
             try:
-                # try fitting
-                # define new model
-                gam = deepcopy(self)
-                gam.set_params(**param_grid)
+                from joblib import Parallel, delayed
+            except ImportError as error:
+                raise ImportError(
+                    "gridsearch(n_jobs != 1) requires joblib; "
+                    "install it with: pip install pygam[perf]"
+                ) from error
+            # parallel candidates cannot chain warm starts (no execution
+            # order): they seed from self's coefficients when available
+            warm_coef = self.coef_ if warm_start and self._is_fitted else None
 
-                # warm start with parameters from the best build so far
-                if warm_start and best_model is not None:
-                    coef = best_model.coef_
-                    gam.set_params(coef_=coef, force=True, verbose=False)
-                # weights by keyword: subclasses like PoissonGAM take an
-                # exposure parameter before weights, so a positional call
-                # applies the exposure twice (#600)
-                gam.fit(X, y, weights=weights, _modelmat=shared_modelmat)
+            def fitted():
+                return Parallel(n_jobs=n_jobs, return_as="generator")(
+                    delayed(_fit_gridsearch_candidate)(
+                        self,
+                        X,
+                        y,
+                        weights,
+                        param_grid,
+                        shared_modelmat,
+                        warm_coef,
+                        objective,
+                    )
+                    for param_grid in param_grid_list
+                )
 
-            except (TypeError, ValueError) as error:
-                msg = str(error) + "\non model with params:\n" + str(param_grid)
-                msg += "\nskipping...\n"
-                if self.verbose:
-                    warnings.warn(msg)
-                continue
+        else:
 
+            def fitted():
+                for param_grid in param_grid_list:
+                    try:
+                        # define new model
+                        gam = deepcopy(self)
+                        gam.set_params(**param_grid)
+
+                        # warm start with parameters from the best build
+                        # so far
+                        if warm_start and best_model is not None:
+                            coef = best_model.coef_
+                            gam.set_params(coef_=coef, force=True, verbose=False)
+                        # weights by keyword: subclasses like PoissonGAM
+                        # take an exposure parameter before weights, so a
+                        # positional call applies the exposure twice (#600)
+                        gam.fit(X, y, weights=weights, _modelmat=shared_modelmat)
+                    except (TypeError, ValueError) as error:
+                        msg = str(error) + "\non model with params:\n" + str(param_grid)
+                        msg += "\nskipping...\n"
+                        if self.verbose:
+                            warnings.warn(msg)
+                        continue
+                    yield gam, gam.statistics_[objective]
+
+        for gam, score in pbar(fitted()):
             # record results
             n_fitted += 1
-            score = gam.statistics_[objective]
             if return_scores:
                 # opt-in historical contract: every fitted candidate is
                 # returned (memory scales with the grid)
