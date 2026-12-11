@@ -857,6 +857,13 @@ def b_spline_basis(
             f"unknown basis implementation {impl!r}: use 'deboor' or 'scipy'"
         )
 
+    if len(x) == 0:
+        # no points: an empty (0, m) basis (post-m3 robustness pin)
+        columns = n_splines - spline_order * periodic
+        if sparse:
+            return sp.sparse.csc_array((0, columns))
+        return np.zeros((0, columns))
+
     if impl == "deboor":
         bases = _deboor_basis_core(x, aug_knots, spline_order, periodic)
     else:

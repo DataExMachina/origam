@@ -109,6 +109,16 @@ def test_unknown_impl_raises():
         b_spline_basis(np.linspace(0, 1, 10), np.array([0.0, 1.0]), impl="torch")
 
 
+def test_empty_input_returns_empty_basis(monkeypatch):
+    """b_spline_basis([]) must return an (0, m) basis, not crash on the
+    assembly (post-m3 follow-up; unreachable via fit, which validates
+    sample counts)."""
+    for impl in ("deboor", "scipy"):
+        monkeypatch.setattr(utils, "_basis_impl", impl)
+        basis = b_spline_basis(np.array([]), np.array([0.0, 1.0]), n_splines=10)
+        assert basis.shape == (0, 10)
+
+
 def test_scipy_path_actually_uses_design_matrix(monkeypatch):
     """The flag must be consumed: design_matrix runs only on the scipy path."""
     from scipy.interpolate import BSpline
