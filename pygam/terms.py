@@ -327,6 +327,7 @@ class Term(Core):
             return np.array([[0.0]])
 
         Ps = []
+        base_matrices = []
         for penalty, lam in zip(self.penalties, self.lam):
             if penalty == "auto":
                 if self.dtype == "numerical":
@@ -345,8 +346,15 @@ class Term(Core):
                 penalty = PENALTIES[penalty]
 
             P = penalty(self.n_coefs, coef=None)  # penalties dont need coef
+            base_matrices.append(P)
             Ps.append(np.multiply(P, lam))
-        return np.sum(Ps)
+        total = np.sum(Ps)
+        # Wood (2006) pg 177: the minimum-smoothing matrix H = bounds * S
+        # is added to the term penalty (#26)
+        bounds = getattr(self, "lam_bounds", None)
+        if bounds is not None:
+            total = total + np.multiply(np.sum(base_matrices), np.sum(bounds))
+        return total
 
     def build_constraints(self, coef, constraint_lam, constraint_l2):
         """
@@ -403,6 +411,7 @@ class MetaTermMixin:
         "fit_linear",
         "fit_splines",
         "lam",
+        "lam_bounds",
         "n_splines",
         "spline_order",
         "constraints",
@@ -847,6 +856,7 @@ class SplineTerm(Term):
         n_splines=20,
         spline_order=3,
         lam=0.6,
+        lam_bounds=None,
         penalties="auto",
         constraints=None,
         dtype="numerical",
@@ -875,6 +885,9 @@ class SplineTerm(Term):
             dtype=dtype,
             verbose=verbose,
         )
+        # Wood (2006) pg 177: H = bounds * S is added to the term penalty,
+        # imposing a minimum smoothing level (#26)
+        self.lam_bounds = lam_bounds
 
         self._exclude += ["fit_linear", "fit_splines"]
 
@@ -2039,6 +2052,7 @@ def s(
     n_splines=20,
     spline_order=3,
     lam=0.6,
+    lam_bounds=None,
     penalties="auto",
     constraints=None,
     dtype="numerical",
@@ -2058,6 +2072,7 @@ def s(
         n_splines=n_splines,
         spline_order=spline_order,
         lam=lam,
+        lam_bounds=lam_bounds,
         penalties=penalties,
         constraints=constraints,
         dtype=dtype,
