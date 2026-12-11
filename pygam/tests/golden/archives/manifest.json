@@ -1,6 +1,6 @@
 {
-  "created": "2026-12-11T22:31:05.081867+00:00",
-  "git_sha": "75a41855eacdac5543e75579b5e89bce9847ee46",
+  "created": "2026-12-11T22:57:07.787339+00:00",
+  "git_sha": "9119b1dda0c2ea92fe3c5ef74fa998a3b847693a",
   "python": "3.13.7",
   "numpy": "2.5.5",
   "scipy": "1.16.3",
@@ -44,9 +44,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-08,
+          "predictions": 1e-08,
+          "edof": 1e-08,
+          "edof_per_coef": 1e-08,
+          "scale": 1e-08,
+          "AIC": 1e-08,
+          "AICc": 1e-08,
+          "loglikelihood": 1e-08,
+          "deviance": 1e-08,
+          "gcv_ubre": 1e-08,
+          "se": 1e-07,
+          "ci": 1e-07
+        }
       },
-      "fit_seconds": 0.0044
+      "fit_seconds": 0.0091
     },
     {
       "name": "normal_log_link",
@@ -83,9 +97,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
       },
-      "fit_seconds": 0.0066
+      "fit_seconds": 0.0067
     },
     {
       "name": "logistic_logit",
@@ -122,9 +150,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
       },
-      "fit_seconds": 0.0074
+      "fit_seconds": 0.0075
     },
     {
       "name": "poisson_log",
@@ -161,9 +203,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
       },
-      "fit_seconds": 0.0058
+      "fit_seconds": 0.0064
     },
     {
       "name": "poisson_log_exposure",
@@ -200,9 +256,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
       },
-      "fit_seconds": 0.0058
+      "fit_seconds": 0.0059
     },
     {
       "name": "poisson_identity",
@@ -239,9 +309,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
       },
-      "fit_seconds": 0.0061
+      "fit_seconds": 0.0057
     },
     {
       "name": "gamma_inverse",
@@ -278,9 +362,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
       },
-      "fit_seconds": 0.0035
+      "fit_seconds": 0.0034
     },
     {
       "name": "gamma_log_link",
@@ -317,9 +415,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
       },
-      "fit_seconds": 0.0034
+      "fit_seconds": 0.0035
     },
     {
       "name": "invgauss_inverse",
@@ -356,7 +468,21 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 0.0001,
+          "ci": 0.0001
+        }
       },
       "fit_seconds": 0.0043
     },
@@ -395,7 +521,21 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-08,
+          "predictions": 1e-08,
+          "edof": 1e-08,
+          "edof_per_coef": 1e-08,
+          "scale": 1e-08,
+          "AIC": 1e-08,
+          "AICc": 1e-08,
+          "loglikelihood": 1e-08,
+          "deviance": 1e-08,
+          "gcv_ubre": 1e-08,
+          "se": 1e-07,
+          "ci": 1e-07
+        }
       },
       "fit_seconds": 0.0034
     },
@@ -434,9 +574,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
       },
-      "fit_seconds": 0.0071
+      "fit_seconds": 0.0069
     },
     {
       "name": "linear_monotonic_inc",
@@ -473,9 +627,23 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-08,
+          "predictions": 1e-08,
+          "edof": 1e-08,
+          "edof_per_coef": 1e-08,
+          "scale": 1e-08,
+          "AIC": 1e-08,
+          "AICc": 1e-08,
+          "loglikelihood": 1e-08,
+          "deviance": 1e-08,
+          "gcv_ubre": 1e-08,
+          "se": 1e-07,
+          "ci": 1e-07
+        }
       },
-      "fit_seconds": 0.0134
+      "fit_seconds": 0.0142
     },
     {
       "name": "poisson_monotonic_dec",
@@ -512,9 +680,235 @@
       },
       "tolerance": {
         "kind": "global_relative_max_abs",
-        "rtol": 1e-08
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
       },
-      "fit_seconds": 0.0121
+      "fit_seconds": 0.0126
+    },
+    {
+      "name": "linear_tensor",
+      "family": "normal",
+      "link": "identity",
+      "weights": false,
+      "exposure": false,
+      "constraints": null,
+      "seed": 2065375539,
+      "outputs": {
+        "coef_": [
+          65
+        ],
+        "edof": [],
+        "scale": [],
+        "AIC": [],
+        "AICc": [],
+        "loglikelihood": [],
+        "deviance": [],
+        "gcv_ubre": [],
+        "edof_per_coef": [
+          65
+        ],
+        "se": [
+          65
+        ],
+        "predictions": [
+          50
+        ],
+        "ci": [
+          50,
+          2
+        ]
+      },
+      "tolerance": {
+        "kind": "global_relative_max_abs",
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-08,
+          "predictions": 1e-08,
+          "edof": 1e-08,
+          "edof_per_coef": 1e-08,
+          "scale": 1e-08,
+          "AIC": 1e-08,
+          "AICc": 1e-08,
+          "loglikelihood": 1e-08,
+          "deviance": 1e-08,
+          "gcv_ubre": 1e-08,
+          "se": 1e-07,
+          "ci": 1e-07
+        }
+      },
+      "fit_seconds": 0.0058
+    },
+    {
+      "name": "linear_factor",
+      "family": "normal",
+      "link": "identity",
+      "weights": false,
+      "exposure": false,
+      "constraints": null,
+      "seed": 933288491,
+      "outputs": {
+        "coef_": [
+          25
+        ],
+        "edof": [],
+        "scale": [],
+        "AIC": [],
+        "AICc": [],
+        "loglikelihood": [],
+        "deviance": [],
+        "gcv_ubre": [],
+        "edof_per_coef": [
+          25
+        ],
+        "se": [
+          25
+        ],
+        "predictions": [
+          50
+        ],
+        "ci": [
+          50,
+          2
+        ]
+      },
+      "tolerance": {
+        "kind": "global_relative_max_abs",
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-08,
+          "predictions": 1e-08,
+          "edof": 1e-08,
+          "edof_per_coef": 1e-08,
+          "scale": 1e-08,
+          "AIC": 1e-08,
+          "AICc": 1e-08,
+          "loglikelihood": 1e-08,
+          "deviance": 1e-08,
+          "gcv_ubre": 1e-08,
+          "se": 1e-07,
+          "ci": 1e-07
+        }
+      },
+      "fit_seconds": 0.0023
+    },
+    {
+      "name": "poisson_mixed",
+      "family": "poisson",
+      "link": "log",
+      "weights": false,
+      "exposure": false,
+      "constraints": null,
+      "seed": 271490018,
+      "outputs": {
+        "coef_": [
+          25
+        ],
+        "edof": [],
+        "scale": [],
+        "AIC": [],
+        "AICc": [],
+        "loglikelihood": [],
+        "deviance": [],
+        "gcv_ubre": [],
+        "edof_per_coef": [
+          25
+        ],
+        "se": [
+          25
+        ],
+        "predictions": [
+          50
+        ],
+        "ci": [
+          50,
+          2
+        ]
+      },
+      "tolerance": {
+        "kind": "global_relative_max_abs",
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
+      },
+      "fit_seconds": 0.0037
+    },
+    {
+      "name": "logistic_tensor",
+      "family": "binomial",
+      "link": "logit",
+      "weights": false,
+      "exposure": false,
+      "constraints": null,
+      "seed": 1060160714,
+      "outputs": {
+        "coef_": [
+          65
+        ],
+        "edof": [],
+        "scale": [],
+        "AIC": [],
+        "AICc": [],
+        "loglikelihood": [],
+        "deviance": [],
+        "gcv_ubre": [],
+        "edof_per_coef": [
+          65
+        ],
+        "se": [
+          65
+        ],
+        "predictions": [
+          50
+        ],
+        "ci": [
+          50,
+          2
+        ]
+      },
+      "tolerance": {
+        "kind": "global_relative_max_abs",
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 1e-07,
+          "predictions": 1e-07,
+          "edof": 1e-07,
+          "edof_per_coef": 1e-07,
+          "scale": 1e-07,
+          "AIC": 1e-07,
+          "AICc": 1e-07,
+          "loglikelihood": 1e-07,
+          "deviance": 1e-07,
+          "gcv_ubre": 1e-07,
+          "se": 1e-05,
+          "ci": 1e-05
+        }
+      },
+      "fit_seconds": 0.0108
     }
   ]
 }
