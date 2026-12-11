@@ -2112,6 +2112,16 @@ class GAM(Core, MetaTermMixin):
             chain warm starts (no execution order): they seed from
             ``self.coef_`` when the model is already fitted.
 
+            Each task pays a serialization cost (the model, X, y and the
+            shared model matrix are pickled/memmapped to the worker and
+            the fitted candidate ships back). For cheap candidates this
+            overhead can exceed the parallel gain - on the M3 benchmark
+            workload (LinearGAM 8x20, n=1e5, 7 lam candidates) n_jobs=2
+            measured ~35% SLOWER than n_jobs=1. Parallel dispatch pays
+            off when per-candidate fit time dominates serialization
+            (e.g. GLMs with many PIRLS iterations); measure with your
+            own workload.
+
         n_iter : int, optional (default: None)
             if set, only ``n_iter`` candidates - sampled without
             replacement from the grid - are fitted instead of the full

@@ -45,3 +45,16 @@ def test_set_params_nested_routes_to_terms(fitted_gam):
     fitted_gam.set_params(terms__n_splines=25)
     n = [t.n_splines for t in fitted_gam.terms if not t.isintercept]
     assert n == [25]
+
+
+def test_set_params_cannot_shadow_methods(fitted_gam, mcycle_X_y):
+    """set_params(fit=...) must not overwrite the fit method (post-m3)."""
+    X, y = mcycle_X_y
+    with pytest.raises(ValueError, match="shadow a method"):
+        fitted_gam.set_params(fit=lambda *args, **kwargs: None)
+    with pytest.raises(ValueError, match="shadow a method"):
+        fitted_gam.set_params(predict=lambda *args, **kwargs: None)
+    with pytest.raises(ValueError, match="shadow a method"):
+        fitted_gam.set_params(fit=lambda *args, **kwargs: None, force=True)
+    fitted_gam.fit(X, y)  # the real methods survived
+    assert fitted_gam.predict(X).shape == (len(X),)

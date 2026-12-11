@@ -7,6 +7,7 @@ so H == adding b to lam: lam=0 with lam_bounds=b must equal lam=b.
 """
 
 import numpy as np
+import pytest
 
 from pygam import LinearGAM, s
 
@@ -37,6 +38,36 @@ def test_lam_bounds_is_additive():
     X, y = _data()
     a = LinearGAM(s(0), lam=7.0).fit(X, y)
     b = LinearGAM(s(0), lam=3.0, lam_bounds=4.0).fit(X, y)
+    assert np.allclose(a.coef_, b.coef_)
+
+
+def test_lam_bounds_length_must_match_penalties():
+    with pytest.raises(ValueError, match="1 lam_bounds per penalty"):
+        s(0, penalties=["derivative", "l2"], lam=[0.0, 0.0], lam_bounds=[1.0, 2.0, 3.0])
+
+
+def test_lam_bounds_per_penalty_wood_semantics():
+    """With 2 penalties, H must be b1*S1 + b2*S2 (Wood pg 177): lam=0 with
+    per-penalty bounds equals the equivalent per-penalty lam fit."""
+    X, y = _data()
+    term_a = s(0, penalties=["derivative", "l2"], lam=[0.0, 0.0], lam_bounds=[3.0, 7.0])
+    term_b = s(0, penalties=["derivative", "l2"], lam=[3.0, 7.0])
+    a = LinearGAM(term_a).fit(X, y)
+    b = LinearGAM(term_b).fit(X, y)
+    assert np.allclose(a.coef_, b.coef_)
+    assert np.isclose(a.statistics_["edof"], b.statistics_["edof"])
+
+
+def test_lam_bounds_scalar_broadcasts_to_all_penalties():
+    """The length-1 broadcast through a real fit: identical to the
+    equivalent lam on a 2-penalty term."""
+    X, y = _data()
+    a = LinearGAM(
+        s(0, penalties=["derivative", "l2"]), lam=[7.0, 7.0]
+    ).fit(X, y)
+    b = LinearGAM(
+        s(0, penalties=["derivative", "l2"]), lam=[0.0, 0.0], lam_bounds=7.0
+    ).fit(X, y)
     assert np.allclose(a.coef_, b.coef_)
 
 

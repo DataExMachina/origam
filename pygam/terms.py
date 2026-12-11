@@ -37,6 +37,15 @@ class Term(Core):
         If iterable is passed, the length of `lam` must be equal to the
         length of `penalties`
 
+    lam_bounds : float or iterable of floats, optional (default: None)
+        Minimum smoothing bound, following Wood (2006) pg 177: the
+        penalty matrix H = sum(b_i * S_i) is added to the term penalty,
+        imposing a floor on the smoothing associated with each penalty.
+
+        If a single value is passed, it will be repeated for every
+        penalty. If an iterable is passed, the length of `lam_bounds`
+        must be equal to the length of `penalties`.
+
     penalties : {'auto', 'derivative', 'l2', None} or callable or iterable
         Type of smoothing penalty to apply to the term.
 
@@ -200,14 +209,21 @@ class Term(Core):
                 f"expected 1 lam per penalty, but found lam = {self.lam}, penalties = {self.penalties}"
             )
 
-        # check lam_bounds: a real bound (or one per penalty) added to lam
-        # in the penalty (#26)
+        # check lam_bounds: a real bound (or one per penalty) added to the
+        # penalty (#26)
         if self.lam_bounds is not None:
             if not isiterable(self.lam_bounds):
                 self.lam_bounds = [self.lam_bounds]
             for bound in self.lam_bounds:
                 check_param(
                     bound, param_name="lam_bounds", dtype="float", constraint=">= 0"
+                )
+            if len(self.lam_bounds) == 1:
+                self.lam_bounds = list(self.lam_bounds) * len(self.penalties)
+            if len(self.lam_bounds) != len(self.penalties):
+                raise ValueError(
+                    "expected 1 lam_bounds per penalty, but found "
+                    f"lam_bounds = {self.lam_bounds}, penalties = {self.penalties}"
                 )
 
         # constraints
@@ -363,12 +379,13 @@ class Term(Core):
             base_matrices.append(P)
             Ps.append(np.multiply(P, lam))
         total = np.sum(Ps)
-        # Wood (2006) pg 177: the minimum-smoothing matrix H = bounds * S
-        # is added to the term penalty (#26); with multiple penalties per
-        # term the bound applies to their sum
+        # Wood (2006) pg 177: the minimum-smoothing matrix H = sum(b_i * S_i)
+        # is added to the term penalty (#26), one bound per penalty
         bounds = self.lam_bounds
         if bounds is not None:
-            total = total + np.multiply(np.sum(base_matrices), np.sum(bounds))
+            total = total + np.sum(
+                [np.multiply(M, b) for M, b in zip(base_matrices, bounds)]
+            )
         return total
 
     def build_constraints(self, coef, constraint_lam, constraint_l2):
@@ -674,6 +691,15 @@ class LinearTerm(Term):
 
         If iterable is passed, the length of `lam` must be equal to the
         length of `penalties`
+
+    lam_bounds : float or iterable of floats, optional (default: None)
+        Minimum smoothing bound, following Wood (2006) pg 177: the
+        penalty matrix H = sum(b_i * S_i) is added to the term penalty,
+        imposing a floor on the smoothing associated with each penalty.
+
+        If a single value is passed, it will be repeated for every
+        penalty. If an iterable is passed, the length of `lam_bounds`
+        must be equal to the length of `penalties`.
 
     penalties : {'auto', 'derivative', 'l2', None} or callable or iterable
         Type of smoothing penalty to apply to the term.
@@ -1034,6 +1060,15 @@ class FactorTerm(SplineTerm):
 
         If iterable is passed, the length of `lam` must be equal to the
         length of `penalties`
+
+    lam_bounds : float or iterable of floats, optional (default: None)
+        Minimum smoothing bound, following Wood (2006) pg 177: the
+        penalty matrix H = sum(b_i * S_i) is added to the term penalty,
+        imposing a floor on the smoothing associated with each penalty.
+
+        If a single value is passed, it will be repeated for every
+        penalty. If an iterable is passed, the length of `lam_bounds`
+        must be equal to the length of `penalties`.
 
     penalties : {'auto', 'derivative', 'l2', None} or callable or iterable
         Type of smoothing penalty to apply to the term.
