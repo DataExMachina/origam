@@ -54,5 +54,7 @@ def test_set_params_cannot_shadow_methods(fitted_gam, mcycle_X_y):
         fitted_gam.set_params(fit=lambda *args, **kwargs: None)
     with pytest.raises(ValueError, match="shadow a method"):
         fitted_gam.set_params(predict=lambda *args, **kwargs: None)
+    with pytest.raises(ValueError, match="shadow a method"):
+        fitted_gam.set_params(fit=lambda *args, **kwargs: None, force=True)
     fitted_gam.fit(X, y)  # the real methods survived
     assert fitted_gam.predict(X).shape == (len(X),)

@@ -58,6 +58,19 @@ def test_lam_bounds_per_penalty_wood_semantics():
     assert np.isclose(a.statistics_["edof"], b.statistics_["edof"])
 
 
+def test_lam_bounds_scalar_broadcasts_to_all_penalties():
+    """The length-1 broadcast through a real fit: identical to the
+    equivalent lam on a 2-penalty term."""
+    X, y = _data()
+    a = LinearGAM(
+        s(0, penalties=["derivative", "l2"]), lam=[7.0, 7.0]
+    ).fit(X, y)
+    b = LinearGAM(
+        s(0, penalties=["derivative", "l2"]), lam=[0.0, 0.0], lam_bounds=7.0
+    ).fit(X, y)
+    assert np.allclose(a.coef_, b.coef_)
+
+
 def test_lam_bounds_survives_get_params_and_clone():
     from sklearn.base import clone
 

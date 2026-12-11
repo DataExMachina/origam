@@ -115,8 +115,11 @@ def test_empty_input_returns_empty_basis(monkeypatch):
     sample counts)."""
     for impl in ("deboor", "scipy"):
         monkeypatch.setattr(utils, "_basis_impl", impl)
-        basis = b_spline_basis(np.array([]), np.array([0.0, 1.0]), n_splines=10)
-        assert basis.shape == (0, 10)
+        for periodic in (True, False):
+            basis = b_spline_basis(
+                np.array([]), np.array([0.0, 1.0]), n_splines=10, periodic=periodic
+            )
+            assert basis.shape == (0, 10)
 
 
 def test_scipy_path_actually_uses_design_matrix(monkeypatch):
