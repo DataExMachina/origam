@@ -2223,15 +2223,16 @@ class GAM(Core, MetaTermMixin):
         best_score = np.inf
         scores = []
         models = []
+        n_fitted = 0
 
         # check if our model has been fitted already and store it
         if self._is_fitted:
-            models.append(self)
-            scores.append(self.statistics_[objective])
-
-            # our model is currently the best
-            best_model = models[-1]
-            best_score = scores[-1]
+            n_fitted += 1
+            best_model = self
+            best_score = self.statistics_[objective]
+            if return_scores:
+                models.append(self)
+                scores.append(best_score)
 
         # make progressbar optional
         if progress:
@@ -2263,9 +2264,9 @@ class GAM(Core, MetaTermMixin):
                 gam = deepcopy(self)
                 gam.set_params(**param_grid)
 
-                # warm start with parameters from previous build
-                if warm_start and models:
-                    coef = models[-1].coef_
+                # warm start with parameters from the best build so far
+                if warm_start and best_model is not None:
+                    coef = best_model.coef_
                     gam.set_params(coef_=coef, force=True, verbose=False)
                 # weights by keyword: subclasses like PoissonGAM take an
                 # exposure parameter before weights, so a positional call
@@ -2280,16 +2281,23 @@ class GAM(Core, MetaTermMixin):
                 continue
 
             # record results
-            models.append(gam)
-            scores.append(gam.statistics_[objective])
+            n_fitted += 1
+            score = gam.statistics_[objective]
+            if return_scores:
+                # opt-in historical contract: every fitted candidate is
+                # returned (memory scales with the grid)
+                models.append(gam)
+                scores.append(score)
 
-            # track best
-            if scores[-1] < best_score:
-                best_model = models[-1]
-                best_score = scores[-1]
+            # track best: with return_scores=False only the running best
+            # candidate is retained, so retained memory stays flat in
+            # grid size (#242, #187)
+            if score < best_score:
+                best_model = gam
+                best_score = score
 
         # problems
-        if len(models) == 0:
+        if n_fitted == 0:
             msg = "No models were fitted."
             if self.verbose:
                 warnings.warn(msg)
