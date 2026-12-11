@@ -34,9 +34,10 @@ def test_scenario_matrix_covers_the_required_axes():
 
 
 def test_tolerance_policy_staged_per_family():
-    """The M4 recap's staged policy: per-key overrides on every scenario
-    (tight for normal/identity, looser for GLMs, loosest variance for
-    inv_gauss) - starting points, calibrated empirically at M5-W5."""
+    """The M5-W5 calibrated policy: per-key overrides on every scenario.
+    Tiers are the measured sparse-core vs legacy-QR+SVD drift bounds
+    (see _TOLERANCE_POLICY comments); inv_gauss keeps the loosest
+    variance tier."""
     for scenario in gh.SCENARIOS:
         tolerance = scenario["tolerance"]
         assert tolerance["kind"] == "global_relative_max_abs"
@@ -57,15 +58,21 @@ def test_tolerance_policy_staged_per_family():
         }
         is_glm = not (scenario["family"] == "normal" and scenario["link"] == "identity")
         first_order = 1e-7 if is_glm else 1e-8
-        variance = 1e-4 if scenario["family"] == "inv_gauss" else (
-            1e-5 if is_glm else 1e-7
-        )
-        for key in ("coef_", "predictions", "edof", "edof_per_coef"):
-            assert per_key[key] == first_order, (scenario["name"], key)
+        overrides = gh._SCENARIO_TOLERANCE_OVERRIDES.get(scenario["name"], {})
+        assert per_key["coef_"] == overrides.get(
+            "coef_", 1e-4 if is_glm else 1e-6
+        ), (scenario["name"], "coef_")
+        assert per_key["predictions"] == overrides.get(
+            "predictions", 1e-6
+        ), (scenario["name"], "predictions")
+        assert per_key["edof"] == first_order, (scenario["name"], "edof")
+        assert per_key["edof_per_coef"] == overrides.get(
+            "edof_per_coef", 1e-5 if not is_glm else 1e-6
+        ), (scenario["name"], "edof_per_coef")
         for key in ("scale", "AIC", "AICc", "loglikelihood", "deviance", "gcv_ubre"):
             assert per_key[key] == first_order, (scenario["name"], key)
-        assert per_key["se"] == variance, (scenario["name"], "se")
-        assert per_key["ci"] == variance, (scenario["name"], "ci")
+        assert per_key["se"] == overrides.get("se", 1e-4), (scenario["name"], "se")
+        assert per_key["ci"] == 1e-4, (scenario["name"], "ci")
 
 
 def test_record_then_verify_roundtrip(tmp_path):

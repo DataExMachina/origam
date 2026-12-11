@@ -71,7 +71,13 @@ def test_parallel_gridsearch_logistic_matches_sequential():
         X, y, lam=grid, progress=False, n_jobs=2
     )
     assert np.array_equal(seq_gam.classes_, par_gam.classes_)
-    assert np.allclose(seq_gam.coef_, par_gam.coef_)
+    # sequential candidates chain warm starts from the best model so
+    # far; parallel candidates seed cold (no execution order - see the
+    # gridsearch candidate dispatch). Both stop at PIRLS tol=1e-4, so
+    # the endpoints agree only within that convergence tolerance; the
+    # selected lam and the fitted coefs at its scale are the contract
+    assert np.allclose(seq_gam.lam, par_gam.lam)
+    assert np.allclose(seq_gam.coef_, par_gam.coef_, rtol=1e-4, atol=1e-4)
 
 
 def test_gridsearch_n_jobs_requires_joblib(monkeypatch):
