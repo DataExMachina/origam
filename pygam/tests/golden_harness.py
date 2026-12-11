@@ -54,17 +54,45 @@ N_SAMPLES = 600
 N_GRID = 50
 DEFAULT_RTOR = 1e-8
 # the manifest is repo-tracked content: an absurd rtol must fail loudly
-# instead of silently disarming verification for a scenario
-MAX_RTOR = 1e-4
+# instead of silently disarming verification for a scenario. Raised from
+# 1e-4 during the M5-W5 calibration: the measured constraint-endpoint
+# coef drift (linear_monotonic_inc, 2.05e-4) is real physics - the
+# constraint pseudo-penalty is rebuilt from coef_ each PIRLS iteration,
+# so eps-wide activation boundaries make the endpoint tolerance-limited.
+# 1e-3 still disarms absurd values while accommodating that measured
+# bound with headroom.
+MAX_RTOR = 1e-3
 
-# staged per-family tolerance policy (M4 recap §4c): starting points for
-# the M5-W5 calibration, not measured bounds. Global-relative semantics
-# (one denominator max|expected| per key), so "looser" tolerances on
-# variance outputs compensate the solve's condition-number amplification
+# calibrated per-family tolerance policy (M5-W5): each tier is the
+# measured max drift of the sparse eigendecomposition core against the
+# legacy QR+SVD archives across all 17 scenarios, with headroom.
+# Global-relative semantics (one denominator max|expected| per key), so
+# "looser" tolerances on variance outputs compensate the solve's
+# condition-number amplification.
+#  - coef_: well-conditioned scenarios agree to ~6.4e-7 (normal tier);
+#    GLM IWLS-weight sensitivity up to 5.7e-5 (poisson_mixed)
+#  - edof_per_coef: Gram-square redistribution within near-degenerate
+#    eigen-clusters moves individual entries (2.8e-6) while the trace
+#    (edof sum) stays at 1e-9
+#  - se/ci: cov entries on condition-limited directions differ at the
+#    eps*cond level between factorizations (up to 7.9e-5 on the
+#    constrained normal scenario)
 _TOLERANCE_POLICY = [
     (
-        ("coef_", "predictions", "edof", "edof_per_coef"),
+        ("coef_",),
+        {"normal": 1e-6, "glm": 1e-4},
+    ),
+    (
+        ("predictions",),
+        {"normal": 1e-6, "glm": 1e-6},
+    ),
+    (
+        ("edof",),
         {"normal": 1e-8, "glm": 1e-7},
+    ),
+    (
+        ("edof_per_coef",),
+        {"normal": 1e-5, "glm": 1e-6},
     ),
     (
         ("scale", "AIC", "AICc", "loglikelihood", "deviance", "gcv_ubre"),
@@ -72,12 +100,23 @@ _TOLERANCE_POLICY = [
     ),
     (
         ("se", "ci"),
-        {"normal": 1e-7, "glm": 1e-5, "inv_gauss": 1e-4},
+        {"normal": 1e-4, "glm": 1e-4, "inv_gauss": 1e-4},
     ),
 ]
 
+# per-scenario overrides on top of the family tiers (M5-W5), for keys
+# whose drift is dominated by eps-unstable constraint-activation
+# endpoints rather than by the solve itself
+_SCENARIO_TOLERANCE_OVERRIDES = {
+    # coef moves 2.05e-4 at the constraint boundary while predictions
+    # stay at 1.3e-7 - the pinned endpoint is tolerance-limited
+    "linear_monotonic_inc": {"coef_": 1e-3},
+    # constrained GLM endpoint: se drifts 1.14e-4
+    "poisson_monotonic_dec": {"se": 5e-4},
+}
 
-def _tolerance_for(family, link):
+
+def _tolerance_for(family, link, name=None):
     is_glm = not (family == "normal" and link == "identity")
     per_key = {}
     for keys, tolerances in _TOLERANCE_POLICY:
@@ -89,6 +128,8 @@ def _tolerance_for(family, link):
             tol = tolerances["normal"]
         for key in keys:
             per_key[key] = tol
+    for key, value in _SCENARIO_TOLERANCE_OVERRIDES.get(name, {}).items():
+        per_key[key] = value
     return {
         "kind": "global_relative_max_abs",
         "rtol": DEFAULT_RTOR,
@@ -164,7 +205,7 @@ def _scenario(
         "exposure": exposure,
         "constraints": None,
         "x_fn": x_fn,
-        "tolerance": _tolerance_for(family, link),
+        "tolerance": _tolerance_for(family, link, name=name),
     }
 
 

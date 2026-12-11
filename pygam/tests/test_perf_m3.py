@@ -90,8 +90,22 @@ def test_confidence_intervals_memory_bound():
 
 
 def test_golden_pirls_statistics():
-    """Safety net: the refactored PIRLS statistics match the pre-refactor
-    values (fixture generated from the un-optimized code, rtol 1e-10).
+    """Safety net: PIRLS statistics stay pinned at rtol 1e-10 across
+    refactors of the same solver.
+
+    Provenance: the fixture was ORIGINALLY generated from the
+    pre-optimization (pre-M3) code and re-recorded at M5 from the
+    sparse-core solver, because M5 replaces the factorization by
+    design (commit "feat(solver): sparse normal-equations core").
+    Against the original pre-M5 draw the M5 solver differs by up to
+    1.1e-3 relative on coef_ (lam=0.6/gamma=1.4 fixture): the PIRLS
+    convergence-floor endpoint mechanism - the loop stops at
+    diff < tol=1e-4 and the endpoint inherits that tolerance through
+    the contraction rate - the same mechanism documented in
+    golden_harness._TOLERANCE_POLICY. edof/edof_per_coef/scale/GCV
+    agree with the original draw to <= 1.3e-11; coef_/cov/se carry the
+    endpoint noise. The pre-M5 fixture remains recoverable from git
+    history.
     """
     data = np.load("pygam/tests/m3_golden_pirls.npz")
     X, y = data["x"], data["y"]

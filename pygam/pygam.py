@@ -68,6 +68,7 @@ from pygam.terms import (  # noqa: F401  # noqa: F401  # noqa: F401  # noqa: F40
     s,
     te,
 )
+from pygam.sparse_core import solve_normal_equations
 from pygam.utils import (
     NotPositiveDefiniteError,
     OptimizationError,
@@ -963,12 +964,21 @@ class GAM(Core, MetaTermMixin):
         S = sp.sparse.diags(np.ones(m) * np.sqrt(EPS))  # improve condition
         # S += self._H # add any user-chosen minimum penalty to the diagonal
 
-        # if we don't have any constraints, then do cholesky now
+        # if we don't have any constraints, the penalty-side cholesky is
+        # loop-invariant: computed once, as legacy did. It feeds only the
+        # fallback SVD below; the constrained case recomputes it per
+        # iteration because _cholesky escalates self._constraint_l2,
+        # which _C() reads on the next iteration (legacy ordering)
         if not self.terms.hasconstraint:
             E = self._cholesky(S + P, sparse=False, verbose=self.verbose)
 
+        coef_new = None
+        edof_per_coef = None
+        cov_base = None
+        diff = np.inf
+
         for _ in range(self.max_iter):
-            # recompute cholesky if needed
+            # recompute penalties/constraints when constraints are present
             if self.terms.hasconstraint:
                 P = self._P()
                 C = self._C()
@@ -987,38 +997,59 @@ class GAM(Core, MetaTermMixin):
             mu = mu[mask]  # update
             W = sp.sparse.diags(W.diagonal()[mask])  # update
 
-            # PIRLS Wood pg 183
-            pseudo_data = W.dot(self._pseudo_data(y, lp, mu))
-
             # log on-loop-start stats
             self._on_loop_start(vars())
 
-            WB = W.dot(modelmat[mask, :])  # common matrix product
-            Q, R = np.linalg.qr(WB.toarray())
+            # M5 sparse core: normal equations with the #25 mask (see
+            # pygam.sparse_core); the legacy dense QR+SVD below is the
+            # fallback rung
+            mm = modelmat[mask, :]
+            w2 = np.asarray(W.diagonal()).ravel() ** 2
+            z = self._pseudo_data(y, lp, mu)
+            N_sparse = (mm.T @ sp.sparse.diags(w2) @ mm).tocsc()
+            A = N_sparse + S + P
+            if self.terms.hasconstraint:
+                A = A + C
+            A = A.tocsc()
+            rhs = mm.T @ (w2 * z)
 
-            if not np.isfinite(Q).all() or not np.isfinite(R).all():
-                raise ValueError("QR decomposition produced NaN or Inf. Check X data.")
+            solved = solve_normal_equations(A, rhs, N_sparse=N_sparse)
+            if solved is None:
+                # fallback: the legacy dense path; E was computed above
+                # with the legacy escalation ordering
+                WB = W.dot(mm)  # common matrix product
+                Q, R = np.linalg.qr(WB.toarray())
 
-            # need to recompute the number of singular values
-            min_n_m = np.min([m, n, mask.sum()])
+                if not np.isfinite(Q).all() or not np.isfinite(R).all():
+                    raise ValueError(
+                        "QR decomposition produced NaN or Inf. Check X data."
+                    )
 
-            # SVD
-            U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
-            # invert, zeroing near-singular values (mgcv-style cutoff, #25)
-            d_inv = _mask_small_singular_values(d)
+                # need to recompute the number of singular values
+                min_n_m = np.min([m, n, mask.sum()])
 
-            U1 = U[:min_n_m, :min_n_m]  # keep only top corner of U
-            # crops kept in local names: full Vt/d are reused for statistics
-            Vt_c = Vt[:min_n_m]
-            d_inv_c = d_inv[:min_n_m]
+                # SVD
+                U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
+                # invert, zeroing near-singular values (mgcv-style cutoff, #25)
+                d_inv = _mask_small_singular_values(d)
 
-            # update coefficients
-            # the coefficient map is applied on the fly:
-            # coef = (V d^-1) U1' (Q' z). Materializing the m x n map B
-            # (as this code did before, #575) costs O(m n) memory per
-            # PIRLS iteration
-            A1 = Vt_c.T * d_inv_c
-            coef_new = A1.dot(U1.T.dot(Q.T.dot(pseudo_data))).flatten()
+                U1 = U[:min_n_m, :min_n_m]  # keep only top corner of U
+                Vt_c = Vt[:min_n_m]
+                d_inv_c = d_inv[:min_n_m]
+
+                # update coefficients: coef = (V d^-1) U1' (Q' z), applied
+                # on the fly (#575)
+                A1 = Vt_c.T * d_inv_c
+                pseudo_data = W.dot(z)  # the legacy path consumes W z
+                coef_new = A1.dot(U1.T.dot(Q.T.dot(pseudo_data))).flatten()
+                U1_full = U[:min_n_m, :]
+                edof_per_coef = _edof_per_coef_from_svd(U1_full, Vt.T)
+                cov_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
+            else:
+                coef_new, extras = solved
+                edof_per_coef = extras["edof_per_coef"]
+                cov_base = extras["cov_base"]
+
             diff = np.linalg.norm(self.coef_ - coef_new) / np.linalg.norm(coef_new)
             self.coef_ = coef_new  # update
 
@@ -1029,21 +1060,11 @@ class GAM(Core, MetaTermMixin):
             if diff < self.tol:
                 break
 
-        # per-coefficient effective dof: diag of the symmetric PSD shrinkage
-        # V (U1' U1) V' (eigenvalues in [0, 1]) with U1 = U[:min_n_m, :].
-        # Keeping all m columns gives one entry per coefficient even for
-        # rank-deficient fits (n < m), where the old cropped statistic was
-        # shorter than coef_ and summary() printed an empty EDoF
-        # (#545, #535, #298, #303). Computed without any m x m product
-        # (#575)
-        U1_full = U[:min_n_m, :]
-        edof_per_coef = _edof_per_coef_from_svd(U1_full, Vt.T)
-
         # estimate statistics even if not converged
         self._estimate_model_statistics(
             Y,
             modelmat,
-            cov_base=A1.dot(U1.T.dot(U1)).dot(A1.T),
+            cov_base=cov_base,
             weights=weights,
             edof_per_coef=edof_per_coef,
         )
