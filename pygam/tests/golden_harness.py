@@ -1,0 +1,381 @@
+"""Golden-output harness (M4): record and verify frozen model outputs.
+
+Freezes the current dense-path outputs across families x links x
+weights x exposure x constraints, on fixed seeds, as one npz archive
+per scenario plus a manifest. Drift detection delegates to
+:data:`pygam.tests.golden.compare.compare_golden` (every drift
+reported at once), so the M5 solver swap can be verified with a full
+diff instead of a first failure.
+
+Usage::
+
+    uv run --no-sync python -m pygam.tests.golden_harness record
+    uv run --no-sync python -m pygam.tests.golden_harness verify
+
+The committed archives under ``pygam/tests/golden/archives/`` are
+verified by ``pygam/tests/test_golden_outputs.py`` on every suite run.
+Archives are not byte-hashed: npz zip metadata is not reproducible,
+and verification is tolerance-based by design.
+"""
+
+import argparse
+import datetime
+import json
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+import scipy
+from sklearn.exceptions import DataConversionWarning  # noqa: F401
+
+import pygam
+from pygam import GAM, GammaGAM, InvGaussGAM, LinearGAM, LogisticGAM, PoissonGAM, s
+from pygam.tests.golden.compare import GoldenDriftError, compare_golden
+
+GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
+ARCHIVE_DIR = GOLDEN_DIR / "archives"
+MANIFEST_PATH = GOLDEN_DIR / "manifest.json"
+SEED_BASE = 1000
+N_SAMPLES = 600
+N_GRID = 50
+DEFAULT_RTOR = 1e-8
+
+OUTPUT_KEYS = frozenset(
+    {
+        "coef_",
+        "edof",
+        "scale",
+        "AIC",
+        "AICc",
+        "loglikelihood",
+        "deviance",
+        "gcv_ubre",
+        "edof_per_coef",
+        "se",
+        "predictions",
+        "ci",
+    }
+)
+
+
+def _y_linear(rng, X):
+    return np.sin(4 * X).sum(axis=1) + rng.normal(0, 0.1, len(X))
+
+
+def _y_linear_positive(rng, X):
+    return np.clip(_y_linear(rng, X), 0.01, None)
+
+
+def _y_positive(rng, X):
+    return np.exp(0.5 + 0.5 * np.sin(4 * X).sum(axis=1)) + 0.5
+
+
+def _y_binary(rng, X):
+    p = 1 / (1 + np.exp(-(4 * X[:, 0] - 2)))
+    return (rng.uniform(0, 1, len(X)) < p).astype(int)
+
+
+def _y_counts(rng, X):
+    return rng.poisson(np.exp(0.3 + X.sum(axis=1)))
+
+
+def _scenario(name, family, link, factory, y_fn, weights=False, exposure=False):
+    return {
+        "name": name,
+        "family": family,
+        "link": link,
+        "factory": factory,
+        "y_fn": y_fn,
+        "weights": weights,
+        "exposure": exposure,
+        "constraints": None,
+    }
+
+
+def _scenario_constrained(name, family, link, factory, y_fn, constraints):
+    scenario = _scenario(name, family, link, factory, y_fn)
+    scenario["constraints"] = constraints
+    return scenario
+
+
+SCENARIOS = [
+    _scenario(
+        "linear_identity",
+        "normal",
+        "identity",
+        lambda: LinearGAM(s(0) + s(1)),
+        _y_linear,
+    ),
+    _scenario(
+        "normal_log_link",
+        "normal",
+        "log",
+        lambda: GAM(s(0) + s(1), distribution="normal", link="log"),
+        _y_linear_positive,
+    ),
+    _scenario(
+        "logistic_logit",
+        "binomial",
+        "logit",
+        lambda: LogisticGAM(s(0) + s(1)),
+        _y_binary,
+    ),
+    _scenario(
+        "poisson_log",
+        "poisson",
+        "log",
+        lambda: PoissonGAM(s(0) + s(1)),
+        _y_counts,
+    ),
+    _scenario(
+        "poisson_log_exposure",
+        "poisson",
+        "log",
+        lambda: PoissonGAM(s(0) + s(1)),
+        _y_counts,
+        exposure=True,
+    ),
+    _scenario(
+        "poisson_identity",
+        "poisson",
+        "identity",
+        lambda: GAM(s(0) + s(1), distribution="poisson", link="identity"),
+        _y_counts,
+    ),
+    _scenario(
+        "gamma_inverse",
+        "gamma",
+        "inverse",
+        lambda: GammaGAM(s(0) + s(1)),
+        _y_positive,
+    ),
+    _scenario(
+        "gamma_log_link",
+        "gamma",
+        "log",
+        lambda: GAM(s(0) + s(1), distribution="gamma", link="log"),
+        _y_positive,
+    ),
+    _scenario(
+        "invgauss_inverse",
+        "inv_gauss",
+        "inverse",
+        lambda: InvGaussGAM(s(0) + s(1)),
+        _y_positive,
+    ),
+    _scenario(
+        "linear_weights",
+        "normal",
+        "identity",
+        lambda: LinearGAM(s(0) + s(1)),
+        _y_linear,
+        weights=True,
+    ),
+    _scenario(
+        "logistic_weights",
+        "binomial",
+        "logit",
+        lambda: LogisticGAM(s(0) + s(1)),
+        _y_binary,
+        weights=True,
+    ),
+    _scenario_constrained(
+        "linear_monotonic_inc",
+        "normal",
+        "identity",
+        lambda: LinearGAM(s(0, constraints="monotonic_inc") + s(1)),
+        _y_linear,
+        "monotonic_inc",
+    ),
+    _scenario_constrained(
+        "poisson_monotonic_dec",
+        "poisson",
+        "log",
+        lambda: PoissonGAM(s(0, constraints="monotonic_dec") + s(1)),
+        _y_counts,
+        "monotonic_dec",
+    ),
+]
+
+
+def _fit_scenario(scenario, index):
+    """Build the seeded data, fit, and return (gam, X_grid, fit_seconds)."""
+    rng = np.random.default_rng(SEED_BASE + index)
+    X = rng.uniform(0.05, 1, (N_SAMPLES, 2))
+    y = scenario["y_fn"](rng, X)
+
+    kwargs = {}
+    if scenario["weights"]:
+        kwargs["weights"] = rng.uniform(0.5, 2.0, len(X))
+    if scenario["exposure"]:
+        kwargs["exposure"] = rng.uniform(0.5, 2.0, len(X))
+
+    start = time.perf_counter()
+    gam = scenario["factory"]().fit(X, y, **kwargs)
+    fit_seconds = time.perf_counter() - start
+    return gam, X[:N_GRID], fit_seconds
+
+
+def _capture(gam, X_grid):
+    """The frozen output set for one scenario (all plain arrays)."""
+    stats = gam.statistics_
+    score = stats["GCV"] if stats.get("GCV") is not None else stats.get("UBRE")
+    return {
+        "coef_": np.asarray(gam.coef_, dtype=float),
+        "edof": np.asarray(stats["edof"], dtype=float),
+        "scale": np.asarray(stats["scale"], dtype=float),
+        "AIC": np.asarray(stats["AIC"], dtype=float),
+        "AICc": np.asarray(stats["AICc"], dtype=float),
+        "loglikelihood": np.asarray(stats["loglikelihood"], dtype=float),
+        "deviance": np.asarray(stats["deviance"], dtype=float),
+        "gcv_ubre": np.asarray(score, dtype=float),
+        "edof_per_coef": np.asarray(stats["edof_per_coef"], dtype=float),
+        "se": np.asarray(stats["se"], dtype=float),
+        "predictions": np.asarray(gam.predict(X_grid), dtype=float),
+        "ci": np.asarray(gam.confidence_intervals(X_grid, width=0.9), dtype=float),
+    }
+
+
+def _git_sha():
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        return out.stdout.strip()
+    except Exception:
+        return None
+
+
+def record(out_dir=ARCHIVE_DIR):
+    """Fit every scenario on fixed seeds and freeze the outputs."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    scenario_meta = []
+    for index, scenario in enumerate(SCENARIOS):
+        gam, X_grid, fit_seconds = _fit_scenario(scenario, index)
+        outputs = _capture(gam, X_grid)
+        np.savez(out_dir / f"{scenario['name']}.npz", **outputs)
+        scenario_meta.append(
+            {
+                "name": scenario["name"],
+                "family": scenario["family"],
+                "link": scenario["link"],
+                "weights": scenario["weights"],
+                "exposure": scenario["exposure"],
+                "constraints": scenario["constraints"],
+                "outputs": {k: list(v.shape) for k, v in outputs.items()},
+                "tolerance": {"rtol": DEFAULT_RTOR},
+                "fit_seconds": round(fit_seconds, 4),
+            }
+        )
+
+    manifest = {
+        "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "git_sha": _git_sha(),
+        "python": platform_python(),
+        "numpy": np.__version__,
+        "scipy": scipy.__version__,
+        "pygam_version": getattr(pygam, "__version__", None),
+        "seed_base": SEED_BASE,
+        "n_samples": N_SAMPLES,
+        "note": (
+            "archives are tolerance-verified, not byte-hashed: npz zip "
+            "metadata is not byte-reproducible"
+        ),
+        "scenarios": scenario_meta,
+    }
+    MANIFEST_PATH.write_text(json.dumps(manifest, indent=2))
+    return {"recorded": len(SCENARIOS), "manifest": MANIFEST_PATH}
+
+
+def platform_python():
+    import platform
+
+    return platform.python_version()
+
+
+def load_manifest(path=MANIFEST_PATH):
+    return json.loads(Path(path).read_text())
+
+
+def verify(golden_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
+    """Re-fit every manifest scenario and compare against the archives.
+
+    Returns ``{"ok": bool, "mismatches": [...], "missing": [...],
+    "orphans": [...]}`` - ok is True only when every scenario verifies
+    and there are no missing or orphaned archives.
+    """
+    golden_dir = Path(golden_dir)
+    manifest = load_manifest(manifest_path)
+    by_name = {s["name"]: s for s in SCENARIOS}
+
+    mismatches = []
+    missing = []
+    for index, meta in enumerate(manifest["scenarios"]):
+        name = meta["name"]
+        archive = golden_dir / f"{name}.npz"
+        if not archive.exists():
+            missing.append(name)
+            continue
+        if name not in by_name:
+            mismatches.append(
+                {
+                    "scenario": name,
+                    "detail": "scenario exists in manifest but not in the "
+                    "current harness definition",
+                }
+            )
+            continue
+        with np.load(archive) as data:
+            expected = {k: data[k] for k in data.files}
+        gam, X_grid, _ = _fit_scenario(by_name[name], index)
+        observed = _capture(gam, X_grid)
+        try:
+            compare_golden(
+                observed,
+                expected,
+                rtol=meta.get("tolerance", {}).get("rtol", DEFAULT_RTOR),
+            )
+        except GoldenDriftError as error:
+            mismatches.append({"scenario": name, "detail": str(error)})
+
+    archived_names = {p.stem for p in golden_dir.glob("*.npz")}
+    manifest_names = {s["name"] for s in manifest["scenarios"]}
+    orphans = sorted(archived_names - manifest_names)
+
+    return {
+        "ok": not (mismatches or missing or orphans),
+        "mismatches": mismatches,
+        "missing": missing,
+        "orphans": orphans,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["record", "verify"])
+    args = parser.parse_args()
+
+    if args.action == "record":
+        result = record()
+        print(f"recorded {result['recorded']} scenarios -> {result['manifest']}")
+    else:
+        result = verify()
+        for mismatch in result["mismatches"]:
+            print(f"DRIFT [{mismatch['scenario']}]\n{mismatch['detail']}")
+        for name in result["missing"]:
+            print(f"MISSING archive: {name}")
+        for name in result["orphans"]:
+            print(f"ORPHAN archive: {name}")
+        print("OK" if result["ok"] else "FAILED")
+        raise SystemExit(0 if result["ok"] else 1)
+
+
+if __name__ == "__main__":
+    main()
