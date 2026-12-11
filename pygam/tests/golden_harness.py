@@ -452,10 +452,28 @@ def verify(archive_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
             )
             continue
         tolerance = meta.get("tolerance", {})
-        rtol = float(tolerance.get("rtol", DEFAULT_RTOR))
-        per_key_rtol = {
-            k: float(v) for k, v in tolerance.get("per_key_rtol", {}).items()
-        }
+        if tolerance.get("kind") != "global_relative_max_abs":
+            mismatches.append(
+                {
+                    "scenario": name,
+                    "detail": f"unknown tolerance kind "
+                    f"{tolerance.get('kind')!r} - refusing to verify",
+                }
+            )
+            continue
+        try:
+            rtol = float(tolerance.get("rtol", DEFAULT_RTOR))
+            per_key_rtol = {
+                k: float(v) for k, v in tolerance.get("per_key_rtol", {}).items()
+            }
+        except (TypeError, ValueError, OverflowError) as error:
+            mismatches.append(
+                {
+                    "scenario": name,
+                    "detail": f"malformed tolerance in manifest: {error}",
+                }
+            )
+            continue
         labeled = {"rtol(global)": rtol, **{
             f"rtol({k})": v for k, v in per_key_rtol.items()
         }}

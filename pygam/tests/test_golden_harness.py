@@ -23,8 +23,8 @@ def test_scenario_matrix_covers_the_required_axes():
     assert any(s["constraints"] for s in gh.SCENARIOS)
     names = [s["name"] for s in gh.SCENARIOS]
     assert len(names) == len(set(names))
-    # term structures the M5 sparse core must protect (review: the M4
-    # matrix was all two-univariate-spline scenarios)
+    # term structures the M5 sparse core must protect (the M4 matrix was
+    # all two-univariate-spline scenarios)
     assert any("tensor" in n for n in names), "no tensor-product scenario"
     assert any("factor" in n for n in names), "no factor-term scenario"
     assert any("mixed" in n for n in names), "no mixed-term scenario"
@@ -138,13 +138,33 @@ def test_verify_rejects_absurd_manifest_tolerance(tmp_path):
 
     manifest = gh.load_manifest(tmp_path / "manifest.json")
     manifest["scenarios"][0]["tolerance"]["rtol"] = 1e9  # disarming
+    manifest["scenarios"][0]["tolerance"]["per_key_rtol"]["se"] = 1.0
     (tmp_path / "manifest.json").write_text(
         __import__("json").dumps(manifest)
     )
 
     ok = gh.verify(archive_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
     assert not ok["ok"]
-    assert any("rtol" in m["detail"] for m in ok["mismatches"])
+    # both the global and the per-key refusal are reported
+    assert any("rtol(global)" in m["detail"] for m in ok["mismatches"])
+    assert any("rtol(se)" in m["detail"] for m in ok["mismatches"])
+
+
+def test_verify_reports_malformed_manifest_tolerance(tmp_path):
+    gh.record(out_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
+    name = gh.SCENARIOS[0]["name"]
+    manifest = gh.load_manifest(tmp_path / "manifest.json")
+    manifest["scenarios"][0]["tolerance"]["per_key_rtol"]["se"] = None
+    (tmp_path / "manifest.json").write_text(
+        __import__("json").dumps(manifest)
+    )
+
+    ok = gh.verify(archive_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
+    assert not ok["ok"]
+    assert any(
+        m["scenario"] == name and "malformed tolerance" in m["detail"]
+        for m in ok["mismatches"]
+    )
 
 
 def test_verify_reports_unreadable_archive_instead_of_raising(tmp_path):
