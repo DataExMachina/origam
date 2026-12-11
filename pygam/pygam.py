@@ -125,6 +125,17 @@ def _restore_knots(terms, state):
             term.edge_knots_ = np.asarray(knots)
 
 
+def _edof_per_coef_from_svd(U1_full, V):
+    """diag(V (U1'U1) V') without materializing any m x m product (#575).
+
+    With M = U1_full @ V.T the diagonal of M'M is the squared column
+    norm of M, so the diagonal is extracted in O(k x m) memory instead
+    of chaining three m x m products.
+    """
+    M = U1_full.dot(V.T)
+    return (M * M).sum(axis=0)
+
+
 class GAM(Core, MetaTermMixin):
     """Generalized Additive Model.
 
@@ -921,8 +932,12 @@ class GAM(Core, MetaTermMixin):
             d_inv_c = d_inv[:min_n_m]
 
             # update coefficients
-            B = (Vt_c.T * d_inv_c).dot(U1.T).dot(Q.T)
-            coef_new = B.dot(pseudo_data).flatten()
+            # the coefficient map is applied on the fly:
+            # coef = (V d^-1) U1' (Q' z). Materializing the m x n map B
+            # (as this code did before, #575) costs O(m n) memory per
+            # PIRLS iteration
+            A1 = Vt_c.T * d_inv_c
+            coef_new = A1.dot(U1.T.dot(Q.T.dot(pseudo_data))).flatten()
             diff = np.linalg.norm(self.coef_ - coef_new) / np.linalg.norm(coef_new)
             self.coef_ = coef_new  # update
 
@@ -938,12 +953,10 @@ class GAM(Core, MetaTermMixin):
         # Keeping all m columns gives one entry per coefficient even for
         # rank-deficient fits (n < m), where the old cropped statistic was
         # shorter than coef_ and summary() printed an empty EDoF
-        # (#545, #535, #298, #303)
+        # (#545, #535, #298, #303). Computed without any m x m product
+        # (#575)
         U1_full = U[:min_n_m, :]
-        V = Vt.T
-        edof_per_coef = np.diagonal(
-            V.dot(U1_full.T).dot(U1_full).dot(V.T)
-        )
+        edof_per_coef = _edof_per_coef_from_svd(U1_full, Vt.T)
 
         # estimate statistics even if not converged
         self._estimate_model_statistics(
@@ -951,7 +964,7 @@ class GAM(Core, MetaTermMixin):
             modelmat,
             inner=None,
             BW=WB.T,
-            B=B,
+            cov_base=A1.dot(U1.T.dot(U1)).dot(A1.T),
             weights=weights,
             edof_per_coef=edof_per_coef,
         )
@@ -1131,7 +1144,7 @@ class GAM(Core, MetaTermMixin):
         )
 
     def _estimate_model_statistics(
-        self, y, modelmat, inner=None, BW=None, B=None, weights=None, edof_per_coef=None
+        self, y, modelmat, inner=None, BW=None, cov_base=None, weights=None, edof_per_coef=None
     ):
         """
         Method to compute all of the model statistics.
@@ -1159,7 +1172,9 @@ class GAM(Core, MetaTermMixin):
             contains the spline basis for each feature evaluated at the input
         inner : array of intermediate computations from naive optimization
         BW : array of intermediate computations from either optimization
-        B : array of intermediate computations from stable optimization
+        cov_base : array of shape (m, m)
+            scale-free frequentist covariance of the coefficients,
+            (V d^-1 U1'U1 d^-1 V') from the stable optimizer
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
         edof_per_coef : array of per-coefficient effective dof from _pirls
@@ -1180,9 +1195,7 @@ class GAM(Core, MetaTermMixin):
                 ** 0.5
             )
         self.statistics_["scale"] = self.distribution.scale
-        self.statistics_["cov"] = (
-            (B.dot(B.T)) * self.distribution.scale** 2
-        )  # parameter covariances. no need to remove a W because we are using W^2. Wood pg 184  # noqa: E501
+        self.statistics_["cov"] = cov_base * self.distribution.scale**2
         self.statistics_["se"] = self.statistics_["cov"].diagonal() ** 0.5
         self.statistics_["AIC"] = self._estimate_AIC(y=y, mu=mu, weights=weights)
         self.statistics_["AICc"] = self._estimate_AICc(y=y, mu=mu, weights=weights)
@@ -1543,7 +1556,14 @@ class GAM(Core, MetaTermMixin):
         idxs = self.terms.get_coef_indices(term)
         cov = self.statistics_["cov"][idxs][:, idxs]
 
-        var = (modelmat.dot(cov) * modelmat.toarray()).sum(axis=1)
+        # diag(modelmat cov modelmat') without a second dense n x m array
+        # (#575): gather the dense product along the sparse pattern and
+        # reduce per row (sparse.multiply would densify internally)
+        modelmat = modelmat.tocsr()
+        product = modelmat.dot(cov)  # dense (n, m)
+        rows = np.repeat(np.arange(product.shape[0]), np.diff(modelmat.indptr))
+        gathered = product[rows, modelmat.indices] * modelmat.data
+        var = np.bincount(rows, weights=gathered, minlength=product.shape[0])
         if prediction:
             var += self.distribution.scale**2
 
