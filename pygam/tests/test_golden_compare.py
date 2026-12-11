@@ -54,6 +54,8 @@ def test_extra_key_fails_closed():
 def test_nan_drift_is_reported():
     with pytest.raises(GoldenDriftError, match="NaN"):
         compare_golden({"coef_": np.array([np.nan])}, {"coef_": np.array([1.0])})
+    with pytest.raises(GoldenDriftError, match="NaN"):
+        compare_golden({"coef_": np.array([np.inf])}, {"coef_": np.array([1.0])})
 
 
 def test_nan_in_expected_is_reported():

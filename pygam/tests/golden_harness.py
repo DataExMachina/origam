@@ -24,6 +24,7 @@ import json
 import platform
 import subprocess
 import time
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -36,7 +37,7 @@ from pygam.tests.golden.compare import GoldenDriftError, compare_golden
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 ARCHIVE_DIR = GOLDEN_DIR / "archives"
-MANIFEST_PATH = GOLDEN_DIR / "manifest.json"
+MANIFEST_PATH = ARCHIVE_DIR / "manifest.json"
 SEED_BASE = 1000
 N_SAMPLES = 600
 N_GRID = 50
@@ -262,14 +263,18 @@ def _git_sha():
         return None
 
 
-def record(out_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
+def record(out_dir=ARCHIVE_DIR, manifest_path=None):
     """Fit every scenario on fixed seeds and freeze the outputs.
 
-    Both the archives and the manifest are written under ``out_dir``;
-    the committed defaults are ``ARCHIVE_DIR`` and ``MANIFEST_PATH``.
+    Both the archives and the manifest are written under ``out_dir``:
+    the manifest lands at ``out_dir / manifest.json`` unless an explicit
+    ``manifest_path`` is given, so a redirected record() can never touch
+    the committed manifest.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    if manifest_path is None:
+        manifest_path = out_dir / "manifest.json"
 
     scenario_meta = []
     for scenario in SCENARIOS:
@@ -362,8 +367,9 @@ def verify(archive_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
         try:
             with np.load(archive, allow_pickle=False) as data:
                 expected = {k: data[k] for k in data.files}
-        except ValueError as error:
-            # object-dtype archives fail closed here (allow_pickle=False)
+        except (ValueError, OSError, zipfile.BadZipFile) as error:
+            # object-dtype archives fail closed here (allow_pickle=False);
+            # truncated archives raise BadZipFile, not ValueError
             mismatches.append(
                 {"scenario": name, "detail": f"archive unreadable: {error}"}
             )
@@ -408,6 +414,8 @@ def main():
             print(f"MISSING archive: {name}")
         for name in result["orphans"]:
             print(f"ORPHAN archive: {name}")
+        for name in result["unfrozen"]:
+            print(f"UNFROZEN scenario: {name}")
         print("OK" if result["ok"] else "FAILED")
         raise SystemExit(0 if result["ok"] else 1)
 
