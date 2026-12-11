@@ -148,6 +148,34 @@ def _mask_small_singular_values(d, factor=np.sqrt(EPS)):
     return np.divide(1.0, d, out=np.zeros_like(d), where=d > cutoff)
 
 
+# parameters whose value changes the model matrix (basis structure);
+# gridsearch may reuse a single model matrix only when none of these
+# are searched (#90, #107)
+_MODEL_MAT_PARAMS = frozenset(
+    {
+        "terms",
+        "fit_intercept",
+        "feature",
+        "dtype",
+        "fit_linear",
+        "fit_splines",
+        "n_splines",
+        "spline_order",
+        "basis",
+    }
+)
+
+
+def _grid_touches_model_matrix(param_grids):
+    """Whether any searched parameter changes the model matrix (#90, #107)."""
+    for key in param_grids:
+        if key in _MODEL_MAT_PARAMS:
+            return True
+        if key.split("__", 1)[0] in _MODEL_MAT_PARAMS:
+            return True
+    return False
+
+
 class GAM(Core, MetaTermMixin):
     """Generalized Additive Model.
 
@@ -856,7 +884,7 @@ class GAM(Core, MetaTermMixin):
         # not sure if this is faster...
         # return np.linalg.pinv(modelmat.T.dot(modelmat)).dot(modelmat.T.dot(y_))
 
-    def _pirls(self, X, Y, weights):
+    def _pirls(self, X, Y, weights, modelmat=None):
         """
         Performs stable PIRLS iterations to estimate GAM coefficients.
 
@@ -868,12 +896,16 @@ class GAM(Core, MetaTermMixin):
             containing target data
         weights : array-like of shape (n, )
             containing sample weights
+        modelmat : sparse matrix of shape (n, m), optional
+            pre-built model matrix; built from ``X`` when omitted
+            (gridsearch reuses one matrix across candidates, #90, #107)
 
         Returns
         -------
         None
         """
-        modelmat = self._modelmat(X)  # build a basis matrix for the GLM
+        if modelmat is None:
+            modelmat = self._modelmat(X)  # build a basis matrix for the GLM
         n, m = modelmat.shape
 
         # initialize GLM coefficients if model is not yet fitted
@@ -1021,7 +1053,7 @@ class GAM(Core, MetaTermMixin):
             if hasattr(callback, "on_loop_end"):
                 self.logs_[str(callback)].append(callback.on_loop_end(**variables))
 
-    def fit(self, X, y, weights=None):
+    def fit(self, X, y, weights=None, *, _modelmat=None):
         """Fit the generalized additive model.
 
         Parameters
@@ -1071,7 +1103,7 @@ class GAM(Core, MetaTermMixin):
         self.statistics_["m_features"] = X.shape[1]
 
         # optimize
-        self._pirls(X, y, weights)
+        self._pirls(X, y, weights, modelmat=_modelmat)
         # if self._opt == 0:
         #     self._pirls(X, y, weights)
         # if self._opt == 1:
@@ -1984,6 +2016,7 @@ class GAM(Core, MetaTermMixin):
         keep_best=True,
         objective="auto",
         progress=True,
+        warm_start=True,
         **param_grids,
     ):
         """
@@ -2208,23 +2241,36 @@ class GAM(Core, MetaTermMixin):
             def pbar(x):
                 return x
 
+        # the model matrix depends only on the basis structure: when no
+        # searched parameter touches it, build it once and hand it to
+        # every candidate (#90, #107). A throwaway probe is compiled on
+        # THIS X so the shared matrix matches per-candidate compilation
+        # without mutating self's own compiled state
+        shared_modelmat = None
+        if not _grid_touches_model_matrix(param_grids):
+            probe = deepcopy(self)
+            probe._validate_data_dep_params(X)
+            # _modelmat reads the fitted-context feature count, which
+            # fit() sets from X just before optimizing
+            probe.statistics_ = {"m_features": X.shape[1]}
+            shared_modelmat = probe._modelmat(X)
+
         # loop through candidate model params
         for param_grid in pbar(param_grid_list):
             try:
                 # try fitting
                 # define new model
                 gam = deepcopy(self)
-                gam.set_params(self.get_params())
                 gam.set_params(**param_grid)
 
                 # warm start with parameters from previous build
-                if models:
+                if warm_start and models:
                     coef = models[-1].coef_
                     gam.set_params(coef_=coef, force=True, verbose=False)
                 # weights by keyword: subclasses like PoissonGAM take an
                 # exposure parameter before weights, so a positional call
                 # applies the exposure twice (#600)
-                gam.fit(X, y, weights=weights)
+                gam.fit(X, y, weights=weights, _modelmat=shared_modelmat)
 
             except (TypeError, ValueError) as error:
                 msg = str(error) + "\non model with params:\n" + str(param_grid)
@@ -2971,7 +3017,7 @@ class LogisticGAM(GAM):
             classifier_tags=ClassifierTags(),
         )
 
-    def fit(self, X, y, weights=None):
+    def fit(self, X, y, weights=None, *, _modelmat=None):
         """
         Fit the LogisticGAM, accepting any two class labels.
 
@@ -2980,7 +3026,7 @@ class LogisticGAM(GAM):
         """
         y_encoded, uniques = self._encode_labels(y)
         self.classes_ = uniques
-        return super(LogisticGAM, self).fit(X, y_encoded, weights)
+        return super(LogisticGAM, self).fit(X, y_encoded, weights, _modelmat=_modelmat)
 
     def gridsearch(self, X, y, *args, **kwargs):
         """
@@ -3333,7 +3379,7 @@ class PoissonGAM(GAM):
 
         return y, weights
 
-    def fit(self, X, y, exposure=None, weights=None):
+    def fit(self, X, y, exposure=None, weights=None, *, _modelmat=None):
         """Fit the generalized additive model.
 
         Parameters
@@ -3361,7 +3407,7 @@ class PoissonGAM(GAM):
             Returns fitted GAM object
         """
         y, weights = self._exposure_to_weights(y, exposure, weights)
-        return super(PoissonGAM, self).fit(X, y, weights)
+        return super(PoissonGAM, self).fit(X, y, weights, _modelmat=_modelmat)
 
     def predict(self, X, exposure=None):
         """
