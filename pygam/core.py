@@ -223,6 +223,11 @@ class Core:
                 or force
                 or (hasattr(self, parameter) and parameter == parameter.strip("_"))
             ):
+                if hasattr(self, parameter) and callable(getattr(self, parameter)):
+                    raise ValueError(
+                        f"cannot set parameter {parameter!r}: "
+                        "it would shadow a method"
+                    )
                 setattr(self, parameter, value)
             else:
                 raise ValueError(
