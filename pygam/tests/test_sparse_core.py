@@ -1,16 +1,17 @@
-"""Sparse-core normal-equations solver tests (M5 W1/W2).
+"""Sparse-core solve tests (M5).
 
-The sparse core replaces the dense QR+SVD stack of PIRLS with the
-m×m normal equations A = X'W²X + penalty, solved through a symmetric
-eigendecomposition with the #25 singular-value mask translated to the
-eigenvalue cutoff (lambda <= lambda_max * EPS). Statistics are built
-as Gram-square products so covariance diagonals are non-negative by
-construction.
+The sparse core replaces the per-iteration dense QR+SVD solve of PIRLS
+with the m×m normal equations A = X'W²X + penalty, solved through a
+symmetric eigendecomposition with the #25 singular-value mask
+translated to the eigenvalue cutoff (lambda <= lambda_max * EPS). The
+covariance/edof statistics do not live in the core: they route through
+``GAM._legacy_stats`` (the QR square-root route) because an explicit N
+loses them on ill-conditioned fits.
 
 The oracle in these tests is the legacy path itself: QR of the
 weighted design, SVD of the stacked [R; E] system, and the V/U1
-statistics formulas. Both paths solve the same normal equations in
-exact arithmetic.
+formulas. Both paths solve the same normal equations in exact
+arithmetic.
 """
 
 import numpy as np
@@ -75,42 +76,19 @@ def test_solve_matches_dense_reference():
     """Well-conditioned sanity: the core matches a direct dense solve."""
     X, w, penalty, z, A, rhs = _gam_like_system(seed=1, m=6)
     expected = np.linalg.solve(A, rhs)
-    coef, extras = solve_normal_equations(A, rhs)
+    coef = solve_normal_equations(A, rhs)
     assert np.allclose(coef, expected, rtol=1e-8)
-    assert extras is None
 
 
 def test_solve_matches_legacy_svd_oracle():
-    """coef and edof_per_coef must reproduce the legacy QR+SVD path on
-    an ill-conditioned system (cond(A) ~1e10), including the #25 mask
-    semantics through the eigenvalue cutoff."""
+    """coef must reproduce the legacy QR+SVD path on an ill-conditioned
+    system (cond(A) ~1e10), including the #25 mask semantics through
+    the eigenvalue cutoff."""
     X, w, penalty, z, A, rhs = _gam_like_system(seed=3)
-    coef_leg, edof_leg, _ = _legacy_oracle(X, w, penalty, z)
+    coef_leg, _, _ = _legacy_oracle(X, w, penalty, z)
 
-    coef, extras = solve_normal_equations(
-        A,
-        rhs,
-        N_sparse=X.T @ (w[:, None] ** 2 * X),
-    )
+    coef = solve_normal_equations(A, rhs)
     assert np.allclose(coef, coef_leg, rtol=1e-8)
-    assert np.allclose(extras["edof_per_coef"], edof_leg, rtol=1e-9)
-
-
-def test_cov_matches_legacy_oracle_and_stays_psd():
-    """cov_base must match the legacy Gram form AND have a
-    non-negative diagonal by construction (a sandwich covariance
-    produces cancellation negatives -> NaN standard errors)."""
-    X, w, penalty, z, A, rhs = _gam_like_system(seed=5)
-    _, _, cov_leg = _legacy_oracle(X, w, penalty, z)
-
-    _, extras = solve_normal_equations(
-        A,
-        rhs,
-        N_sparse=X.T @ (w[:, None] ** 2 * X),
-    )
-    cov = extras["cov_base"]
-    assert np.allclose(cov, cov_leg, rtol=1e-5)
-    assert np.diagonal(cov).min() >= 0.0
 
 
 def test_near_degenerate_with_ridge_matches_oracle():
@@ -118,15 +96,10 @@ def test_near_degenerate_with_ridge_matches_oracle():
     regime _pirls actually builds) must match the legacy oracle: A is
     PD through the ridge, and both paths invert the same system."""
     X, w, penalty, z, A, rhs = _gam_like_system(seed=7, degenerate=True)
-    coef_leg, edof_leg, _ = _legacy_oracle(X, w, penalty, z)
+    coef_leg, _, _ = _legacy_oracle(X, w, penalty, z)
 
-    coef, extras = solve_normal_equations(
-        A,
-        rhs,
-        N_sparse=X.T @ (w[:, None] ** 2 * X),
-    )
+    coef = solve_normal_equations(A, rhs)
     assert np.allclose(coef, coef_leg, rtol=1e-5)
-    assert np.isfinite(extras["edof_per_coef"]).all()
 
 
 def test_non_finite_input_returns_none():
@@ -152,11 +125,9 @@ def test_rank_deficient_solve_emits_no_runtime_warnings():
     N = np.diag([1.0, 0.0])
     A = N.copy()  # exactly singular: lam = [0, 1], both masked entries
     with np.errstate(all="raise"):
-        result = solve_normal_equations(A, np.ones(2), N_sparse=N)
-    assert result is not None
-    coef, extras = result
+        coef = solve_normal_equations(A, np.ones(2))
+    assert coef is not None
     assert np.isfinite(coef).all()
-    assert np.isfinite(extras["edof_per_coef"]).all()
 
 
 def test_pirls_fallback_rung_matches_primary(monkeypatch):
@@ -180,6 +151,37 @@ def test_pirls_fallback_rung_matches_primary(monkeypatch):
     assert np.allclose(primary.coef_, fallback.coef_, rtol=1e-5, atol=1e-6)
 
 
+def test_normal_log_link_se_matches_legacy_oracle(monkeypatch):
+    """F1 (post-M5 review): on ill-conditioned GLM fits the explicitly
+    formed normal matrix N = X'W'W X is corrupted in float64 (its
+    spectrum dips negative; cond(A) ~ 5.5e10 on this fixture), and the
+    Gram-square covariance amplified that noise ~19x on the intercept
+    se. The statistics therefore route unconditionally through the
+    legacy QR square-root route (GAM._legacy_stats). Measured before
+    the fix: 236% se drift (intercept 0.540 vs 0.0282)."""
+    import pygam.pygam as pg
+    from pygam.tests.golden_harness import SCENARIOS, _seed_for
+
+    scen = next(s for s in SCENARIOS if s["name"] == "normal_log_link")
+    rng = np.random.default_rng(_seed_for(scen))
+    X = scen["x_fn"](rng)
+    y = scen["y_fn"](rng, X)
+
+    primary = scen["factory"]().fit(X, y)
+    monkeypatch.setattr(pg, "solve_normal_equations", lambda *a, **k: None)
+    legacy = scen["factory"]().fit(X, y)
+    monkeypatch.undo()
+
+    assert np.allclose(
+        primary.statistics_["se"], legacy.statistics_["se"],
+        rtol=1e-6, atol=1e-8,
+    )
+    assert np.allclose(
+        primary.statistics_["cov"], legacy.statistics_["cov"],
+        rtol=1e-6, atol=1e-10,
+    )
+
+
 def test_singular_system_returns_finite_consistent_solve():
     """A exactly singular (ridge stripped): the masked pseudoinverse
     must return a finite solution that is exact on the determined
@@ -187,14 +189,9 @@ def test_singular_system_returns_finite_consistent_solve():
     X, w, penalty, z, A, rhs = _gam_like_system(seed=7, degenerate=True)
     A_raw = A - np.eye(A.shape[0]) * np.sqrt(EPS)
 
-    result = solve_normal_equations(
-        A_raw,
-        rhs,
-        N_sparse=X.T @ (w[:, None] ** 2 * X),
-    )
+    result = solve_normal_equations(A_raw, rhs)
     assert result is not None
-    coef, extras = result
+    coef = result
     assert np.isfinite(coef).all()
-    assert np.isfinite(extras["edof_per_coef"]).all()
     residual = np.linalg.norm(A_raw @ coef - rhs)
     assert residual <= 1e-6 * max(np.linalg.norm(rhs), 1.0)

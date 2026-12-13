@@ -7,7 +7,7 @@
   "pygam_version": "0.12.0",
   "seed_base": 1000,
   "n_samples": 600,
-  "note": "archives are tolerance-verified, not byte-hashed: npz zip metadata is not byte-reproducible. M5-W5: tolerances calibrated from the measured sparse-core vs legacy-QR+SVD drift; logistic_tensor and normal_log_link re-recorded from the M5 solver (its se key is condition-limited at eps*cond and not reproducible across factorizations).",
+  "note": "archives are tolerance-verified, not byte-hashed: npz zip metadata is not byte-reproducible. Post-M5-F1: all archives hold the legacy (pre-M5) draws as the independent witness; the sparse-core statistics route through the same QR square root, so tolerances pin the PIRLS endpoint drift of the re-factored solve (coef_/predictions) and cross-machine noise (statistics keys).",
   "scenarios": [
     {
       "name": "linear_identity",
@@ -46,18 +46,18 @@
         "kind": "global_relative_max_abs",
         "rtol": 1e-08,
         "per_key_rtol": {
-          "coef_": 1e-06,
-          "predictions": 1e-06,
-          "edof": 1e-08,
-          "edof_per_coef": 1e-05,
-          "scale": 1e-08,
-          "AIC": 1e-08,
-          "AICc": 1e-08,
-          "loglikelihood": 1e-08,
-          "deviance": 1e-08,
-          "gcv_ubre": 1e-08,
-          "se": 0.0001,
-          "ci": 0.0001
+          "coef_": 1e-05,
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0091
@@ -100,17 +100,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0066
@@ -153,17 +153,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0075
@@ -206,17 +206,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0064
@@ -259,17 +259,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0059
@@ -312,17 +312,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0057
@@ -365,17 +365,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0034
@@ -418,17 +418,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0035
@@ -471,17 +471,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0043
@@ -523,18 +523,18 @@
         "kind": "global_relative_max_abs",
         "rtol": 1e-08,
         "per_key_rtol": {
-          "coef_": 1e-06,
-          "predictions": 1e-06,
-          "edof": 1e-08,
-          "edof_per_coef": 1e-05,
-          "scale": 1e-08,
-          "AIC": 1e-08,
-          "AICc": 1e-08,
-          "loglikelihood": 1e-08,
-          "deviance": 1e-08,
-          "gcv_ubre": 1e-08,
-          "se": 0.0001,
-          "ci": 0.0001
+          "coef_": 1e-05,
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0034
@@ -577,17 +577,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0069
@@ -631,16 +631,16 @@
         "per_key_rtol": {
           "coef_": 0.001,
           "predictions": 1e-06,
-          "edof": 1e-08,
-          "edof_per_coef": 1e-05,
-          "scale": 1e-08,
-          "AIC": 1e-08,
-          "AICc": 1e-08,
-          "loglikelihood": 1e-08,
-          "deviance": 1e-08,
-          "gcv_ubre": 1e-08,
-          "se": 0.0001,
-          "ci": 0.0001
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-06
         }
       },
       "fit_seconds": 0.0142
@@ -683,17 +683,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0005,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0126
@@ -735,18 +735,18 @@
         "kind": "global_relative_max_abs",
         "rtol": 1e-08,
         "per_key_rtol": {
-          "coef_": 1e-06,
-          "predictions": 1e-06,
-          "edof": 1e-08,
-          "edof_per_coef": 1e-05,
-          "scale": 1e-08,
-          "AIC": 1e-08,
-          "AICc": 1e-08,
-          "loglikelihood": 1e-08,
-          "deviance": 1e-08,
-          "gcv_ubre": 1e-08,
-          "se": 0.0001,
-          "ci": 0.0001
+          "coef_": 1e-05,
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0058
@@ -788,18 +788,18 @@
         "kind": "global_relative_max_abs",
         "rtol": 1e-08,
         "per_key_rtol": {
-          "coef_": 1e-06,
-          "predictions": 1e-06,
-          "edof": 1e-08,
-          "edof_per_coef": 1e-05,
-          "scale": 1e-08,
-          "AIC": 1e-08,
-          "AICc": 1e-08,
-          "loglikelihood": 1e-08,
-          "deviance": 1e-08,
-          "gcv_ubre": 1e-08,
-          "se": 0.0001,
-          "ci": 0.0001
+          "coef_": 1e-05,
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0023
@@ -842,17 +842,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0037
@@ -895,17 +895,17 @@
         "rtol": 1e-08,
         "per_key_rtol": {
           "coef_": 0.0001,
-          "predictions": 1e-06,
-          "edof": 1e-07,
-          "edof_per_coef": 1e-06,
-          "scale": 1e-07,
-          "AIC": 1e-07,
-          "AICc": 1e-07,
-          "loglikelihood": 1e-07,
-          "deviance": 1e-07,
-          "gcv_ubre": 1e-07,
-          "se": 0.0001,
-          "ci": 0.0001
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
         }
       },
       "fit_seconds": 0.0203
