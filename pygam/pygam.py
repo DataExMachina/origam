@@ -923,6 +923,64 @@ class GAM(Core, MetaTermMixin):
         # not sure if this is faster...
         # return np.linalg.pinv(modelmat.T.dot(modelmat)).dot(modelmat.T.dot(y_))
 
+    def _legacy_coef(self, E, W, mm, z, mask, m, n):
+        """Legacy dense QR+SVD coefficient draw - the fallback rung's
+        solve, verbatim pre-M5 computation."""
+        WB = W.dot(mm)  # common matrix product
+        Q, R = np.linalg.qr(WB.toarray())
+
+        if not np.isfinite(Q).all() or not np.isfinite(R).all():
+            raise ValueError(
+                "QR decomposition produced NaN or Inf. Check X data."
+            )
+
+        # need to recompute the number of singular values
+        min_n_m = np.min([m, n, mask.sum()])
+
+        # SVD
+        U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
+        # invert, zeroing near-singular values (mgcv-style cutoff, #25)
+        d_inv = _mask_small_singular_values(d)
+
+        U1 = U[:min_n_m, :min_n_m]  # keep only top corner of U
+        Vt_c = Vt[:min_n_m]
+        d_inv_c = d_inv[:min_n_m]
+
+        # update coefficients: coef = (V d^-1) U1' (Q' z), applied
+        # on the fly (#575)
+        A1 = Vt_c.T * d_inv_c
+        pseudo_data = W.dot(z)  # the legacy path consumes W z
+        return A1.dot(U1.T.dot(Q.T.dot(pseudo_data))).flatten()
+
+    def _legacy_stats(self, E, W, mm, mask, m, n):
+        """Legacy QR+SVD statistics (edof_per_coef, cov_base) - the
+        square-root route that retains the covariance where the
+        explicit normal matrix loses it (F1).
+
+        The QR runs in R-only mode: the statistics never consume Q, so
+        no second n×m dense array is materialized (the coef draw is the
+        sparse core's job).
+        """
+        R = np.linalg.qr(W.dot(mm).toarray(), mode="r")
+        if not np.isfinite(R).all():
+            raise ValueError(
+                "QR decomposition produced NaN or Inf. Check X data."
+            )
+
+        # need to recompute the number of singular values
+        min_n_m = np.min([m, n, mask.sum()])
+
+        # SVD
+        U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
+        # invert, zeroing near-singular values (mgcv-style cutoff, #25)
+        d_inv = _mask_small_singular_values(d)
+
+        U1 = U[:min_n_m, :min_n_m]
+        A1 = Vt[:min_n_m].T * d_inv[:min_n_m]
+        edof_per_coef = _edof_per_coef_from_svd(U[:min_n_m, :], Vt.T)
+        cov_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
+        return edof_per_coef, cov_base
+
     def _pirls(self, X, Y, weights, modelmat=None):
         """
         Performs stable PIRLS iterations to estimate GAM coefficients.
@@ -972,9 +1030,6 @@ class GAM(Core, MetaTermMixin):
         if not self.terms.hasconstraint:
             E = self._cholesky(S + P, sparse=False, verbose=self.verbose)
 
-        coef_new = None
-        edof_per_coef = None
-        cov_base = None
         diff = np.inf
 
         for _ in range(self.max_iter):
@@ -1013,42 +1068,13 @@ class GAM(Core, MetaTermMixin):
             A = A.tocsc()
             rhs = mm.T @ (w2 * z)
 
-            solved = solve_normal_equations(A, rhs, N_sparse=N_sparse)
+            solved = solve_normal_equations(A, rhs)
             if solved is None:
                 # fallback: the legacy dense path; E was computed above
                 # with the legacy escalation ordering
-                WB = W.dot(mm)  # common matrix product
-                Q, R = np.linalg.qr(WB.toarray())
-
-                if not np.isfinite(Q).all() or not np.isfinite(R).all():
-                    raise ValueError(
-                        "QR decomposition produced NaN or Inf. Check X data."
-                    )
-
-                # need to recompute the number of singular values
-                min_n_m = np.min([m, n, mask.sum()])
-
-                # SVD
-                U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
-                # invert, zeroing near-singular values (mgcv-style cutoff, #25)
-                d_inv = _mask_small_singular_values(d)
-
-                U1 = U[:min_n_m, :min_n_m]  # keep only top corner of U
-                Vt_c = Vt[:min_n_m]
-                d_inv_c = d_inv[:min_n_m]
-
-                # update coefficients: coef = (V d^-1) U1' (Q' z), applied
-                # on the fly (#575)
-                A1 = Vt_c.T * d_inv_c
-                pseudo_data = W.dot(z)  # the legacy path consumes W z
-                coef_new = A1.dot(U1.T.dot(Q.T.dot(pseudo_data))).flatten()
-                U1_full = U[:min_n_m, :]
-                edof_per_coef = _edof_per_coef_from_svd(U1_full, Vt.T)
-                cov_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
+                coef_new = self._legacy_coef(E, W, mm, z, mask, m, n)
             else:
-                coef_new, extras = solved
-                edof_per_coef = extras["edof_per_coef"]
-                cov_base = extras["cov_base"]
+                coef_new = solved
 
             diff = np.linalg.norm(self.coef_ - coef_new) / np.linalg.norm(coef_new)
             self.coef_ = coef_new  # update
@@ -1059,6 +1085,12 @@ class GAM(Core, MetaTermMixin):
             # check convergence
             if diff < self.tol:
                 break
+
+        # statistics: always through the legacy QR square-root route,
+        # computed once from the last iteration's state (F1 - see
+        # sparse_core module notes for why the covariance does not come
+        # from the explicit normal matrix)
+        edof_per_coef, cov_base = self._legacy_stats(E, W, mm, mask, m, n)
 
         # estimate statistics even if not converged
         self._estimate_model_statistics(

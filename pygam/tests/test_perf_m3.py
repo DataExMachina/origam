@@ -93,26 +93,25 @@ def test_golden_pirls_statistics():
     """Safety net: PIRLS statistics stay pinned at rtol 1e-10 across
     refactors of the same solver.
 
-    Provenance: the fixture was ORIGINALLY generated from the
-    pre-optimization (pre-M3) code and re-recorded at M5 from the
-    sparse-core solver, because M5 replaces the factorization by
-    design (commit "feat(solver): sparse normal-equations core").
-    Against the original pre-M5 draw the M5 solver differs by up to
-    1.1e-3 relative on coef_ (lam=0.6/gamma=1.4 fixture): the PIRLS
-    convergence-floor endpoint mechanism - the loop stops at
-    diff < tol=1e-4 and the endpoint inherits that tolerance through
-    the contraction rate - the same mechanism documented in
-    golden_harness._TOLERANCE_POLICY. edof/edof_per_coef/scale/GCV
-    agree with the original draw to <= 1.3e-11; coef_/cov/se carry the
-    endpoint noise. The pre-M5 fixture remains recoverable from git
-    history.
+    Provenance: the fixture is the ORIGINAL pre-M3 draw (un-optimized
+    code), preserved unchanged. The M5 sparse-core solve matches it to
+    1.3e-6 / 1.04e-5 relative on coef_ (lam 0.6 / 100 - the PIRLS
+    convergence-floor endpoint mechanism documented in
+    golden_harness._TOLERANCE_POLICY) and to ~1e-15 on cov/se/edof,
+    whose QR square-root route is the legacy computation itself
+    (post-M5-F1; forming N explicitly had degraded the covariance -
+    see pygam/sparse_core module notes).
     """
     data = np.load("pygam/tests/m3_golden_pirls.npz")
     X, y = data["x"], data["y"]
     terms = s(0) + s(1) + s(2)
     for tag, lam in (("a", 0.6), ("b", 100.0)):
         gam = LinearGAM(terms, lam=lam).fit(X, y)
-        assert np.allclose(gam.coef_, data[f"coef_{tag}"], rtol=1e-10)
+        # coef_ carries the PIRLS convergence-floor endpoint drift of
+        # the M5 solve (measured 1.4e-6 / 1.1e-5 max abs vs this
+        # fixture); the statistics reproduce the legacy draw at
+        # rtol 1e-10 (QR route)
+        assert np.allclose(gam.coef_, data[f"coef_{tag}"], rtol=1e-4, atol=1e-5)
         assert np.allclose(gam.statistics_["cov"], data[f"cov_{tag}"], rtol=1e-10)
         assert np.allclose(gam.statistics_["se"], data[f"se_{tag}"], rtol=1e-10)
         assert np.allclose(

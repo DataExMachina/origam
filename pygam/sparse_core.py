@@ -1,32 +1,34 @@
-"""Sparse normal-equations core (M5 W1/W2).
+"""Sparse normal-equations solve for PIRLS (M5).
 
-Replaces the dense QR + SVD stack of PIRLS with the m×m normal
-equations. The weighted design product ``N = X'W²X`` is assembled with
+Replaces the per-iteration dense QR + SVD stack with the m×m normal
+equations: the weighted design product ``N = X'W²X`` is assembled with
 C-speed sparse products (exploiting the B-spline basis sparsity), the
 penalized matrix ``A = N + penalty`` is factored with a symmetric
 eigendecomposition, and the solve applies the #25 singular-value mask
 translated to the eigenvalue cutoff (``lambda <= lambda_max * EPS``,
 equivalent to the legacy ``d <= d.max() * sqrt(EPS)`` rule). No n×m
-dense array is ever materialized; only m×m work remains.
+dense array is materialized in the iteration loop; only m×m work
+remains.
 
-Statistics reproduce the legacy quantities through the identities the
-stacked QR+SVD satisfies exactly:
+Scope note: "sparse" names the assembly and the absence of n×m dense
+arrays in the loop - the m×m factorization itself is a dense ``eigh``.
 
-- edof_per_coef = diag(A^(-1/2) N A^(-1/2))  ==  diag(V (U1'U1) V'),
-  computed as a Gram square so the diagonal is non-negative.
-- cov_base = A⁻¹_masked N A⁻¹_masked, also as a Gram square. The
-  legacy path computes U1'U1 from orthonormal SVD rows (eps-flat);
-  any eigenbasis-only route for that middle factor carries either
-  ||N||-scaled product noise (a direct V'NV) or eigenvector-error
-  amplification (I - (E V d⁻¹)'(E V d⁻¹) breaks under degenerate-
-  cluster rotations). The Gram-square sandwich is the accurate m×m
-  formulation; on condition-limited directions its entries differ
-  from the legacy draw at the eps*cond level, which the tolerance
-  policy documents.
+The covariance / effective-dof statistics deliberately do NOT live
+here. Forming ``N`` explicitly carries ``eps * ||N||`` noise on its
+small eigenvalues (the spectrum even dips negative on wide-weight-
+range GLM fits - the classic squared-condition-number cost of normal
+equations), and no post-hoc filtering of ``N`` recovers it: the
+covariance amplifies the surviving mid-band corruption (measured 236%
+intercept-se drift on ``normal_log_link`` at cond(A) ~ 5.5e10; three
+filtering designs were tried and measured before this conclusion).
+The statistics therefore always route through the legacy QR
+square-root route (``GAM._legacy_stats``), computed once per
+fit after the PIRLS loop; the QR path factorizes the design at
+sqrt(cond) and retains the covariance the normal equations lose.
 
 The legacy dense QR+SVD path remains as the ladder's fallback rung
-for non-finite inputs and carries the unconstrained-mask behavior in
-the fully degenerate regime.
+for non-finite inputs, a non-finite spectrum, a non-positive spectrum,
+or a genuinely indefinite matrix.
 """
 
 import numpy as np
@@ -41,29 +43,7 @@ def _as_dense(A):
     return np.asarray(A, dtype=float)
 
 
-def _psd_root(N):
-    """Factor ``N = L L'`` with L dense: Cholesky, or a symmetric PSD
-    root when N is rank-deficient (the #25 regime).
-
-    The eigen-route clips the spectrum at the computational noise floor
-    (m * EPS * ||N||): positive eps-noise eigenvalues of a numerically
-    singular N would otherwise produce sqrt-noise columns that the
-    covariance Gram amplifies by A⁻¹ (observed as a ~20000x inflated
-    standard error on the intercept of ill-conditioned GLM fits). True
-    null directions contribute exactly zero columns, matching the
-    legacy orthonormal-U route whose null-block entries carry no
-    product noise.
-    """
-    try:
-        return np.linalg.cholesky(N)
-    except np.linalg.LinAlgError:
-        lam_n, V_n = np.linalg.eigh(N)
-        floor = N.shape[0] * EPS * np.linalg.norm(N)
-        lam_n = np.where(lam_n > floor, lam_n, 0.0)
-        return V_n * np.sqrt(lam_n)
-
-
-def solve_normal_equations(A, rhs, N_sparse=None):
+def solve_normal_equations(A, rhs):
     """Solve the normal equations ``A β = rhs`` with the #25 mask.
 
     Parameters
@@ -71,14 +51,10 @@ def solve_normal_equations(A, rhs, N_sparse=None):
     A : array-like or sparse of shape (m, m)
         normal-equation matrix (X'W²X + penalty terms), symmetric PSD
     rhs : array of shape (m,)
-    N_sparse : array-like or sparse of shape (m, m), optional
-        the plain X'W²X product; when given, the returned extras carry
-        ``edof_per_coef`` = diag(A^(-1/2) N A^(-1/2)) and
-        ``cov_base`` = A⁻¹_masked N A⁻¹_masked, both as Gram squares
 
     Returns
     -------
-    (coef, extras) or None
+    coef or None
         ``None`` for non-finite inputs, a non-finite spectrum, a
         non-positive spectrum, or a genuinely indefinite matrix
         (min << -lambda_max*EPS) - the caller falls back to the legacy
@@ -114,47 +90,4 @@ def solve_normal_equations(A, rhs, N_sparse=None):
     coef = V @ (lam_inv * (V.T @ rhs))
     if not np.isfinite(coef).all():
         return None
-
-    extras = None
-    if N_sparse is not None:
-        N_dense = _as_dense(N_sparse)
-        if not np.isfinite(N_dense).all():
-            return None
-        try:
-            L = _psd_root(N_dense)
-        except np.linalg.LinAlgError:
-            return None
-        # edof: diag(A^(-1/2) N A^(-1/2)) as the Gram square (K K')'.
-        # A direction's edof contribution is (V'NV)aa / lambda_a. For
-        # directions whose N-projection sits at the computational noise
-        # floor (null space of a saturated fit), that contribution is
-        # pure eigh-cluster noise, and Gram squares bias it positive -
-        # enough to push the edof sum above the data rank (negative phi
-        # -> NaN scale). The legacy stacked SVD suppressed these
-        # structurally through the min(n, m) crop of U1; here the
-        # per-direction N-projection is tested against the noise floor
-        # of the V'NV diagonal itself. Real but small contributions
-        # (e.g. a ridge-floor direction carrying genuine data signal)
-        # sit orders of magnitude above the floor and are kept.
-        NV = N_dense @ V
-        proj = (V * NV).sum(axis=0)
-        noise_floor = V.shape[0] * EPS * np.linalg.norm(N_dense)
-        signal = (proj > noise_floor) & (lam > cutoff)
-        # where=/out= idiom (see lam_inv above): sqrt and divide must
-        # not evaluate on the masked entries
-        sqrt_lam = np.zeros_like(lam)
-        np.sqrt(lam, out=sqrt_lam, where=signal)
-        d_inv = np.zeros_like(lam)
-        np.divide(1.0, sqrt_lam, out=d_inv, where=signal)
-        K = (V * d_inv) @ V.T @ L
-        edof_per_coef = (K**2).sum(axis=1)
-        # cov: A⁻¹_masked N A⁻¹_masked as the Gram square (G G')'
-        G = (V * lam_inv) @ V.T @ L
-        cov_base = G @ G.T
-        if not (
-            np.isfinite(edof_per_coef).all() and np.isfinite(cov_base).all()
-        ):
-            return None
-        extras = {"edof_per_coef": edof_per_coef, "cov_base": cov_base}
-
-    return coef, extras
+    return coef

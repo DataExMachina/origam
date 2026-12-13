@@ -57,22 +57,22 @@ def test_tolerance_policy_staged_per_family():
             "ci",
         }
         is_glm = not (scenario["family"] == "normal" and scenario["link"] == "identity")
-        first_order = 1e-7 if is_glm else 1e-8
         overrides = gh._SCENARIO_TOLERANCE_OVERRIDES.get(scenario["name"], {})
         assert per_key["coef_"] == overrides.get(
-            "coef_", 1e-4 if is_glm else 1e-6
+            "coef_", 1e-4 if is_glm else 1e-5
         ), (scenario["name"], "coef_")
         assert per_key["predictions"] == overrides.get(
-            "predictions", 1e-6
+            "predictions", 1e-10
         ), (scenario["name"], "predictions")
-        assert per_key["edof"] == first_order, (scenario["name"], "edof")
-        assert per_key["edof_per_coef"] == overrides.get(
-            "edof_per_coef", 1e-5 if not is_glm else 1e-6
-        ), (scenario["name"], "edof_per_coef")
+        assert per_key["edof"] == 1e-10, (scenario["name"], "edof")
+        assert per_key["edof_per_coef"] == 1e-11, (
+            scenario["name"],
+            "edof_per_coef",
+        )
         for key in ("scale", "AIC", "AICc", "loglikelihood", "deviance", "gcv_ubre"):
-            assert per_key[key] == first_order, (scenario["name"], key)
-        assert per_key["se"] == overrides.get("se", 1e-4), (scenario["name"], "se")
-        assert per_key["ci"] == 1e-4, (scenario["name"], "ci")
+            assert per_key[key] == 1e-9, (scenario["name"], key)
+        assert per_key["se"] == 1e-7, (scenario["name"], "se")
+        assert per_key["ci"] == overrides.get("ci", 1e-7), (scenario["name"], "ci")
 
 
 def test_record_then_verify_roundtrip(tmp_path):
