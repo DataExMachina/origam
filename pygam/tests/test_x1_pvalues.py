@@ -96,8 +96,9 @@ def test_confounded_linear_term_and_wide_design():
     span (l is not a SplineTerm, so it routes through the confound
     path) is not testable and must report the documented 1.0 sentinel,
     never a NaN or a degenerate tiny p; (b) a wide design (n < m, where
-    the QR factor R is rectangular) must still detect confounds and
-    produce finite p-values instead of raising on the rank slice."""
+    the QR factor R is rectangular) must still detect confounds instead
+    of raising on the rank slice (p-values are undefined at zero
+    residual df and are not asserted here; see the comment below)."""
     rng = np.random.default_rng(11)
     x_bin = rng.integers(0, 2, 120).astype(float)
     X = np.column_stack([x_bin, rng.normal(0, 1, 120)])
@@ -109,14 +110,17 @@ def test_confounded_linear_term_and_wide_design():
     assert p_l == 1.0, f"fully confounded l() must report the 1.0 sentinel, got {p_l}"
     assert np.isfinite(gam.statistics_["p_values"]).all()
 
-    # (b) wide design: n=20 < m=30 (4 spline bases + 25 one-hot columns
-    # from a 25-level factor + intercept); R is rectangular here. The
-    # fix guarantees confound detection without the pre-X1 IndexError;
-    # the p-values themselves are undefined at zero residual df
-    # (n - edof = 0), a pre-existing limitation reported separately.
-    Xw = np.column_stack([rng.uniform(0, 1, 20), rng.integers(0, 25, 20).astype(float)])
+    # (b) wide design, deterministic: the factor uses 20 DISTINCT
+    # levels (np.arange), and FactorTerm.compile sizes the one-hot block
+    # by the observed levels, so m = 1 intercept + 4 spline + 20 = 25
+    # > n = 20 always -> R is rectangular. The fix guarantees confound
+    # detection without the pre-X1 IndexError; the p-values themselves
+    # are undefined at zero residual df (n - edof = 0), a pre-existing
+    # limitation reported separately.
+    Xw = np.column_stack([rng.uniform(0, 1, 20), np.arange(20).astype(float)])
     yw = rng.normal(0, 1, 20)
     gamw = LinearGAM(s(0, n_splines=4, spline_order=2) + f(1), lam=0).fit(Xw, yw)
+    assert gamw._modelmat(Xw).shape[1] > 20, "precondition: design must be wide"
     Zw = gamw.statistics_["confound_bases"][1]
     assert Zw is not None and Zw.shape[1] >= 1, (
         "wide design must detect the factor's intercept confound"
