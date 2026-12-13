@@ -1000,7 +1000,37 @@ class GAM(Core, MetaTermMixin):
         A1 = Vt[:min_n_m].T * d_inv[:min_n_m]
         edof_per_coef = _edof_per_coef_from_svd(U[:min_n_m, :], Vt.T)
         cov_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
-        return edof_per_coef, cov_base
+        return edof_per_coef, cov_base, self._term_confound_bases(R)
+
+    def _term_confound_bases(self, R):
+        """Per-term identifiability confound bases (#163).
+
+        The design's null space - the small singular directions of the
+        QR factor R of the weighted model matrix - projected onto each
+        term's coefficient block and orthonormalized. A term whose block
+        intersects the design null space (e.g. a factor term keeping all
+        indicator columns alongside the intercept) carries inestimable
+        contrasts that the sqrt(EPS) ridge in the covariance otherwise
+        renders spuriously estimable; _compute_p_value excludes them
+        from the Wald score and reference df. Terms without a confound
+        map to None, leaving their statistics untouched.
+        """
+        _, d_r, Vt_r = np.linalg.svd(R)  # Vt_r: m x m even for wide R (n < m)
+        rank = int((d_r > 1e-10 * d_r.max()).sum())
+        null_V = Vt_r[rank:].T  # m x (m - rank) design-null directions
+        if null_V.shape[1] == 0:
+            return [None] * len(self.terms)
+        bases = []
+        for term_i in range(len(self.terms)):
+            idxs = self.terms.get_coef_indices(term_i)
+            U_z, s_z, _ = np.linalg.svd(null_V[idxs, :], full_matrices=False)
+            # absolute cutoff: null_V columns are unit vectors, so a
+            # block projection of a genuine confound is O(0.1-1) while
+            # numerical noise sits at ~1e-12; a relative cutoff would
+            # rescale to the block's own noise floor and keep it
+            keep = s_z > 1e-8
+            bases.append(U_z[:, keep] if keep.any() else None)
+        return bases
 
     def _pirls(self, X, Y, weights, modelmat=None):
         """
@@ -1111,7 +1141,9 @@ class GAM(Core, MetaTermMixin):
         # computed once from the last iteration's state (F1 - see
         # sparse_core module notes for why the covariance does not come
         # from the explicit normal matrix)
-        edof_per_coef, cov_base = self._legacy_stats(E, W, mm, mask, m, n)
+        edof_per_coef, cov_base, confound_bases = self._legacy_stats(
+            E, W, mm, mask, m, n
+        )
 
         # estimate statistics even if not converged
         self._estimate_model_statistics(
@@ -1120,6 +1152,7 @@ class GAM(Core, MetaTermMixin):
             cov_base=cov_base,
             weights=weights,
             edof_per_coef=edof_per_coef,
+            confound_bases=confound_bases,
         )
         if diff < self.tol:
             return
@@ -1297,7 +1330,8 @@ class GAM(Core, MetaTermMixin):
         )
 
     def _estimate_model_statistics(
-        self, y, modelmat, cov_base=None, weights=None, edof_per_coef=None
+        self, y, modelmat, cov_base=None, weights=None, edof_per_coef=None,
+        confound_bases=None
     ):
         """
         Method to compute all of the model statistics.
@@ -1348,6 +1382,9 @@ class GAM(Core, MetaTermMixin):
         self.statistics_["scale"] = self.distribution.scale
         self.statistics_["cov"] = cov_base * self.distribution.scale**2
         self.statistics_["se"] = self.statistics_["cov"].diagonal() ** 0.5
+        self.statistics_["confound_bases"] = (
+            confound_bases if confound_bases is not None else [None] * len(self.terms)
+        )
         self.statistics_["AIC"] = self._estimate_AIC(y=y, mu=mu, weights=weights)
         self.statistics_["AICc"] = self._estimate_AICc(y=y, mu=mu, weights=weights)
         self.statistics_["pseudo_r2"] = self._estimate_r2(y=y, mu=mu, weights=weights)
@@ -1582,13 +1619,38 @@ class GAM(Core, MetaTermMixin):
         idxs = self.terms.get_coef_indices(term_i)
         cov = self.statistics_["cov"][idxs][:, idxs]
         coef = self.coef_[idxs]
+        Z = self.statistics_["confound_bases"][term_i]
+        # FactorTerm subclasses SplineTerm but carries unpenalized
+        # indicator columns: it takes the estimable-subspace route when
+        # the design leaves part of its span inestimable (#163)
+        is_smooth = isinstance(self.terms[term_i], SplineTerm) and not isinstance(
+            self.terms[term_i], FactorTerm
+        )
 
-        # center non-intercept term functions
-        if isinstance(self.terms[term_i], SplineTerm):
-            coef -= coef.mean()
+        if is_smooth or Z is None:
+            # legacy path: splines keep the mean-centering and the
+            # algebraic-rank reference (their Wood-2013 df correction
+            # awaits the mgcv oracle); unconfounded terms are exact
+            if isinstance(self.terms[term_i], SplineTerm):
+                coef -= coef.mean()
 
-        inv_cov, rank = sp.linalg.pinv(cov, return_rank=True)
-        score = coef.T.dot(inv_cov).dot(coef)
+            inv_cov, rank = sp.linalg.pinv(cov, return_rank=True)
+            score = coef.T.dot(inv_cov).dot(coef)
+        else:
+            # Wood (2013) estimable-subspace Wald (#163): the term is
+            # tested only on the complement of its confounded subspace
+            # (e.g. a factor's indicator span minus the intercept
+            # direction), which the sqrt(EPS) ridge in the covariance
+            # otherwise renders spuriously full-rank. Verified to match
+            # the exact OLS partial F at lam=0.
+            rank = len(idxs) - Z.shape[1]
+            if rank <= 0:
+                # fully confounded with the other terms: not testable
+                return 1.0
+            L = sp.linalg.null_space(Z.T)
+            c_est = L.T @ coef
+            LV = L.T @ cov @ L
+            score = float(c_est @ np.linalg.pinv(LV) @ c_est)
 
         # compute p-values
         if self.distribution._known_scale:

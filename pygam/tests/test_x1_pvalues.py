@@ -64,18 +64,15 @@ def _ols_factor_pvalue(X, y):
     return 1 - st.f.cdf(F, q, df_full)
 
 
-@pytest.mark.xfail(reason="#163: factor terms keep all indicator columns "
-                   "(coding) so the design is rank-deficient with the "
-                   "intercept - inestimable contrasts reach the Wald "
-                   "statistic (p=0.0139 vs exact-OLS 0.005); needs the "
-                   "Wood (2013) null-space construction", strict=False)
 def test_factor_term_pvalue_matches_ols_oracle():
     """jonathan-taylor (#163): at lam=0, linear-only p-values agree with
-    statsmodels.OLS but FACTOR terms do not — the factor's indicator
-    rows are not in the design rowspace, so the covariance sub-block is
-    rank-deficient and the chi²/F is computed on inestimable contrasts.
-    The Wood (2013) rank-r truncation must restore agreement with the
-    exact OLS F-test."""
+    statsmodels.OLS but FACTOR terms do not — factor terms keep all
+    indicator columns, so with the intercept the design carries an
+    inestimable contrast that the sqrt(EPS) ridge in the covariance
+    renders spuriously estimable (measured p=0.0139 vs exact-OLS 0.005).
+    Fixed by the Wood (2013) estimable-subspace Wald: the confounded
+    subspace (design null space projected onto the term's coefficient
+    block) is excluded from the score and the reference df."""
     rng = np.random.default_rng(7)
     X = np.column_stack([rng.uniform(0, 1, 300), rng.integers(0, 3, 300).astype(float)])
     y = 2 * X[:, 0] + 0.1 * X[:, 1] + rng.normal(0, 1.0, 300)
