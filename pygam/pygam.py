@@ -957,11 +957,32 @@ class GAM(Core, MetaTermMixin):
         square-root route that retains the covariance where the
         explicit normal matrix loses it (F1).
 
-        The QR runs in R-only mode: the statistics never consume Q, so
-        no second n×m dense array is materialized (the coef draw is the
-        sparse core's job).
+        The QR accumulates R over row blocks: each step factorizes the
+        (m + block)×m stack ``[R_prev; B_i]``, and since
+        ``R_new' R_new = R_prev' R_prev + B_i' B_i``, the final R
+        satisfies ``R'R = WB'WB`` - the same normal matrix the
+        single-shot QR factorizes, without ever materializing the n×m
+        dense design (the transient is one ~1 MB row block plus two
+        same-size copies). Valid regime: ``block_rows >= m`` (m up to
+        ~125k at the 1 MB budget); beyond it the stacked factorization
+        grows as (m + 1)×m per step - still never worse than the old
+        n×m dense path for n >= m. The SVD
+        statistics are invariant to R's per-block sign conventions
+        (U1'U1 and V absorb the signs).
         """
-        R = np.linalg.qr(W.dot(mm).toarray(), mode="r")
+        WB = W.dot(mm)  # sparse n×m; never densified as a whole
+        # ~1 MB of float64 per row block: the transient is one block
+        # plus its stacked copy and the LAPACK-internal copy (~3x)
+        block_rows = max(1, int(1_000_000 / (8 * m)))
+        R = None
+        for start in range(0, WB.shape[0], block_rows):
+            B = WB[start:start + block_rows].toarray()
+            stacked = B if R is None else np.vstack([R, B])
+            R = np.linalg.qr(stacked, mode="r")
+        if R is None:
+            # all rows masked out; unreachable via _pirls (the mask
+            # raises first) - defensive only
+            raise ValueError("design matrix has no rows after masking")
         if not np.isfinite(R).all():
             raise ValueError(
                 "QR decomposition produced NaN or Inf. Check X data."
