@@ -172,12 +172,14 @@ def test_legacy_stats_blocked_qr_memory():
 
     gam = LinearGAM(s(0, n_splines=m - 1))  # method carrier, unfitted
     tracemalloc.start()
-    edof, cov = gam._legacy_stats(E, W, mm, mask, m, n)
+    edof, cov, confounds = gam._legacy_stats(E, W, mm, mask, m, n)
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
 
     assert edof.shape == (m,)
     assert cov.shape == (m, m)
+    # dense random design: no structural confound for any term
+    assert all(c is None for c in confounds)
     # single-shot QR transient: n*m*8 * 2 ≈ 64 MB; blocked: ~4 MB/block
     assert peak < 10_000_000
 
