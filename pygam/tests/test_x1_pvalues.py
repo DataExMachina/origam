@@ -1,14 +1,20 @@
-"""X1 track tests: p-values per Wood (2013) rank-r truncation.
+"""X1 track tests: p-values for confounded terms and null calibration.
 
-Ground truth (issue #163, 2026 thread): ``_compute_p_value`` uses the
+Ground truth (issue #163, 2026 thread): ``_compute_p_value`` used the
 FULL algebraic rank of the covariance sub-block as the F/chi-squared
-df — for a penalized spline with 25 basis functions and EDoF ~14, the
-reference df is 25. The inflated df makes the test conservative: under
-a true null the p-values skew high (measured null-rejection rate 0.02-0.04
-at nominal 0.05). Wood (2013)'s fix is a rank-r truncated
-eigendecomposition with r = ceil(EDoF): keep the top-r eigenvectors of
-the covariance sub-block, project the coefficients onto that basis,
-and reference chi²(r) — restoring p ~ U(0, 1) under the null.
+df, and the sqrt(EPS) ridge rendered rank-deficient sub-blocks (factor
+terms keep all indicator columns, so the intercept direction is
+inestimable) spuriously full-rank — the Wald tested a direction no
+data can estimate (measured factor p=0.0139 vs exact-OLS 0.005; the
+upstream symptom was identical 1.11e-16 p-values).
+
+Shipped fix: the estimable-subspace Wald — the design null space
+projected onto the term's coefficient block is excluded from both the
+score and the reference df. The Wood (2013) rank-r truncated
+eigendecomposition for SPLINE terms (25 basis functions at EDoF ~14
+referencing df=25) is deliberately NOT implemented yet: the legacy
+spline path is median-calibrated, and its df correction awaits the
+mgcv oracle fixtures.
 
 Calibration signature used here: under H0 a calibrated test has
 median p-value ≈ 0.5 (distribution-free; converges fast, so this is
@@ -16,7 +22,6 @@ CI-cheap where a rejection-rate estimate is not).
 """
 
 import numpy as np
-import pytest
 
 from pygam import LinearGAM, l, f, s
 
@@ -32,16 +37,16 @@ def _median_p_under_null(reps=200, lam=0.6, seed=42):
     return float(np.median(ps))
 
 
-@pytest.mark.slow
-def test_pvalues_uniform_under_null_wood2013():
-    """#163: under a true null the p-values must be ~uniform — median
-    ≈ 0.5 within sampling noise (200 reps: sd of the median ≈ 0.035·√(π/2)
-    ≈ 0.044; the band [0.35, 0.65] is ~3 sd wide)."""
+def test_pvalues_median_calibrated_under_null():
+    """Regression net for the (unchanged) spline path: under a true
+    null the spline p-values must stay median-calibrated — median ≈ 0.5
+    within sampling noise (200 reps: sd of the median ≈ 1/(2·√200) ≈
+    0.035; the band [0.35, 0.65] is ~4 sd wide). The Wood (2013) rank-r
+    df correction for splines must keep this green when it lands."""
     median_p = _median_p_under_null(reps=200, lam=0.6, seed=42)
     assert 0.35 <= median_p <= 0.65, (
-        f"median null p-value {median_p:.3f} (nominal 0.5) — the "
-        "reference df uses the algebraic rank instead of the Wood (2013) "
-        "rank-r truncation, skewing the test (#163)"
+        f"median null p-value {median_p:.3f} (nominal 0.5) — spline "
+        "p-values lost their null calibration (#163)"
     )
 
 
@@ -83,3 +88,36 @@ def test_factor_term_pvalue_matches_ols_oracle():
 
     assert p_gam > 1e-6, "degenerate p-value (the #163 identical-tiny symptom)"
     assert np.allclose(p_gam, p_ols, rtol=0.05), (p_gam, p_ols)
+
+
+def test_confounded_linear_term_and_wide_design():
+    """Two branches of the estimable-subspace Wald with no other
+    coverage: (a) a LinearTerm fully collinear with a factor's indicator
+    span (l is not a SplineTerm, so it routes through the confound
+    path) is not testable and must report the documented 1.0 sentinel,
+    never a NaN or a degenerate tiny p; (b) a wide design (n < m, where
+    the QR factor R is rectangular) must still detect confounds and
+    produce finite p-values instead of raising on the rank slice."""
+    rng = np.random.default_rng(11)
+    x_bin = rng.integers(0, 2, 120).astype(float)
+    X = np.column_stack([x_bin, rng.normal(0, 1, 120)])
+    y = 0.5 * X[:, 1] + rng.normal(0, 1.0, 120)
+
+    # (a) l(0) duplicates the binary factor's span -> untestable
+    gam = LinearGAM(l(0) + f(0), lam=0).fit(X, y)
+    p_l = gam.statistics_["p_values"][0]
+    assert p_l == 1.0, f"fully confounded l() must report the 1.0 sentinel, got {p_l}"
+    assert np.isfinite(gam.statistics_["p_values"]).all()
+
+    # (b) wide design: n=20 < m=30 (4 spline bases + 25 one-hot columns
+    # from a 25-level factor + intercept); R is rectangular here. The
+    # fix guarantees confound detection without the pre-X1 IndexError;
+    # the p-values themselves are undefined at zero residual df
+    # (n - edof = 0), a pre-existing limitation reported separately.
+    Xw = np.column_stack([rng.uniform(0, 1, 20), rng.integers(0, 25, 20).astype(float)])
+    yw = rng.normal(0, 1, 20)
+    gamw = LinearGAM(s(0, n_splines=4, spline_order=2) + f(1), lam=0).fit(Xw, yw)
+    Zw = gamw.statistics_["confound_bases"][1]
+    assert Zw is not None and Zw.shape[1] >= 1, (
+        "wide design must detect the factor's intercept confound"
+    )

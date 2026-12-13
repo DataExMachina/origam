@@ -1342,6 +1342,8 @@ class GAM(Core, MetaTermMixin):
         - edof: estimated degrees freedom
         - scale: distribution scale, if applicable
         - cov: coefficient covariances
+        - confound_bases: per-term design-null-space projections from
+          _legacy_stats (#163); None for terms without a confound
         - se: standard errors
         - AIC: Akaike Information Criterion
         - AICc: corrected Akaike Information Criterion
@@ -1363,6 +1365,10 @@ class GAM(Core, MetaTermMixin):
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
         edof_per_coef : array of per-coefficient effective dof from _pirls
+        confound_bases : list of arrays or None, default None
+            per-term identifiability confound bases from _legacy_stats;
+            None entries (or an omitted kwarg) leave the term's Wald on
+            the legacy path
 
         Returns
         -------
@@ -1645,11 +1651,17 @@ class GAM(Core, MetaTermMixin):
             # the exact OLS partial F at lam=0.
             rank = len(idxs) - Z.shape[1]
             if rank <= 0:
-                # fully confounded with the other terms: not testable
+                # fully confounded with the other terms: not testable.
+                # Reported as the 1.0 sentinel (mgcv renders NA here);
+                # summary() shows it without a significance code
                 return 1.0
             L = sp.linalg.null_space(Z.T)
             c_est = L.T @ coef
             LV = L.T @ cov @ L
+            # pinv (not inv): if L'cov L is further rank-deficient the
+            # score silently drops those directions while the reference
+            # df stays at the arithmetic rank - a conservative bias,
+            # never a false positive
             score = float(c_est @ np.linalg.pinv(LV) @ c_est)
 
         # compute p-values
