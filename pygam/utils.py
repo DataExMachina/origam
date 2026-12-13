@@ -169,6 +169,40 @@ def check_array(
     -------
     array : validated array
     """
+    # sparse input (#279): keep it sparse, validate the stored data -
+    # densifying to n×m is exactly what the caller is avoiding
+    if sp.sparse.issparse(array):
+        if array.ndim < 2:
+            msg = f"Expected 2D input data array, but found {array.ndim}D. Expanding to 2D."
+            if verbose:
+                warnings.warn(msg)
+            array = array.reshape(-1, 1)
+        array = array.tocsc()
+        dtype = array.dtype
+        if dtype.kind not in ["i", "f"]:
+            try:
+                array = array.astype("float")
+            except ValueError:
+                raise ValueError(
+                    f"{name} must be type int or float, "
+                    f"but found type: {dtype.type}\n"
+                    "Try transforming data with a LabelEncoder first."
+                )
+        if not np.isfinite(array.data).all():
+            raise ValueError(f"{name} must not contain Inf nor NaN")
+        if n_feats is not None:
+            m = array.shape[1]
+            if m != n_feats:
+                raise ValueError(
+                    f"{name} must have {n_feats} features, but found {m}"
+                )
+        if array.shape[0] < min_samples:
+            raise ValueError(
+                f"{name} should have at least {min_samples} samples, "
+                f"but found {array.shape[0]}"
+            )
+        return array
+
     # make array
     if force_2d:
         array = make_2d(array, verbose=verbose)
@@ -344,6 +378,10 @@ def check_X(
             dt = dtypes[i]
             feature = features[i]
             x = X[:, feature]
+            if sp.sparse.issparse(x):
+                # sparse input (#279): densify one column (O(n)) for the
+                # domain check; np.unique needs a dense 1-d array
+                x = np.asarray(x.todense()).ravel()
 
             if dt == "categorical":
                 min_ = ek[0]
@@ -373,7 +411,7 @@ def check_X_y(X, y):
     -------
     None
     """
-    if len(X) != len(y):
+    if X.shape[0] != len(y):
         raise ValueError(
             f"Inconsistent input and output data shapes. found X: {X.shape} and y: {y.shape}"
         )
