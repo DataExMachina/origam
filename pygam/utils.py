@@ -105,6 +105,18 @@ def cholesky(A, sparse=True, verbose=True):  # noqa: F811
         return L
 
 
+def dense_col(x):
+    """Densify a single feature column to a 1-d array.
+
+    Sparse input X (#279) is kept sparse end-to-end; each feature
+    column is densified on the fly (O(n)) right before basis
+    evaluation, which consumes dense 1-d arrays.
+    """
+    if sp.sparse.issparse(x):
+        return np.asarray(x.toarray()).ravel()
+    return np.asarray(x).ravel()
+
+
 def make_2d(array, verbose=True):
     """
     Tiny tool to expand 1D arrays the way i want.
@@ -377,13 +389,10 @@ def check_X(
         for i, ek in enumerate(edge_knots):
             dt = dtypes[i]
             feature = features[i]
-            x = X[:, feature]
-            if sp.sparse.issparse(x):
-                # sparse input (#279): densify one column (O(n)) for the
-                # domain check; np.unique needs a dense 1-d array
-                x = np.asarray(x.todense()).ravel()
-
             if dt == "categorical":
+                # sparse input (#279): densify one column (O(n)) for
+                # the domain check; np.unique needs a dense 1-d array
+                x = dense_col(X[:, feature])
                 min_ = ek[0]
                 max_ = ek[-1]
                 if (np.unique(x) < min_).any() or (np.unique(x) > max_).any():
@@ -429,7 +438,10 @@ def check_lengths(*arrays):
     -------
     None
     """
-    lengths = [len(array) for array in arrays]
+    lengths = [
+        array.shape[0] if sp.sparse.issparse(array) else len(array)
+        for array in arrays
+    ]
     if len(np.unique(lengths)) > 1:
         raise ValueError(f"Inconsistent data lengths: {lengths}")
 

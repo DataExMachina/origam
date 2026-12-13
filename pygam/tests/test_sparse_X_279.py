@@ -65,10 +65,13 @@ def test_sparse_X_predict_matches_dense():
     ref = fits["dense"].predict(X)
     for name in ("csr", "csc", "coo"):
         assert np.array_equal(fits[name].predict(X), ref), name
-        # and a sparse predict matrix on a dense-fitted model
-        assert np.array_equal(
-            fits["dense"].predict(sp.csr_matrix(X)), ref
-        ), name
+    # sparse predict matrices on a dense-fitted model, one per format
+    for name, sx in [
+        ("csr", sp.csr_matrix(X)),
+        ("csc", sp.csc_matrix(X)),
+        ("coo", sp.coo_matrix(X)),
+    ]:
+        assert np.array_equal(fits["dense"].predict(sx), ref), name
 
 
 def test_sparse_X_tensor_term_matches_dense():
@@ -101,8 +104,11 @@ def test_sparse_X_categorical_domain_error():
 
 
 def test_sparse_X_1d_expanded():
+    """A true 1-d sparse input (csr_array has ndim == 1) is expanded
+    to 2d like a 1-d dense vector."""
     X, y = _fixture()
-    x1d = sp.csr_matrix(X[:, 0]).reshape(1, -1).tocsr().reshape(-1, 1)
+    x1d = sp.csr_array(X[:, 0])  # ndim == 1 (scipy >= 1.14)
+    assert x1d.ndim == 1
     gam_dense = LinearGAM(s(0)).fit(X[:, [0]], y)
     gam = LinearGAM(s(0)).fit(x1d, y)
     assert np.array_equal(gam.coef_, gam_dense.coef_)
@@ -123,3 +129,20 @@ def test_check_X_keeps_sparse_input_unexpanded():
     assert out.shape == (n, m)
     # dense would be n*m*8 = 8 MB; csc conversion is nnz-scale
     assert peak < 1_000_000
+
+
+def test_sparse_X_with_exposure_predict():
+    """PoissonGAM.predict with sparse X and explicit exposure: the
+    length check must not choke on the sparse matrix (review round 1:
+    check_lengths used len())."""
+    from pygam import PoissonGAM
+
+    rng = np.random.default_rng(3)
+    X = rng.uniform(0, 1, (300, 2))
+    exposure = rng.uniform(0.5, 2.0, 300)
+    y = rng.poisson(exposure * np.exp(0.5 + X[:, 0])).astype(float)
+    gam = PoissonGAM(s(0) + s(1)).fit(X, y, exposure=exposure)
+    sx = sp.csc_matrix(X)
+    assert np.allclose(
+        gam.predict(sx, exposure=exposure), gam.predict(X, exposure=exposure)
+    )

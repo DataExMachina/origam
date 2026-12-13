@@ -12,18 +12,8 @@ from pygam.core import Core, nice_repr
 from pygam.penalties import CONSTRAINTS, PENALTIES
 
 
-def _dense_col(x):
-    """Densify a single feature column to a 1-d array.
-
-    Sparse input X (#279) is kept sparse end-to-end; each feature
-    column is densified on the fly (O(n)) right before basis
-    evaluation, which consumes dense 1-d arrays.
-    """
-    if sp.sparse.issparse(x):
-        return np.asarray(x.todense()).ravel()
-    return np.asarray(x).ravel()
-
 from pygam.utils import (
+    dense_col,
     b_spline_basis,
     check_param,
     flatten,
@@ -785,7 +775,7 @@ class LinearTerm(Term):
             )
 
         self.edge_knots_ = gen_edge_knots(
-            _dense_col(X[:, self.feature]), self.dtype, verbose=verbose
+            dense_col(X[:, self.feature]), self.dtype, verbose=verbose
         )
         return self
 
@@ -804,7 +794,7 @@ class LinearTerm(Term):
         -------
         scipy sparse array with n rows
         """
-        return sp.sparse.csc_array(_dense_col(X[:, self.feature])[:, np.newaxis])
+        return sp.sparse.csc_array(dense_col(X[:, self.feature])[:, np.newaxis])
 
 
 class SplineTerm(Term):
@@ -1020,7 +1010,7 @@ class SplineTerm(Term):
 
         if not hasattr(self, "edge_knots_"):
             self.edge_knots_ = gen_edge_knots(
-                _dense_col(X[:, self.feature]), self.dtype, verbose=verbose
+                dense_col(X[:, self.feature]), self.dtype, verbose=verbose
             )
         return self
 
@@ -1039,7 +1029,7 @@ class SplineTerm(Term):
         -------
         scipy sparse array with n rows
         """
-        x = _dense_col(X[:, self.feature])
+        x = dense_col(X[:, self.feature])
 
         splines = b_spline_basis(
             x,
@@ -1052,7 +1042,7 @@ class SplineTerm(Term):
         )
 
         if self.by is not None:
-            splines = splines.multiply(_dense_col(X[:, self.by])[:, np.newaxis])
+            splines = splines.multiply(dense_col(X[:, self.by])[:, np.newaxis])
 
         return splines
 
@@ -1185,9 +1175,9 @@ class FactorTerm(SplineTerm):
         """
         super(FactorTerm, self).compile(X)
 
-        self.n_splines = len(np.unique(_dense_col(X[:, self.feature])))
+        self.n_splines = len(np.unique(dense_col(X[:, self.feature])))
         self.edge_knots_ = gen_edge_knots(
-            _dense_col(X[:, self.feature]), self.dtype, verbose=verbose
+            dense_col(X[:, self.feature]), self.dtype, verbose=verbose
         )
         return self
 
@@ -1589,7 +1579,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             splines = tensor_product(splines, marginal_splines)
 
         if self.by is not None:
-            splines *= _dense_col(X[:, self.by])[:, np.newaxis]
+            splines *= dense_col(X[:, self.by])[:, np.newaxis]
 
         return sp.sparse.csc_array(splines)
 
