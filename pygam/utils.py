@@ -185,7 +185,10 @@ def check_array(
     # densifying to n×m is exactly what the caller is avoiding
     if sp.sparse.issparse(array):
         if array.ndim < 2:
-            msg = f"Expected 2D input data array, but found {array.ndim}D. Expanding to 2D."
+            msg = (
+                "Expected 2D input data array, but found "
+                f"{array.ndim}D. Expanding to 2D."
+            )
             if verbose:
                 warnings.warn(msg)
             array = array.reshape(-1, 1)

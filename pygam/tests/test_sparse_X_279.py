@@ -59,6 +59,23 @@ def test_sparse_X_fit_matches_dense():
         ), name
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.int64, np.float32])
+def test_sparse_X_fit_matches_dense_per_dtype(dtype):
+    """The bit-identical dense/sparse equivalence holds for int64 and
+    float32 inputs too (measured: all three dtypes bit-identical;
+    float32 X stays float32 through check_array and the basis)."""
+    X, y = _fixture()
+    if dtype == np.int64:
+        X = X.astype(np.int64)
+        y = y.astype(np.int64)
+    else:
+        X = X.astype(dtype)
+        y = y.astype(dtype)
+    dense = LinearGAM(s(0) + s(1) + f(2)).fit(X, y)
+    sparse = LinearGAM(s(0) + s(1) + f(2)).fit(sp.csr_matrix(X), y)
+    assert np.array_equal(dense.coef_, sparse.coef_)
+
+
 def test_sparse_X_predict_matches_dense():
     X, y = _fixture()
     fits = _all_sparsities(X, y)
@@ -118,7 +135,6 @@ def test_check_X_keeps_sparse_input_unexpanded():
     """check_X must return the sparse matrix as csc without densifying
     it n×m (the #279 memory point)."""
     n, m = 20_000, 50
-    rng = np.random.default_rng(0)
     sx = sp.random(n, m, density=0.02, format="csr", random_state=1)
     tracemalloc.start()
     out = check_X(sx, n_feats=m)

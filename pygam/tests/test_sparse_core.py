@@ -15,7 +15,6 @@ arithmetic.
 """
 
 import numpy as np
-import pytest
 
 from pygam import s
 from pygam.sparse_core import solve_normal_equations
