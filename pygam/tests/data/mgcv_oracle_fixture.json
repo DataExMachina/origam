@@ -1,0 +1,7 @@
+{
+  "r_version": "4.6.2",
+  "mgcv_version": "1.9.4",
+  "factor_fixture": {"n": 300, "p_value": 0.16045414},
+  "spline_null": {"n": 300, "edf": 1, "p_value": 0.2575969365},
+  "spline_signal": {"n": 300, "edf": 6.86441, "p_value": 0}
+}
