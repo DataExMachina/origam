@@ -137,12 +137,81 @@ def test_confounded_linear_term_and_wide_design():
 # ---------------------------------------------------------------------------
 _MGCV_DIR = Path(__file__).parent / "data"
 _MGCV_FIXTURE = _MGCV_DIR / "mgcv_oracle_fixture.json"
+_WEAK_SPLINE_CSV = _MGCV_DIR / "weak_spline_fixture.csv"
 
 requires_mgcv_fixture = pytest.mark.skipif(
     not _MGCV_FIXTURE.exists(),
     reason="mgcv oracle fixture missing - run: Rscript "
     "pygam/tests/data/generate_mgcv_oracle.R",
 )
+
+
+def test_spline_pvalue_matches_own_fit_partial_f():
+    """Sanity floor for the spline Wald (#163, the deferred half): the
+    reported p-value must agree with the classic RSS partial F computed
+    from the fit's own residuals at both λ regimes — the unpenalized-ish
+    regime (where the pre-fix Wald reported the F-tail machine floor
+    1.11e-16 while the same fit's partial F says 0.155) and a heavily
+    penalized regime. The partial F is not Wood's test; it is a bound
+    on sanity: no defensible test of this fit produces 1e-16."""
+    from scipy import stats as st
+
+    data = np.genfromtxt(_WEAK_SPLINE_CSV, delimiter=",", names=True)
+    X = data["x"].reshape(-1, 1)
+    y = data["y"]
+    n = len(y)
+    tss = ((y - y.mean()) ** 2).sum()
+    for lam in (1e-6, 1e4):
+        gam = LinearGAM(s(0, n_splines=25, lam=lam)).fit(X, y)
+        p_wald = gam.statistics_["p_values"][0]
+        edof = gam.statistics_["edof"]
+        rss = ((y - gam.predict(X)) ** 2).sum()
+        p_rss = 1 - st.f.cdf((tss - rss) / edof / (rss / (n - edof)), edof, n - edof)
+        ratio = max(p_wald, p_rss) / max(min(p_wald, p_rss), 1e-300)
+        assert ratio <= 3.0, (
+            f"lam={lam}: reported Wald p={p_wald:.3g} vs own-fit partial "
+            f"F p={p_rss:.3g} (ratio {ratio:.3g}) — the spline Wald "
+            "statistic is corrupted (#163)"
+        )
+
+
+@requires_mgcv_fixture
+def test_spline_pvalues_match_mgcv_at_matched_edof():
+    """The X1b oracle: at matched effective dof (pyGAM's lam bisected to
+    hit each fixture point's edf), the spline Wald p-value must agree
+    with mgcv's fixed-sp reference within the measured basis-difference
+    floor (B-spline vs tp: rel diffs 0.16-0.63 post-fix; the pre-fix
+    mean-centering corruption measured 2-6x here and the F-tail machine
+    floor 1.1e-16 vs 0.08 at high edof), and the two libraries must
+    reach the same 5% decision on every paired point."""
+    fixture = json.loads(_MGCV_FIXTURE.read_text())["spline_matched"]
+    data = np.genfromtxt(_WEAK_SPLINE_CSV, delimiter=",", names=True)
+    X = data["x"].reshape(-1, 1)
+    y = data["y"]
+    for pt in fixture["points"]:
+        target = pt["edf"]
+        lo, hi = 1e-8, 1e8
+        gam = None
+        for _ in range(36):  # geometric bisection: edof decreases in lam
+            mid = (lo * hi) ** 0.5
+            gam = LinearGAM(s(0, n_splines=25, lam=mid)).fit(X, y)
+            if gam.statistics_["edof"] > target:
+                lo = mid
+            else:
+                hi = mid
+        edof = gam.statistics_["edof"]
+        assert abs(edof - target) <= 0.05, f"pairing missed edf {target}"
+        p_pygam = gam.statistics_["p_values"][0]
+        p_mgcv = pt["p_value"]
+        rel = abs(p_pygam - p_mgcv) / max(p_mgcv, 1e-12)
+        assert rel <= 0.75, (
+            f"edf={target:.2f}: pyGAM p={p_pygam:.3g} vs mgcv {p_mgcv:.3g} "
+            f"(rel {rel:.2f})"
+        )
+        assert (p_pygam > 0.05) == (p_mgcv > 0.05), (
+            f"edf={target:.2f}: 5% decisions disagree "
+            f"(pyGAM {p_pygam:.3g} vs mgcv {p_mgcv:.3g})"
+        )
 
 
 @requires_mgcv_fixture

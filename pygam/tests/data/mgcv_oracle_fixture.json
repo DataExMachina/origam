@@ -3,5 +3,13 @@
   "mgcv_version": "1.9.4",
   "factor_fixture": {"n": 300, "p_value": 0.16045414},
   "spline_null": {"n": 300, "edf": 1, "p_value": 0.2575969365},
-  "spline_signal": {"n": 300, "edf": 6.86441, "p_value": 0}
+  "spline_signal": {"n": 300, "edf": 6.86441, "p_value": 0},
+  "spline_matched": {"n": 300, "points": [
+    {"sp": 1e-06, "edf": 23.9757, "p_value": 0.07966706495},
+    {"sp": 1e-05, "edf": 23.7628, "p_value": 0.08270462108},
+    {"sp": 0.0001, "edf": 22.0699, "p_value": 0.1061594653},
+    {"sp": 0.001, "edf": 16.2782, "p_value": 0.1887329637},
+    {"sp": 0.01, "edf": 9.8255, "p_value": 0.1896679199},
+    {"sp": 0.1, "edf": 5.60945, "p_value": 0.1721533719}
+  ]}
 }
