@@ -70,11 +70,36 @@ p_signal <- s1[1, "p-value"]
 edf_null <- s0[1, "edf"]
 edf_signal <- s1[1, "edf"]
 
-# the committed tests assert fixed bands against these values; a draw
-# that violates them would fail CI permanently, so reject it here
+## Fixture C: weak signal, fixed-sp sweep for the matched-edof oracle ----
+## A weak effect (p-values land in the informative 0.01-0.5 range) with
+## the smoothing FIXED per fit, so each (edf, p) point is a controlled
+## reference: pyGAM pairs by effective dof at test time. k=25 so mgcv
+## can reach the edf range pyGAM's 25-basis blocks occupy.
+set.seed(2026)
+n_c <- 300
+x_c <- runif(n_c)
+y_c <- 0.35 * sin(2 * pi * x_c) + rnorm(n_c, 0, 1)
+d_c <- data.frame(y = y_c, x = x_c)
+sweep_sp <- c(1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1)
+sweep <- lapply(sweep_sp, function(sp) {
+  g <- mgcv::gam(y ~ s(x, k = 25), data = d_c, sp = sp, method = "GCV.Cp")
+  st <- summary(g)$s.table
+  list(sp = sp, edf = st[1, "edf"], p_value = st[1, "p-value"])
+})
+
+# the committed tests assert bands against these values; a draw that
+# violates them would fail CI permanently, so reject it here - before
+# any fixture file is written
 stopifnot(
   !is.na(p_factor), !is.na(p_null), !is.na(p_signal),
-  p_null > 0.01, p_signal < 0.05
+  p_null > 0.01, p_signal < 0.05,
+  all(!is.na(vapply(sweep, function(pt) pt$p_value, numeric(1))))
+)
+
+write.csv(
+  data.frame(x = x_c, y = y_c),
+  file.path(out_dir, "weak_spline_fixture.csv"),
+  row.names = FALSE
 )
 
 write.csv(
@@ -101,9 +126,20 @@ json <- c(
     n_b, edf_null, p_null
   ),
   sprintf(
-    '  "spline_signal": {"n": %d, "edf": %.6g, "p_value": %.10g}',
+    '  "spline_signal": {"n": %d, "edf": %.6g, "p_value": %.10g},',
     n_b, edf_signal, p_signal
   ),
+  sprintf('  "spline_matched": {"n": %d, "points": [', n_c),
+  paste0(
+    vapply(sweep, function(pt) {
+      sprintf(
+        '    {"sp": %.6g, "edf": %.6g, "p_value": %.10g}',
+        pt$sp, pt$edf, pt$p_value
+      )
+    }, character(1)),
+    collapse = ",\n"
+  ),
+  "  ]}",
   "}"
 )
 writeLines(json, file.path(out_dir, "mgcv_oracle_fixture.json"))
@@ -112,3 +148,4 @@ cat("mgcv oracle fixture written to", out_dir, "\n")
 cat("  factor p-value:", format(p_factor), "\n")
 cat("  spline null p-value:", format(p_null), " edf:", format(edf_null), "\n")
 cat("  spline signal p-value:", format(p_signal), " edf:", format(edf_signal), "\n")
+cat("  matched sweep points:", length(sweep), "\n")

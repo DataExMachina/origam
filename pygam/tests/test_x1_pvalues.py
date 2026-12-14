@@ -8,13 +8,14 @@ inestimable) spuriously full-rank — the Wald tested a direction no
 data can estimate (measured factor p=0.0139 vs exact-OLS 0.005; the
 upstream symptom was identical 1.11e-16 p-values).
 
-Shipped fix: the estimable-subspace Wald — the design null space
-projected onto the term's coefficient block is excluded from both the
-score and the reference df. The Wood (2013) rank-r truncated
-eigendecomposition for SPLINE terms (25 basis functions at EDoF ~14
-referencing df=25) is deliberately NOT implemented yet: the legacy
-spline path is median-calibrated, and its df correction awaits the
-mgcv oracle fixtures.
+Shipped fix: the estimable-subspace Wald — each term's untestable
+subspace (the near-null space of its residualized information, the
+Schur complement of the column-equilibrated weighted Gram) is excluded
+from both the score and the reference df. The spline mean-centering
+was removed (it injected coefficient mass into penalty-killed
+directions). The Wood (2013) rank-r truncated eigendecomposition as
+such is not used; the matched-edof mgcv oracle below pins the shipped
+construction's agreement instead.
 
 Calibration signature used here: under H0 a calibrated test has
 median p-value ≈ 0.5 (distribution-free; converges fast, so this is
@@ -42,11 +43,11 @@ def _median_p_under_null(reps=200, lam=0.6, seed=42):
 
 
 def test_pvalues_median_calibrated_under_null():
-    """Regression net for the (unchanged) spline path: under a true
-    null the spline p-values must stay median-calibrated — median ≈ 0.5
-    within sampling noise (200 reps: sd of the median ≈ 1/(2·√200) ≈
-    0.035; the band [0.35, 0.65] is ~4 sd wide). The Wood (2013) rank-r
-    df correction for splines must keep this green when it lands."""
+    """Regression net for the spline path (post-X1b: the estimable-
+    subspace Wald with the Schur-complement confound detection): under
+    a true null the spline p-values must stay median-calibrated —
+    median ≈ 0.5 within sampling noise (200 reps: sd of the median ≈
+    1/(2·√200) ≈ 0.035; the band [0.35, 0.65] is ~4 sd wide)."""
     median_p = _median_p_under_null(reps=200, lam=0.6, seed=42)
     assert 0.35 <= median_p <= 0.65, (
         f"median null p-value {median_p:.3f} (nominal 0.5) — spline "
@@ -80,8 +81,8 @@ def test_factor_term_pvalue_matches_ols_oracle():
     inestimable contrast that the sqrt(EPS) ridge in the covariance
     renders spuriously estimable (measured p=0.0139 vs exact-OLS 0.005).
     Fixed by the Wood (2013) estimable-subspace Wald: the confounded
-    subspace (design null space projected onto the term's coefficient
-    block) is excluded from the score and the reference df."""
+    subspace (the near-null space of the term's residualized
+    information) is excluded from the score and the reference df."""
     rng = np.random.default_rng(7)
     X = np.column_stack([rng.uniform(0, 1, 300), rng.integers(0, 3, 300).astype(float)])
     y = 2 * X[:, 0] + 0.1 * X[:, 1] + rng.normal(0, 1.0, 300)
@@ -100,9 +101,10 @@ def test_confounded_linear_term_and_wide_design():
     span (l is not a SplineTerm, so it routes through the confound
     path) is not testable and must report the documented 1.0 sentinel,
     never a NaN or a degenerate tiny p; (b) a wide design (n < m, where
-    the QR factor R is rectangular) must still detect confounds instead
-    of raising on the rank slice (p-values are undefined at zero
-    residual df and are not asserted here; see the comment below)."""
+    the QR factor R is rectangular) must still detect confounds via the
+    Schur complement of the Gram instead of raising (p-values are
+    undefined at zero residual df and are not asserted here; see the
+    comment below)."""
     rng = np.random.default_rng(11)
     x_bin = rng.integers(0, 2, 120).astype(float)
     X = np.column_stack([x_bin, rng.normal(0, 1, 120)])
@@ -131,18 +133,131 @@ def test_confounded_linear_term_and_wide_design():
     )
 
 
+def test_mixed_scale_linear_terms_get_exact_pvalues():
+    """Scale-invariance guard for the confound detection: with
+    heterogeneous feature scales (column-energy ratio ~1e6), no term
+    may be flagged untestable, and at lam=0 the linear-term p-values
+    must match the exact OLS drop-one partial F. The pre-equilibration
+    threshold used the largest Gram ENTRY (a column energy), silently
+    reporting 1.0 sentinels for features whose residual energy
+    (~100) sat 1000x below the 1e-3·N.max() threshold (~1e5)."""
+    from scipy import stats as st
+
+    rng = np.random.default_rng(21)
+    X = np.column_stack([rng.uniform(0, 1000, 300), rng.uniform(0, 1, 300)])
+    y = 500 * X[:, 0] + 2 * X[:, 1] + rng.normal(0, 50, 300)
+    gam = LinearGAM(l(0) + l(1), lam=0).fit(X, y)
+    p = gam.statistics_["p_values"]
+    assert p[0] < 1.0 and p[1] < 1.0, f"mixed-scale terms flagged untestable: {p}"
+
+    D = np.column_stack([np.ones(len(X)), X])
+    for ti in (0, 1):
+        kept = [0, 1, 2]
+        dropped = ti + 1
+        kept.remove(dropped)
+        beta, _, rank_f, _ = np.linalg.lstsq(D, y, rcond=None)
+        rss_f = ((y - D @ beta) ** 2).sum()
+        beta_r, _, rank_r, _ = np.linalg.lstsq(D[:, kept], y, rcond=None)
+        rss_r = ((y - D[:, kept] @ beta_r) ** 2).sum()
+        q = 1
+        F = (rss_r - rss_f) / q / (rss_f / (300 - rank_f))
+        p_ols = 1 - st.f.cdf(F, q, 300 - rank_f)
+        assert np.allclose(p[ti], p_ols, rtol=0.05), (p[ti], p_ols)
+
+
+def test_spline_model_intercept_is_not_testable():
+    """The intercept is absorbed by any spline's constant direction —
+    the Schur-complement detection flags it, and the documented 1.0
+    sentinel (not testable, no significance code in summary()) is
+    reported instead of a ridge-polluted Wald p-value."""
+    rng = np.random.default_rng(5)
+    X = rng.uniform(0, 1, (200, 1))
+    y = rng.normal(0, 1, 200)
+    gam = LinearGAM(s(0)).fit(X, y)
+    assert gam.statistics_["p_values"][-1] == 1.0
+
+
 # ---------------------------------------------------------------------------
 # mgcv oracle (#163 X1 acceptance: "consistent with mgcv"). Fixture generated
 # by generate_mgcv_oracle.R in this directory.
 # ---------------------------------------------------------------------------
 _MGCV_DIR = Path(__file__).parent / "data"
 _MGCV_FIXTURE = _MGCV_DIR / "mgcv_oracle_fixture.json"
+_WEAK_SPLINE_CSV = _MGCV_DIR / "weak_spline_fixture.csv"
 
 requires_mgcv_fixture = pytest.mark.skipif(
     not _MGCV_FIXTURE.exists(),
     reason="mgcv oracle fixture missing - run: Rscript "
     "pygam/tests/data/generate_mgcv_oracle.R",
 )
+
+
+def test_spline_pvalue_matches_own_fit_partial_f():
+    """Sanity floor for the spline Wald (#163, the deferred half): the
+    reported p-value must agree with the classic RSS partial F computed
+    from the fit's own residuals at both λ regimes — the unpenalized-ish
+    regime (where the pre-fix Wald reported the F-tail machine floor
+    1.11e-16 while the same fit's partial F says 0.155) and a heavily
+    penalized regime. The partial F is not Wood's test; it is a bound
+    on sanity: no defensible test of this fit produces 1e-16."""
+    from scipy import stats as st
+
+    data = np.genfromtxt(_WEAK_SPLINE_CSV, delimiter=",", names=True)
+    X = data["x"].reshape(-1, 1)
+    y = data["y"]
+    n = len(y)
+    tss = ((y - y.mean()) ** 2).sum()
+    for lam in (1e-6, 1e4):
+        gam = LinearGAM(s(0, n_splines=25, lam=lam)).fit(X, y)
+        p_wald = gam.statistics_["p_values"][0]
+        edof = gam.statistics_["edof"]
+        rss = ((y - gam.predict(X)) ** 2).sum()
+        p_rss = 1 - st.f.cdf((tss - rss) / edof / (rss / (n - edof)), edof, n - edof)
+        ratio = max(p_wald, p_rss) / max(min(p_wald, p_rss), 1e-300)
+        assert ratio <= 3.0, (
+            f"lam={lam}: reported Wald p={p_wald:.3g} vs own-fit partial "
+            f"F p={p_rss:.3g} (ratio {ratio:.3g}) — the spline Wald "
+            "statistic is corrupted (#163)"
+        )
+
+
+@requires_mgcv_fixture
+def test_spline_pvalues_match_mgcv_at_matched_edof():
+    """The X1b oracle: at matched effective dof (pyGAM's lam bisected to
+    hit each fixture point's edf), the spline Wald p-value must agree
+    with mgcv's fixed-sp reference within the measured basis-difference
+    floor (B-spline vs tp: rel diffs 0.16-0.63 post-fix; the pre-fix
+    mean-centering corruption measured 2-6x here and the F-tail machine
+    floor 1.1e-16 vs 0.08 at high edof), and the two libraries must
+    reach the same 5% decision on every paired point."""
+    fixture = json.loads(_MGCV_FIXTURE.read_text())["spline_matched"]
+    data = np.genfromtxt(_WEAK_SPLINE_CSV, delimiter=",", names=True)
+    X = data["x"].reshape(-1, 1)
+    y = data["y"]
+    for pt in fixture["points"]:
+        target = pt["edf"]
+        lo, hi = 1e-8, 1e8
+        gam = None
+        for _ in range(36):  # geometric bisection: edof decreases in lam
+            mid = (lo * hi) ** 0.5
+            gam = LinearGAM(s(0, n_splines=25, lam=mid)).fit(X, y)
+            if gam.statistics_["edof"] > target:
+                lo = mid
+            else:
+                hi = mid
+        edof = gam.statistics_["edof"]
+        assert abs(edof - target) <= 0.05, f"pairing missed edf {target}"
+        p_pygam = gam.statistics_["p_values"][0]
+        p_mgcv = pt["p_value"]
+        rel = abs(p_pygam - p_mgcv) / max(p_mgcv, 1e-12)
+        assert rel <= 0.75, (
+            f"edf={target:.2f}: pyGAM p={p_pygam:.3g} vs mgcv {p_mgcv:.3g} "
+            f"(rel {rel:.2f})"
+        )
+        assert (p_pygam > 0.05) == (p_mgcv > 0.05), (
+            f"edf={target:.2f}: 5% decisions disagree "
+            f"(pyGAM {p_pygam:.3g} vs mgcv {p_mgcv:.3g})"
+        )
 
 
 @requires_mgcv_fixture

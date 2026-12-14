@@ -1005,31 +1005,61 @@ class GAM(Core, MetaTermMixin):
     def _term_confound_bases(self, R):
         """Per-term identifiability confound bases (#163).
 
-        The design's null space - the small singular directions of the
-        QR factor R of the weighted model matrix - projected onto each
-        term's coefficient block and orthonormalized. A term whose block
-        intersects the design null space (e.g. a factor term keeping all
-        indicator columns alongside the intercept) carries inestimable
-        contrasts that the sqrt(EPS) ridge in the covariance otherwise
-        renders spuriously estimable; _compute_p_value excludes them
-        from the Wald score and reference df. Terms without a confound
-        map to None, leaving their statistics untouched.
+        The near-null directions of each term's residualized information
+        - the Schur complement ``N_ii - N_ir N_rr+ N_ri`` of the weighted
+        Gram (``R'R``), computed after column equilibration so the
+        verdict is independent of the features' units - mapped back to
+        original coordinates and orthonormalized. These are the
+        coefficient directions the data cannot test *given the other
+        terms*: exact confounds (a factor's indicators against the
+        intercept), the spline constant against the intercept, and
+        near-confounded / weakly data-supported directions. The
+        sqrt(EPS) ridge in the covariance renders them spuriously
+        estimable; _compute_p_value excludes them from the Wald score
+        and reference df.
+
+        Tolerance 0.08 on the equilibrated (correlation-scale)
+        residual spectrum: a direction the other terms predict >= ~92%
+        of is treated as untestable. Measured on the X1b fixtures
+        (n=300): flagged directions at 0.046-0.052, kept directions at
+        >= 0.124 (~1.6x margin on each side); fully-confounded 1x1
+        blocks land at ~1e-16. The Gram squares the QR factor's
+        condition number, so for kappa(R) ~> ~1e7 the verdict can
+        misclassify silently in either direction (designs that
+        ill-conditioned are outside the supported envelope); below
+        that, misclassification is absent in practice, and where it
+        occurs at all it is overwhelmingly conservative (a testable
+        direction dropped, p inflated).
+        Terms without a confound map to None, leaving their statistics
+        untouched.
         """
-        _, d_r, Vt_r = np.linalg.svd(R)  # Vt_r: m x m even for wide R (n < m)
-        rank = int((d_r > 1e-10 * d_r.max()).sum())
-        null_V = Vt_r[rank:].T  # m x (m - rank) design-null directions
-        if null_V.shape[1] == 0:
-            return [None] * len(self.terms)
+        N = R.T @ R
+        d = np.sqrt(np.diag(N).clip(min=np.finfo(float).tiny))
+        d_inv = 1.0 / d
+        N_eq = N * d_inv[:, None] * d_inv[None, :]
+        all_idx = np.arange(N.shape[0])
         bases = []
         for term_i in range(len(self.terms)):
             idxs = self.terms.get_coef_indices(term_i)
-            U_z, s_z, _ = np.linalg.svd(null_V[idxs, :], full_matrices=False)
-            # absolute cutoff: null_V columns are unit vectors, so a
-            # block projection of a genuine confound is O(0.1-1) while
-            # numerical noise sits at ~1e-12; a relative cutoff would
-            # rescale to the block's own noise floor and keep it
-            keep = s_z > 1e-8
-            bases.append(U_z[:, keep] if keep.any() else None)
+            rest = np.setdiff1d(all_idx, idxs)
+            if len(rest) == 0:
+                bases.append(None)
+                continue
+            N_ii = N_eq[np.ix_(idxs, idxs)]
+            N_ir = N_eq[np.ix_(idxs, rest)]
+            N_rr = N_eq[np.ix_(rest, rest)]
+            M = N_ii - N_ir.dot(np.linalg.pinv(N_rr)).dot(N_ir.T)
+            M = (M + M.T) / 2.0
+            ev, U = np.linalg.eigh(M)
+            Z = U[:, ev <= 0.08]
+            if not Z.shape[1]:
+                bases.append(None)
+                continue
+            # congruent map back: v_orig in null(M_orig) iff D v in
+            # null(M_eq), with M_orig = D M_eq D
+            Z_orig = Z * d_inv[idxs, None]
+            q, _ = np.linalg.qr(Z_orig)
+            bases.append(q)
         return bases
 
     def _pirls(self, X, Y, weights, modelmat=None):
@@ -1342,7 +1372,8 @@ class GAM(Core, MetaTermMixin):
         - edof: estimated degrees freedom
         - scale: distribution scale, if applicable
         - cov: coefficient covariances
-        - confound_bases: per-term design-null-space projections from
+        - confound_bases: per-term near-null bases of the residualized
+          information (Schur complement of the weighted Gram) from
           _legacy_stats (#163); None for terms without a confound
         - se: standard errors
         - AIC: Akaike Information Criterion
@@ -1626,20 +1657,10 @@ class GAM(Core, MetaTermMixin):
         cov = self.statistics_["cov"][idxs][:, idxs]
         coef = self.coef_[idxs]
         Z = self.statistics_["confound_bases"][term_i]
-        # FactorTerm subclasses SplineTerm but carries unpenalized
-        # indicator columns: it takes the estimable-subspace route when
-        # the design leaves part of its span inestimable (#163)
-        is_smooth = isinstance(self.terms[term_i], SplineTerm) and not isinstance(
-            self.terms[term_i], FactorTerm
-        )
 
-        if is_smooth or Z is None:
-            # legacy path: splines keep the mean-centering and the
-            # algebraic-rank reference (their Wood-2013 df correction
-            # awaits the mgcv oracle); unconfounded terms are exact
-            if isinstance(self.terms[term_i], SplineTerm):
-                coef -= coef.mean()
-
+        if Z is None:
+            # unconfounded terms (e.g. linear): plain pseudoinverse Wald,
+            # exact at lam=0 (matches statsmodels.OLS per #163)
             inv_cov, rank = sp.linalg.pinv(cov, return_rank=True)
             score = coef.T.dot(inv_cov).dot(coef)
         else:
