@@ -8,13 +8,14 @@ inestimable) spuriously full-rank — the Wald tested a direction no
 data can estimate (measured factor p=0.0139 vs exact-OLS 0.005; the
 upstream symptom was identical 1.11e-16 p-values).
 
-Shipped fix: the estimable-subspace Wald — the design null space
-projected onto the term's coefficient block is excluded from both the
-score and the reference df. The Wood (2013) rank-r truncated
-eigendecomposition for SPLINE terms (25 basis functions at EDoF ~14
-referencing df=25) is deliberately NOT implemented yet: the legacy
-spline path is median-calibrated, and its df correction awaits the
-mgcv oracle fixtures.
+Shipped fix: the estimable-subspace Wald — each term's untestable
+subspace (the near-null space of its residualized information, the
+Schur complement of the column-equilibrated weighted Gram) is excluded
+from both the score and the reference df. The spline mean-centering
+was removed (it injected coefficient mass into penalty-killed
+directions). The Wood (2013) rank-r truncated eigendecomposition as
+such is not used; the matched-edof mgcv oracle below pins the shipped
+construction's agreement instead.
 
 Calibration signature used here: under H0 a calibrated test has
 median p-value ≈ 0.5 (distribution-free; converges fast, so this is
@@ -42,11 +43,11 @@ def _median_p_under_null(reps=200, lam=0.6, seed=42):
 
 
 def test_pvalues_median_calibrated_under_null():
-    """Regression net for the (unchanged) spline path: under a true
-    null the spline p-values must stay median-calibrated — median ≈ 0.5
-    within sampling noise (200 reps: sd of the median ≈ 1/(2·√200) ≈
-    0.035; the band [0.35, 0.65] is ~4 sd wide). The Wood (2013) rank-r
-    df correction for splines must keep this green when it lands."""
+    """Regression net for the spline path (post-X1b: the estimable-
+    subspace Wald with the Schur-complement confound detection): under
+    a true null the spline p-values must stay median-calibrated —
+    median ≈ 0.5 within sampling noise (200 reps: sd of the median ≈
+    1/(2·√200) ≈ 0.035; the band [0.35, 0.65] is ~4 sd wide)."""
     median_p = _median_p_under_null(reps=200, lam=0.6, seed=42)
     assert 0.35 <= median_p <= 0.65, (
         f"median null p-value {median_p:.3f} (nominal 0.5) — spline "
@@ -100,9 +101,10 @@ def test_confounded_linear_term_and_wide_design():
     span (l is not a SplineTerm, so it routes through the confound
     path) is not testable and must report the documented 1.0 sentinel,
     never a NaN or a degenerate tiny p; (b) a wide design (n < m, where
-    the QR factor R is rectangular) must still detect confounds instead
-    of raising on the rank slice (p-values are undefined at zero
-    residual df and are not asserted here; see the comment below)."""
+    the QR factor R is rectangular) must still detect confounds via the
+    Schur complement of the Gram instead of raising (p-values are
+    undefined at zero residual df and are not asserted here; see the
+    comment below)."""
     rng = np.random.default_rng(11)
     x_bin = rng.integers(0, 2, 120).astype(float)
     X = np.column_stack([x_bin, rng.normal(0, 1, 120)])
@@ -129,6 +131,50 @@ def test_confounded_linear_term_and_wide_design():
     assert Zw is not None and Zw.shape[1] >= 1, (
         "wide design must detect the factor's intercept confound"
     )
+
+
+def test_mixed_scale_linear_terms_get_exact_pvalues():
+    """Scale-invariance guard for the confound detection: with
+    heterogeneous feature scales (column-energy ratio ~1e6), no term
+    may be flagged untestable, and at lam=0 the linear-term p-values
+    must match the exact OLS drop-one partial F. The pre-equilibration
+    threshold used the largest Gram ENTRY (a column energy), silently
+    reporting 1.0 sentinels for features measured ~31x below the
+    largest-scale column."""
+    from scipy import stats as st
+
+    rng = np.random.default_rng(21)
+    X = np.column_stack([rng.uniform(0, 1000, 300), rng.uniform(0, 1, 300)])
+    y = 500 * X[:, 0] + 2 * X[:, 1] + rng.normal(0, 50, 300)
+    gam = LinearGAM(l(0) + l(1), lam=0).fit(X, y)
+    p = gam.statistics_["p_values"]
+    assert p[0] < 1.0 and p[1] < 1.0, f"mixed-scale terms flagged untestable: {p}"
+
+    D = np.column_stack([np.ones(len(X)), X])
+    for ti in (0, 1):
+        kept = [0, 1, 2]
+        dropped = ti + 1
+        kept.remove(dropped)
+        beta, _, rank_f, _ = np.linalg.lstsq(D, y, rcond=None)
+        rss_f = ((y - D @ beta) ** 2).sum()
+        beta_r, _, rank_r, _ = np.linalg.lstsq(D[:, kept], y, rcond=None)
+        rss_r = ((y - D[:, kept] @ beta_r) ** 2).sum()
+        q = 1
+        F = (rss_r - rss_f) / q / (rss_f / (300 - rank_f))
+        p_ols = 1 - st.f.cdf(F, q, 300 - rank_f)
+        assert np.allclose(p[ti], p_ols, rtol=0.05), (p[ti], p_ols)
+
+
+def test_spline_model_intercept_is_not_testable():
+    """The intercept is absorbed by any spline's constant direction —
+    the Schur-complement detection flags it, and the documented 1.0
+    sentinel (not testable, no significance code in summary()) is
+    reported instead of a ridge-polluted Wald p-value."""
+    rng = np.random.default_rng(5)
+    X = rng.uniform(0, 1, (200, 1))
+    y = rng.normal(0, 1, 200)
+    gam = LinearGAM(s(0)).fit(X, y)
+    assert gam.statistics_["p_values"][-1] == 1.0
 
 
 # ---------------------------------------------------------------------------

@@ -79,11 +79,6 @@ set.seed(2026)
 n_c <- 300
 x_c <- runif(n_c)
 y_c <- 0.35 * sin(2 * pi * x_c) + rnorm(n_c, 0, 1)
-write.csv(
-  data.frame(x = x_c, y = y_c),
-  file.path(out_dir, "weak_spline_fixture.csv"),
-  row.names = FALSE
-)
 d_c <- data.frame(y = y_c, x = x_c)
 sweep_sp <- c(1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1)
 sweep <- lapply(sweep_sp, function(sp) {
@@ -93,11 +88,18 @@ sweep <- lapply(sweep_sp, function(sp) {
 })
 
 # the committed tests assert bands against these values; a draw that
-# violates them would fail CI permanently, so reject it here
+# violates them would fail CI permanently, so reject it here - before
+# any fixture file is written
 stopifnot(
   !is.na(p_factor), !is.na(p_null), !is.na(p_signal),
   p_null > 0.01, p_signal < 0.05,
   all(!is.na(vapply(sweep, function(pt) pt$p_value, numeric(1))))
+)
+
+write.csv(
+  data.frame(x = x_c, y = y_c),
+  file.path(out_dir, "weak_spline_fixture.csv"),
+  row.names = FALSE
 )
 
 write.csv(

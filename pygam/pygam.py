@@ -1007,51 +1007,56 @@ class GAM(Core, MetaTermMixin):
 
         The near-null directions of each term's residualized information
         - the Schur complement ``N_ii - N_ir N_rr+ N_ri`` of the weighted
-        Gram (``R'R``) - as an orthonormal basis. These are the
+        Gram (``R'R``), computed after column equilibration so the
+        verdict is independent of the features' units - mapped back to
+        original coordinates and orthonormalized. These are the
         coefficient directions the data cannot test *given the other
         terms*: exact confounds (a factor's indicators against the
-        intercept), the spline constant against the intercept, and the
-        penalty-killed / weakly-supported directions of near-collinear
-        blocks. The sqrt(EPS) ridge in the covariance renders them
-        spuriously estimable; _compute_p_value excludes them from the
-        Wald score and reference df.
+        intercept), the spline constant against the intercept, and
+        near-confounded / weakly data-supported directions. The
+        sqrt(EPS) ridge in the covariance renders them spuriously
+        estimable; _compute_p_value excludes them from the Wald score
+        and reference df.
 
-        Tolerance 1e-3 relative to the model-wide information scale
-        (max eigenvalue of the weighted Gram), measured margins on the
-        X1b fixtures at n=300: near-null band <= 0.074 absolute,
-        healthy band >= 1.08 (3.6x separation on the thin side). Terms
-        without a confound map to None, leaving their statistics
+        Tolerance 0.08 on the equilibrated (correlation-scale)
+        residual spectrum: a direction the other terms predict >= ~92%
+        of is treated as untestable. Measured on the X1b fixtures
+        (n=300): flagged directions at 0.046-0.052, kept directions at
+        >= 0.124 (~1.6x margin on each side); fully-confounded 1x1
+        blocks land at ~1e-16. The Gram squares the QR factor's
+        condition number, so for kappa(R) ~> 1e8 the verdict can
+        misclassify silently - in the conservative direction (a
+        testable direction dropped, p inflated), never the reverse.
+        Terms without a confound map to None, leaving their statistics
         untouched.
         """
         N = R.T @ R
+        d = np.sqrt(np.diag(N).clip(min=np.finfo(float).tiny))
+        d_inv = 1.0 / d
+        N_eq = N * d_inv[:, None] * d_inv[None, :]
         all_idx = np.arange(N.shape[0])
         bases = []
         for term_i in range(len(self.terms)):
-            idxs = np.asarray(self.terms.get_coef_indices(term_i))
+            idxs = self.terms.get_coef_indices(term_i)
             rest = np.setdiff1d(all_idx, idxs)
             if len(rest) == 0:
                 bases.append(None)
                 continue
-            N_ii = N[np.ix_(idxs, idxs)]
-            N_ir = N[np.ix_(idxs, rest)]
-            N_rr = N[np.ix_(rest, rest)]
+            N_ii = N_eq[np.ix_(idxs, idxs)]
+            N_ir = N_eq[np.ix_(idxs, rest)]
+            N_rr = N_eq[np.ix_(rest, rest)]
             M = N_ii - N_ir.dot(np.linalg.pinv(N_rr)).dot(N_ir.T)
             M = (M + M.T) / 2.0
             ev, U = np.linalg.eigh(M)
-            # near-null threshold relative to the MODEL-WIDE information
-            # scale (max eigenvalue of the weighted Gram), not the
-            # block's own max: a fully-confounded 1x1 block (M = [[eps]])
-            # has no healthy direction to normalize against, and a
-            # block-relative cutoff would rescale to its own noise floor
-            # and keep it. Measured margins on the X1b fixtures: poison
-            # <= 0.074, healthy >= 1.08, threshold 0.3 (n=300).
-            near_null = ev <= 1e-3 * N.max()
-            if ev.max() <= 0:
-                # fully absorbed by the other terms: not testable
-                bases.append(U)
+            Z = U[:, ev <= 0.08]
+            if not Z.shape[1]:
+                bases.append(None)
                 continue
-            Z = U[:, near_null]
-            bases.append(Z if Z.shape[1] else None)
+            # congruent map back: v_orig in null(M_orig) iff D v in
+            # null(M_eq), with M_orig = D M_eq D
+            Z_orig = Z * d_inv[idxs, None]
+            q, _ = np.linalg.qr(Z_orig)
+            bases.append(q)
         return bases
 
     def _pirls(self, X, Y, weights, modelmat=None):
@@ -1364,7 +1369,8 @@ class GAM(Core, MetaTermMixin):
         - edof: estimated degrees freedom
         - scale: distribution scale, if applicable
         - cov: coefficient covariances
-        - confound_bases: per-term design-null-space projections from
+        - confound_bases: per-term near-null bases of the residualized
+          information (Schur complement of the weighted Gram) from
           _legacy_stats (#163); None for terms without a confound
         - se: standard errors
         - AIC: Akaike Information Criterion
