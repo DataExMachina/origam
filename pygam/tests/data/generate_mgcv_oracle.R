@@ -1,6 +1,6 @@
 # mgcv oracle fixture generator for the X1 p-value work (#163).
 #
-# This script is the ENTIRE user-side dependency of the mgcv oracle:
+# This script is the only user-side dependency of the mgcv oracle:
 # it generates the fixture data with a frozen seed, fits the reference
 # models with mgcv, and writes
 #   - mgcv_oracle_fixture.json  (the committed oracle: p-values + edf)
@@ -13,11 +13,10 @@
 # Nothing from mgcv's source is read; mgcv is used strictly as a
 # numerical black box (license discipline, X1 design brief).
 #
-# Provenance note: set.seed() draws are reproducible across platforms
-# for the default Mersenne-Twister/Inversion generators, so re-running
-# this script reproduces the committed fixture. Regenerate deliberately,
-# never casually: the committed JSON is the oracle the tests compare
-# against.
+# Provenance note: the seeded data draws are platform-reproducible
+# (default Mersenne-Twister/Inversion); the fitted p-values can drift
+# in trailing digits with R/mgcv/BLAS versions, which the JSON records.
+# The committed JSON is the oracle the tests compare against.
 
 suppressPackageStartupMessages(library(mgcv))
 
@@ -33,8 +32,10 @@ out_dir <- {
 
 ## Fixture A: linear + 3-level factor, the #163 case --------------------
 ## pyGAM side: LinearGAM(l(0) + f(1), lam=0); mgcv side: a purely
-## parametric gam, whose factor row in anova() is the classic partial F
-## on the treatment (drop-first) contrasts - the exact-OLS oracle.
+## parametric gam, whose factor row in anova()$pTerms.table is the
+## term-level partial F on the treatment (drop-first) contrasts - the
+## exact-OLS oracle. p.table is the coefficient-level table and has no
+## factor row; pTerms.table is the term-level one (df, F, p-value).
 set.seed(163)
 n_a <- 300
 x_a <- runif(n_a)
@@ -44,9 +45,8 @@ y_a <- 2 * x_a + 0.1 * cat_a + rnorm(n_a, 0, 1)
 df_a <- data.frame(y = y_a, x = x_a, cat = factor(cat_a))
 g_a <- mgcv::gam(y ~ x + cat, data = df_a, method = "GCV.Cp")
 
-pt <- anova(g_a)$p.table
-pr_cols <- grep("^Pr", colnames(pt), value = TRUE)
-p_factor <- stats::na.omit(pt["cat", pr_cols])[[1]]
+ptT <- anova(g_a)$pTerms.table
+p_factor <- ptT["cat", "p-value"]
 
 ## Fixture B: spline terms, band oracle ---------------------------------
 ## pyGAM (B-spline basis, gridsearch-GCV lam) and mgcv (tp basis, GCV
@@ -70,7 +70,13 @@ p_signal <- s1[1, "p-value"]
 edf_null <- s0[1, "edf"]
 edf_signal <- s1[1, "edf"]
 
-## Emit -----------------------------------------------------------------
+# the committed tests assert fixed bands against these values; a draw
+# that violates them would fail CI permanently, so reject it here
+stopifnot(
+  !is.na(p_factor), !is.na(p_null), !is.na(p_signal),
+  p_null > 0.01, p_signal < 0.05
+)
+
 write.csv(
   data.frame(y = y_a, x = x_a, cat = cat_a),
   file.path(out_dir, "factor_fixture.csv"),
