@@ -1024,9 +1024,12 @@ class GAM(Core, MetaTermMixin):
         (n=300): flagged directions at 0.046-0.052, kept directions at
         >= 0.124 (~1.6x margin on each side); fully-confounded 1x1
         blocks land at ~1e-16. The Gram squares the QR factor's
-        condition number, so for kappa(R) ~> 1e8 the verdict can
-        misclassify silently - in the conservative direction (a
-        testable direction dropped, p inflated), never the reverse.
+        condition number, so for kappa(R) ~> ~1e7 the verdict can
+        misclassify silently in either direction (designs that
+        ill-conditioned are outside the supported envelope); below
+        that, misclassification is absent in practice, and where it
+        occurs at all it is overwhelmingly conservative (a testable
+        direction dropped, p inflated).
         Terms without a confound map to None, leaving their statistics
         untouched.
         """

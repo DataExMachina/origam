@@ -81,8 +81,8 @@ def test_factor_term_pvalue_matches_ols_oracle():
     inestimable contrast that the sqrt(EPS) ridge in the covariance
     renders spuriously estimable (measured p=0.0139 vs exact-OLS 0.005).
     Fixed by the Wood (2013) estimable-subspace Wald: the confounded
-    subspace (design null space projected onto the term's coefficient
-    block) is excluded from the score and the reference df."""
+    subspace (the near-null space of the term's residualized
+    information) is excluded from the score and the reference df."""
     rng = np.random.default_rng(7)
     X = np.column_stack([rng.uniform(0, 1, 300), rng.integers(0, 3, 300).astype(float)])
     y = 2 * X[:, 0] + 0.1 * X[:, 1] + rng.normal(0, 1.0, 300)
@@ -139,8 +139,8 @@ def test_mixed_scale_linear_terms_get_exact_pvalues():
     may be flagged untestable, and at lam=0 the linear-term p-values
     must match the exact OLS drop-one partial F. The pre-equilibration
     threshold used the largest Gram ENTRY (a column energy), silently
-    reporting 1.0 sentinels for features measured ~31x below the
-    largest-scale column."""
+    reporting 1.0 sentinels for features whose residual energy
+    (~100) sat 1000x below the 1e-3·N.max() threshold (~1e5)."""
     from scipy import stats as st
 
     rng = np.random.default_rng(21)
