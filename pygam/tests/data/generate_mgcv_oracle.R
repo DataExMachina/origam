@@ -52,8 +52,8 @@ p_factor <- ptT["cat", "p-value"]
 ## pyGAM (B-spline basis, gridsearch-GCV lam) and mgcv (tp basis, GCV
 ## sp) use different bases, so the committed comparison is behavioral,
 ## not numerical: a true null must not be rejected by either; a strong
-## signal must be rejected by both. edf is recorded for the X1b spline
-## reference-df question.
+## signal must be rejected by both. edf is recorded to inform the
+## Wood (2013) reference-df question for spline terms.
 set.seed(164)
 n_b <- 300
 x_b <- runif(n_b)
