@@ -1,0 +1,108 @@
+# mgcv oracle fixture generator for the X1 p-value work (#163).
+#
+# This script is the ENTIRE user-side dependency of the mgcv oracle:
+# it generates the fixture data with a frozen seed, fits the reference
+# models with mgcv, and writes
+#   - mgcv_oracle_fixture.json  (the committed oracle: p-values + edf)
+#   - factor_fixture.csv / spline_fixture.csv  (the exact data used)
+# into its own directory (or the directory given as the first argument).
+#
+# Run once from the repository root:
+#   Rscript pygam/tests/data/generate_mgcv_oracle.R
+#
+# Nothing from mgcv's source is read; mgcv is used strictly as a
+# numerical black box (license discipline, X1 design brief).
+#
+# Provenance note: set.seed() draws are reproducible across platforms
+# for the default Mersenne-Twister/Inversion generators, so re-running
+# this script reproduces the committed fixture. Regenerate deliberately,
+# never casually: the committed JSON is the oracle the tests compare
+# against.
+
+suppressPackageStartupMessages(library(mgcv))
+
+out_dir <- {
+  args <- commandArgs(trailingOnly = TRUE)
+  if (length(args) >= 1) {
+    args[1]
+  } else {
+    file_arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+    if (length(file_arg)) dirname(sub("^--file=", "", file_arg)) else getwd()
+  }
+}
+
+## Fixture A: linear + 3-level factor, the #163 case --------------------
+## pyGAM side: LinearGAM(l(0) + f(1), lam=0); mgcv side: a purely
+## parametric gam, whose factor row in anova() is the classic partial F
+## on the treatment (drop-first) contrasts - the exact-OLS oracle.
+set.seed(163)
+n_a <- 300
+x_a <- runif(n_a)
+cat_a <- sample(0:2, n_a, replace = TRUE)
+y_a <- 2 * x_a + 0.1 * cat_a + rnorm(n_a, 0, 1)
+
+df_a <- data.frame(y = y_a, x = x_a, cat = factor(cat_a))
+g_a <- mgcv::gam(y ~ x + cat, data = df_a, method = "GCV.Cp")
+
+pt <- anova(g_a)$p.table
+pr_cols <- grep("^Pr", colnames(pt), value = TRUE)
+p_factor <- stats::na.omit(pt["cat", pr_cols])[[1]]
+
+## Fixture B: spline terms, band oracle ---------------------------------
+## pyGAM (B-spline basis, gridsearch-GCV lam) and mgcv (tp basis, GCV
+## sp) use different bases, so the committed comparison is behavioral,
+## not numerical: a true null must not be rejected by either; a strong
+## signal must be rejected by both. edf is recorded for the X1b spline
+## reference-df question.
+set.seed(164)
+n_b <- 300
+x_b <- runif(n_b)
+y_null <- rnorm(n_b, 0, 1)
+y_signal <- sin(2 * pi * x_b) + rnorm(n_b, 0, 0.3)
+
+g_b0 <- mgcv::gam(y_null ~ s(x_b), method = "GCV.Cp")
+g_b1 <- mgcv::gam(y_signal ~ s(x_b), method = "GCV.Cp")
+
+s0 <- summary(g_b0)$s.table
+s1 <- summary(g_b1)$s.table
+p_null <- s0[1, "p-value"]
+p_signal <- s1[1, "p-value"]
+edf_null <- s0[1, "edf"]
+edf_signal <- s1[1, "edf"]
+
+## Emit -----------------------------------------------------------------
+write.csv(
+  data.frame(y = y_a, x = x_a, cat = cat_a),
+  file.path(out_dir, "factor_fixture.csv"),
+  row.names = FALSE
+)
+write.csv(
+  data.frame(x = x_b, y_null = y_null, y_signal = y_signal),
+  file.path(out_dir, "spline_fixture.csv"),
+  row.names = FALSE
+)
+
+json <- c(
+  "{",
+  sprintf('  "r_version": "%s",', paste(R.version$major, R.version$minor, sep = ".")),
+  sprintf('  "mgcv_version": "%s",', as.character(packageVersion("mgcv"))),
+  sprintf(
+    '  "factor_fixture": {"n": %d, "p_value": %.10g},',
+    n_a, p_factor
+  ),
+  sprintf(
+    '  "spline_null": {"n": %d, "edf": %.6g, "p_value": %.10g},',
+    n_b, edf_null, p_null
+  ),
+  sprintf(
+    '  "spline_signal": {"n": %d, "edf": %.6g, "p_value": %.10g}',
+    n_b, edf_signal, p_signal
+  ),
+  "}"
+)
+writeLines(json, file.path(out_dir, "mgcv_oracle_fixture.json"))
+
+cat("mgcv oracle fixture written to", out_dir, "\n")
+cat("  factor p-value:", format(p_factor), "\n")
+cat("  spline null p-value:", format(p_null), " edf:", format(edf_null), "\n")
+cat("  spline signal p-value:", format(p_signal), " edf:", format(edf_signal), "\n")
