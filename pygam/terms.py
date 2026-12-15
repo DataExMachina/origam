@@ -337,6 +337,10 @@ class Term(Core):
         """
         pass
 
+    def _raw_coef_size(self):
+        """Coefficient count before the sum-to-zero reduction."""
+        return self.n_coefs
+
     def build_penalties(self, verbose=False):
         """
         Builds the GAM block-diagonal penalty matrix in quadratic form
@@ -361,6 +365,11 @@ class Term(Core):
 
         Ps = []
         base_matrices = []
+        Z = getattr(self, "_sum_to_zero_Z_", None)
+        # with the transform the penalties act on the original
+        # coefficients (beta = Z alpha) and are conjugated below;
+        # without it (uncompiled term) everything stays at n_coefs
+        m_size = self._raw_coef_size() if Z is not None else self.n_coefs
         for penalty, lam in zip(self.penalties, self.lam):
             if penalty == "auto":
                 if self.dtype == "numerical":
@@ -378,7 +387,7 @@ class Term(Core):
             if penalty in PENALTIES:
                 penalty = PENALTIES[penalty]
 
-            P = penalty(self.n_coefs, coef=None)  # penalties dont need coef
+            P = penalty(m_size, coef=None)  # penalties dont need coef
             base_matrices.append(P)
             Ps.append(np.multiply(P, lam))
         total = np.sum(Ps)
@@ -389,6 +398,11 @@ class Term(Core):
             total = total + np.sum(
                 [np.multiply(M, b) for M, b in zip(base_matrices, bounds)]
             )
+        if Z is not None:
+            # sum-to-zero identifiability (#530, #24): the penalty acts
+            # on the original coefficients beta = Z alpha
+            total = sp.sparse.csc_array(total)
+            total = Z.T.dot(total).dot(Z)
         return total
 
     def build_constraints(self, coef, constraint_lam, constraint_l2):
@@ -420,6 +434,17 @@ class Term(Core):
         if self.isintercept:
             return np.array([[0.0]])
 
+        Z = getattr(self, "_sum_to_zero_Z_", None)
+        if Z is not None:
+            # the reduced coefficients alpha parametrize the original
+            # coefficients as beta = Z alpha; the violation masks are
+            # defined on beta
+            coef = Z.dot(np.asarray(coef).ravel())
+            m_size = self._raw_coef_size()
+        else:
+            # uncompiled term: size-consistent with n_coefs
+            m_size = self.n_coefs
+
         Cs = []
         for constraint in self.constraints:
             if constraint is None:
@@ -427,10 +452,12 @@ class Term(Core):
             if constraint in CONSTRAINTS:
                 constraint = CONSTRAINTS[constraint]
 
-            C = constraint(self.n_coefs, coef) * constraint_lam
+            C = constraint(m_size, coef) * constraint_lam
             Cs.append(C)
 
         Cs = np.sum(Cs)
+        if Z is not None:
+            Cs = Z.T.dot(sp.sparse.csc_array(Cs)).dot(Z)
 
         # improve condition
         if Cs.nnz > 0:
@@ -980,7 +1007,22 @@ class SplineTerm(Term):
 
     @property
     def n_coefs(self):
-        """Number of coefficients contributed by the term to the model."""
+        """Number of coefficients contributed by the term to the model.
+
+        Sum-to-zero identifiability (#530, #24): the spline constant
+        direction is constrained away, so the term contributes one
+        coefficient fewer than basis functions. Terms with a ``by``
+        variable keep the full basis: the by-modulated constant
+        direction is a genuine function there, not an intercept
+        confound. Terms with inequality constraints also keep the full
+        basis: those stay on the legacy big-lambda penalty hack, whose
+        violation masks are defined on the unreduced coefficients."""
+        if self.by is None and not self.hasconstraint:
+            return self.n_splines - 1
+        return self.n_splines
+
+    def _raw_coef_size(self):
+        """Coefficient count before the sum-to-zero reduction."""
         return self.n_splines
 
     def compile(self, X, verbose=False):
@@ -1012,7 +1054,67 @@ class SplineTerm(Term):
             self.edge_knots_ = gen_edge_knots(
                 dense_col(X[:, self.feature]), self.dtype, verbose=verbose
             )
+
+        # sum-to-zero identifiability (#530, #24): the constraint
+        # direction is the constant function's representation in the
+        # RAW basis (Wood 2006 pg 164/A.5) - NOT the plain coefficient
+        # mean, which edge effects make inexact. The transform is
+        # computed once at fit time and reused at predict. Terms with
+        # inequality constraints are excluded: their violation-mask
+        # penalties are per-fiber sign-sensitive and break under the
+        # sign-mixed reduced coefficients (measured R2 collapse on the
+        # hepatitis tensor fixture); they keep the legacy raw basis.
+        if self.by is None and not self.hasconstraint:
+            self._sum_to_zero_Z_ = self._build_sum_to_zero_Z(X, verbose)
         return self
+
+    def _build_sum_to_zero_Z(self, X, verbose=False):
+        """The sum-to-zero transform for the training data: the null
+        basis of the constraint row c = B' 1 (#530, #24, Wood 2006 pg
+        164/A.5) - the sample mean of the fitted function. The
+        constraint must live in the function space: a coefficient-sum
+        constraint (c = 1_m) is nearly parallel to the constant in the
+        ill-conditioned function metric and leaves the intercept ~99%
+        unidentifiable on the sample (measured residual information
+        0.0088 on the X2 fixture).
+
+        The basis is the sparse pivot-absorption form: with p the
+        pivot (largest |c|), column j maps coefficient j to
+        beta_j - (c_j / c_p) beta_p - two nonzeros per column, so the
+        transformed model matrix stays sparse (an OOM regression guard:
+        a dense Householder basis materializes O(m^2) memory). The
+        constraint direction is computed from the sparse column sums
+        (O(nnz), never densifying the raw basis)."""
+        c = np.asarray(self._raw_columns(X, verbose=verbose).sum(axis=0)).ravel()
+        c = c.astype(float)
+        c /= np.linalg.norm(c)
+        m = len(c)
+        p = int(np.argmax(np.abs(c)))
+        Z = sp.sparse.lil_array((m, m - 1))
+        cols = [j for j in range(m) if j != p]
+        for out_j, j in enumerate(cols):
+            Z[j, out_j] = 1.0
+            Z[p, out_j] = -c[j] / c[p]
+        return sp.sparse.csc_array(Z)
+
+    def _raw_columns(self, X, verbose=False):
+        """The term's basis before the sum-to-zero transform."""
+        x = dense_col(X[:, self.feature])
+
+        splines = b_spline_basis(
+            x,
+            edge_knots=self.edge_knots_,
+            spline_order=self.spline_order,
+            n_splines=self.n_splines,
+            sparse=True,
+            periodic=self.basis in ["cp"],
+            verbose=verbose,
+        )
+
+        if self.by is not None:
+            splines = splines.multiply(dense_col(X[:, self.by])[:, np.newaxis])
+
+        return splines
 
     def build_columns(self, X, verbose=False):
         """Construct the model matrix columns for the term.
@@ -1029,20 +1131,11 @@ class SplineTerm(Term):
         -------
         scipy sparse array with n rows
         """
-        x = dense_col(X[:, self.feature])
+        splines = self._raw_columns(X, verbose=verbose)
 
-        splines = b_spline_basis(
-            x,
-            edge_knots=self.edge_knots_,
-            spline_order=self.spline_order,
-            n_splines=self.n_splines,
-            sparse=True,
-            periodic=self.basis in ["cp"],
-            verbose=verbose,
-        )
-
-        if self.by is not None:
-            splines = splines.multiply(dense_col(X[:, self.by])[:, np.newaxis])
+        Z = getattr(self, "_sum_to_zero_Z_", None)
+        if Z is not None:
+            splines = splines.dot(Z)
 
         return splines
 
@@ -1179,6 +1272,11 @@ class FactorTerm(SplineTerm):
         self.edge_knots_ = gen_edge_knots(
             dense_col(X[:, self.feature]), self.dtype, verbose=verbose
         )
+        # sum-to-zero identifiability (#530, #24): one-hot levels mapped
+        # through the null basis of the constant function's
+        # representation (deviation coding); supersedes the dummy/one-hot
+        # choice
+        self._sum_to_zero_Z_ = self._build_sum_to_zero_Z(X, verbose)
         return self
 
     def build_columns(self, X, verbose=False):
@@ -1196,16 +1294,10 @@ class FactorTerm(SplineTerm):
         -------
         scipy sparse array with n rows
         """
-        columns = super(FactorTerm, self).build_columns(X, verbose=verbose)
-        if self.coding == "dummy":
-            columns = columns[:, 1:]
-
-        return columns
-
-    @property
-    def n_coefs(self):
-        """Number of coefficients contributed by the term to the model."""
-        return self.n_splines - 1 * (self.coding in ["dummy"])
+        # the sum-to-zero transform (#530) supersedes the coding choice:
+        # `coding` is still accepted for backwards compatibility but no
+        # longer changes the basis
+        return super(FactorTerm, self).build_columns(X, verbose=verbose)
 
 
 class TensorTerm(SplineTerm, MetaTermMixin):

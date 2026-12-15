@@ -1,13 +1,13 @@
 {
-  "created": "2026-12-11T22:57:07.787339+00:00",
-  "git_sha": "a75eb2452866e8a79b65f9044a4a70e6ce052e5a",
+  "created": "2026-12-15T20:43:15.331205+00:00",
+  "git_sha": "592b8ceb5c4be6eb7cfa9279585dcb0615209136",
   "python": "3.13.7",
   "numpy": "2.5.5",
   "scipy": "1.16.3",
   "pygam_version": "0.12.0",
   "seed_base": 1000,
   "n_samples": 600,
-  "note": "archives are tolerance-verified, not byte-hashed: npz zip metadata is not byte-reproducible. Post-M5-F1: all archives hold the legacy (pre-M5) draws as the independent witness; the sparse-core statistics route through the same QR square root, so tolerances pin the PIRLS endpoint drift of the re-factored solve (coef_/predictions) and cross-machine noise (statistics keys).",
+  "note": "archives are tolerance-verified, not byte-hashed: npz zip metadata is not byte-reproducible",
   "scenarios": [
     {
       "name": "linear_identity",
@@ -19,7 +19,7 @@
       "seed": 2009987600,
       "outputs": {
         "coef_": [
-          41
+          39
         ],
         "edof": [],
         "scale": [],
@@ -29,10 +29,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          41
+          39
         ],
         "se": [
-          41
+          39
         ],
         "predictions": [
           50
@@ -60,7 +60,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0091
+      "fit_seconds": 0.0061
     },
     {
       "name": "normal_log_link",
@@ -72,7 +72,7 @@
       "seed": 2064142003,
       "outputs": {
         "coef_": [
-          41
+          39
         ],
         "edof": [],
         "scale": [],
@@ -82,10 +82,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          41
+          39
         ],
         "se": [
-          41
+          39
         ],
         "predictions": [
           50
@@ -113,7 +113,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0066
+      "fit_seconds": 0.0079
     },
     {
       "name": "logistic_logit",
@@ -125,7 +125,7 @@
       "seed": 2149089109,
       "outputs": {
         "coef_": [
-          41
+          39
         ],
         "edof": [],
         "scale": [],
@@ -135,10 +135,169 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          41
+          39
         ],
         "se": [
-          41
+          39
+        ],
+        "predictions": [
+          50
+        ],
+        "ci": [
+          50,
+          2
+        ]
+      },
+      "tolerance": {
+        "kind": "global_relative_max_abs",
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 0.0001,
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
+        }
+      },
+      "fit_seconds": 0.0084
+    },
+    {
+      "name": "poisson_log",
+      "family": "poisson",
+      "link": "log",
+      "weights": false,
+      "exposure": false,
+      "constraints": null,
+      "seed": 2254836032,
+      "outputs": {
+        "coef_": [
+          39
+        ],
+        "edof": [],
+        "scale": [],
+        "AIC": [],
+        "AICc": [],
+        "loglikelihood": [],
+        "deviance": [],
+        "gcv_ubre": [],
+        "edof_per_coef": [
+          39
+        ],
+        "se": [
+          39
+        ],
+        "predictions": [
+          50
+        ],
+        "ci": [
+          50,
+          2
+        ]
+      },
+      "tolerance": {
+        "kind": "global_relative_max_abs",
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 0.0001,
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
+        }
+      },
+      "fit_seconds": 0.0082
+    },
+    {
+      "name": "poisson_log_exposure",
+      "family": "poisson",
+      "link": "log",
+      "weights": false,
+      "exposure": true,
+      "constraints": null,
+      "seed": 1699682288,
+      "outputs": {
+        "coef_": [
+          39
+        ],
+        "edof": [],
+        "scale": [],
+        "AIC": [],
+        "AICc": [],
+        "loglikelihood": [],
+        "deviance": [],
+        "gcv_ubre": [],
+        "edof_per_coef": [
+          39
+        ],
+        "se": [
+          39
+        ],
+        "predictions": [
+          50
+        ],
+        "ci": [
+          50,
+          2
+        ]
+      },
+      "tolerance": {
+        "kind": "global_relative_max_abs",
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 0.0001,
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
+        }
+      },
+      "fit_seconds": 0.0073
+    },
+    {
+      "name": "poisson_identity",
+      "family": "poisson",
+      "link": "identity",
+      "weights": false,
+      "exposure": false,
+      "constraints": null,
+      "seed": 4250183434,
+      "outputs": {
+        "coef_": [
+          39
+        ],
+        "edof": [],
+        "scale": [],
+        "AIC": [],
+        "AICc": [],
+        "loglikelihood": [],
+        "deviance": [],
+        "gcv_ubre": [],
+        "edof_per_coef": [
+          39
+        ],
+        "se": [
+          39
         ],
         "predictions": [
           50
@@ -169,16 +328,16 @@
       "fit_seconds": 0.0075
     },
     {
-      "name": "poisson_log",
-      "family": "poisson",
-      "link": "log",
+      "name": "gamma_inverse",
+      "family": "gamma",
+      "link": "inverse",
       "weights": false,
       "exposure": false,
       "constraints": null,
-      "seed": 2254836032,
+      "seed": 2403463159,
       "outputs": {
         "coef_": [
-          41
+          39
         ],
         "edof": [],
         "scale": [],
@@ -188,10 +347,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          41
+          39
         ],
         "se": [
-          41
+          39
         ],
         "predictions": [
           50
@@ -219,19 +378,19 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0064
+      "fit_seconds": 0.0051
     },
     {
-      "name": "poisson_log_exposure",
-      "family": "poisson",
+      "name": "gamma_log_link",
+      "family": "gamma",
       "link": "log",
       "weights": false,
-      "exposure": true,
+      "exposure": false,
       "constraints": null,
-      "seed": 1699682288,
+      "seed": 392012816,
       "outputs": {
         "coef_": [
-          41
+          39
         ],
         "edof": [],
         "scale": [],
@@ -241,10 +400,63 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          41
+          39
         ],
         "se": [
-          41
+          39
+        ],
+        "predictions": [
+          50
+        ],
+        "ci": [
+          50,
+          2
+        ]
+      },
+      "tolerance": {
+        "kind": "global_relative_max_abs",
+        "rtol": 1e-08,
+        "per_key_rtol": {
+          "coef_": 0.0001,
+          "predictions": 1e-10,
+          "edof": 1e-10,
+          "edof_per_coef": 1e-11,
+          "scale": 1e-09,
+          "AIC": 1e-09,
+          "AICc": 1e-09,
+          "loglikelihood": 1e-09,
+          "deviance": 1e-09,
+          "gcv_ubre": 1e-09,
+          "se": 1e-07,
+          "ci": 1e-07
+        }
+      },
+      "fit_seconds": 0.0052
+    },
+    {
+      "name": "invgauss_inverse",
+      "family": "inv_gauss",
+      "link": "inverse",
+      "weights": false,
+      "exposure": false,
+      "constraints": null,
+      "seed": 2586852782,
+      "outputs": {
+        "coef_": [
+          39
+        ],
+        "edof": [],
+        "scale": [],
+        "AIC": [],
+        "AICc": [],
+        "loglikelihood": [],
+        "deviance": [],
+        "gcv_ubre": [],
+        "edof_per_coef": [
+          39
+        ],
+        "se": [
+          39
         ],
         "predictions": [
           50
@@ -275,218 +487,6 @@
       "fit_seconds": 0.0059
     },
     {
-      "name": "poisson_identity",
-      "family": "poisson",
-      "link": "identity",
-      "weights": false,
-      "exposure": false,
-      "constraints": null,
-      "seed": 4250183434,
-      "outputs": {
-        "coef_": [
-          41
-        ],
-        "edof": [],
-        "scale": [],
-        "AIC": [],
-        "AICc": [],
-        "loglikelihood": [],
-        "deviance": [],
-        "gcv_ubre": [],
-        "edof_per_coef": [
-          41
-        ],
-        "se": [
-          41
-        ],
-        "predictions": [
-          50
-        ],
-        "ci": [
-          50,
-          2
-        ]
-      },
-      "tolerance": {
-        "kind": "global_relative_max_abs",
-        "rtol": 1e-08,
-        "per_key_rtol": {
-          "coef_": 0.0001,
-          "predictions": 1e-10,
-          "edof": 1e-10,
-          "edof_per_coef": 1e-11,
-          "scale": 1e-09,
-          "AIC": 1e-09,
-          "AICc": 1e-09,
-          "loglikelihood": 1e-09,
-          "deviance": 1e-09,
-          "gcv_ubre": 1e-09,
-          "se": 1e-07,
-          "ci": 1e-07
-        }
-      },
-      "fit_seconds": 0.0057
-    },
-    {
-      "name": "gamma_inverse",
-      "family": "gamma",
-      "link": "inverse",
-      "weights": false,
-      "exposure": false,
-      "constraints": null,
-      "seed": 2403463159,
-      "outputs": {
-        "coef_": [
-          41
-        ],
-        "edof": [],
-        "scale": [],
-        "AIC": [],
-        "AICc": [],
-        "loglikelihood": [],
-        "deviance": [],
-        "gcv_ubre": [],
-        "edof_per_coef": [
-          41
-        ],
-        "se": [
-          41
-        ],
-        "predictions": [
-          50
-        ],
-        "ci": [
-          50,
-          2
-        ]
-      },
-      "tolerance": {
-        "kind": "global_relative_max_abs",
-        "rtol": 1e-08,
-        "per_key_rtol": {
-          "coef_": 0.0001,
-          "predictions": 1e-10,
-          "edof": 1e-10,
-          "edof_per_coef": 1e-11,
-          "scale": 1e-09,
-          "AIC": 1e-09,
-          "AICc": 1e-09,
-          "loglikelihood": 1e-09,
-          "deviance": 1e-09,
-          "gcv_ubre": 1e-09,
-          "se": 1e-07,
-          "ci": 1e-07
-        }
-      },
-      "fit_seconds": 0.0034
-    },
-    {
-      "name": "gamma_log_link",
-      "family": "gamma",
-      "link": "log",
-      "weights": false,
-      "exposure": false,
-      "constraints": null,
-      "seed": 392012816,
-      "outputs": {
-        "coef_": [
-          41
-        ],
-        "edof": [],
-        "scale": [],
-        "AIC": [],
-        "AICc": [],
-        "loglikelihood": [],
-        "deviance": [],
-        "gcv_ubre": [],
-        "edof_per_coef": [
-          41
-        ],
-        "se": [
-          41
-        ],
-        "predictions": [
-          50
-        ],
-        "ci": [
-          50,
-          2
-        ]
-      },
-      "tolerance": {
-        "kind": "global_relative_max_abs",
-        "rtol": 1e-08,
-        "per_key_rtol": {
-          "coef_": 0.0001,
-          "predictions": 1e-10,
-          "edof": 1e-10,
-          "edof_per_coef": 1e-11,
-          "scale": 1e-09,
-          "AIC": 1e-09,
-          "AICc": 1e-09,
-          "loglikelihood": 1e-09,
-          "deviance": 1e-09,
-          "gcv_ubre": 1e-09,
-          "se": 1e-07,
-          "ci": 1e-07
-        }
-      },
-      "fit_seconds": 0.0035
-    },
-    {
-      "name": "invgauss_inverse",
-      "family": "inv_gauss",
-      "link": "inverse",
-      "weights": false,
-      "exposure": false,
-      "constraints": null,
-      "seed": 2586852782,
-      "outputs": {
-        "coef_": [
-          41
-        ],
-        "edof": [],
-        "scale": [],
-        "AIC": [],
-        "AICc": [],
-        "loglikelihood": [],
-        "deviance": [],
-        "gcv_ubre": [],
-        "edof_per_coef": [
-          41
-        ],
-        "se": [
-          41
-        ],
-        "predictions": [
-          50
-        ],
-        "ci": [
-          50,
-          2
-        ]
-      },
-      "tolerance": {
-        "kind": "global_relative_max_abs",
-        "rtol": 1e-08,
-        "per_key_rtol": {
-          "coef_": 0.0001,
-          "predictions": 1e-10,
-          "edof": 1e-10,
-          "edof_per_coef": 1e-11,
-          "scale": 1e-09,
-          "AIC": 1e-09,
-          "AICc": 1e-09,
-          "loglikelihood": 1e-09,
-          "deviance": 1e-09,
-          "gcv_ubre": 1e-09,
-          "se": 1e-07,
-          "ci": 1e-07
-        }
-      },
-      "fit_seconds": 0.0043
-    },
-    {
       "name": "linear_weights",
       "family": "normal",
       "link": "identity",
@@ -496,7 +496,7 @@
       "seed": 4124966704,
       "outputs": {
         "coef_": [
-          41
+          39
         ],
         "edof": [],
         "scale": [],
@@ -506,10 +506,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          41
+          39
         ],
         "se": [
-          41
+          39
         ],
         "predictions": [
           50
@@ -537,7 +537,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0034
+      "fit_seconds": 0.0049
     },
     {
       "name": "logistic_weights",
@@ -549,7 +549,7 @@
       "seed": 1519636417,
       "outputs": {
         "coef_": [
-          41
+          39
         ],
         "edof": [],
         "scale": [],
@@ -559,10 +559,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          41
+          39
         ],
         "se": [
-          41
+          39
         ],
         "predictions": [
           50
@@ -590,7 +590,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0069
+      "fit_seconds": 0.0085
     },
     {
       "name": "linear_monotonic_inc",
@@ -602,7 +602,7 @@
       "seed": 863458010,
       "outputs": {
         "coef_": [
-          41
+          40
         ],
         "edof": [],
         "scale": [],
@@ -612,10 +612,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          41
+          40
         ],
         "se": [
-          41
+          40
         ],
         "predictions": [
           50
@@ -643,7 +643,7 @@
           "ci": 1e-06
         }
       },
-      "fit_seconds": 0.0142
+      "fit_seconds": 0.019
     },
     {
       "name": "poisson_monotonic_dec",
@@ -655,7 +655,7 @@
       "seed": 1570116813,
       "outputs": {
         "coef_": [
-          41
+          40
         ],
         "edof": [],
         "scale": [],
@@ -665,10 +665,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          41
+          40
         ],
         "se": [
-          41
+          40
         ],
         "predictions": [
           50
@@ -696,7 +696,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0126
+      "fit_seconds": 0.0146
     },
     {
       "name": "linear_tensor",
@@ -708,7 +708,7 @@
       "seed": 2065375539,
       "outputs": {
         "coef_": [
-          65
+          50
         ],
         "edof": [],
         "scale": [],
@@ -718,10 +718,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          65
+          50
         ],
         "se": [
-          65
+          50
         ],
         "predictions": [
           50
@@ -749,7 +749,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0058
+      "fit_seconds": 0.0074
     },
     {
       "name": "linear_factor",
@@ -761,7 +761,7 @@
       "seed": 933288491,
       "outputs": {
         "coef_": [
-          25
+          23
         ],
         "edof": [],
         "scale": [],
@@ -771,10 +771,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          25
+          23
         ],
         "se": [
-          25
+          23
         ],
         "predictions": [
           50
@@ -802,7 +802,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0023
+      "fit_seconds": 0.0039
     },
     {
       "name": "poisson_mixed",
@@ -814,7 +814,7 @@
       "seed": 271490018,
       "outputs": {
         "coef_": [
-          25
+          23
         ],
         "edof": [],
         "scale": [],
@@ -824,10 +824,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          25
+          23
         ],
         "se": [
-          25
+          23
         ],
         "predictions": [
           50
@@ -855,7 +855,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0037
+      "fit_seconds": 0.0053
     },
     {
       "name": "logistic_tensor",
@@ -867,7 +867,7 @@
       "seed": 1060160714,
       "outputs": {
         "coef_": [
-          65
+          50
         ],
         "edof": [],
         "scale": [],
@@ -877,10 +877,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          65
+          50
         ],
         "se": [
-          65
+          50
         ],
         "predictions": [
           50
@@ -908,7 +908,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0203
+      "fit_seconds": 0.011
     }
   ]
 }

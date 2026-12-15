@@ -118,6 +118,29 @@ def _collect_knots(terms):
     return state
 
 
+def _collect_sum_to_zero(terms):
+    """Collect per-term compiled sum-to-zero transforms (None where
+    absent), recursively (#530)."""
+    state = []
+    for term in terms:
+        if hasattr(term, "_terms"):
+            state.append(_collect_sum_to_zero(term._terms))
+        else:
+            Z = getattr(term, "_sum_to_zero_Z_", None)
+            state.append(None if Z is None else np.asarray(Z.todense()).tolist())
+    return state
+
+
+def _restore_sum_to_zero(terms, state):
+    """Assign saved sum-to-zero transforms back onto (reconstructed)
+    terms (#530)."""
+    for term, Z in zip(terms, state, strict=True):
+        if hasattr(term, "_terms"):
+            _restore_sum_to_zero(term._terms, Z)
+        elif Z is not None:
+            term._sum_to_zero_Z_ = sp.sparse.csc_array(np.asarray(Z))
+
+
 def _restore_knots(terms, state):
     """Assign saved compiled edge knots back onto (reconstructed) terms."""
     for term, knots in zip(terms, state, strict=True):
@@ -2189,11 +2212,6 @@ class GAM(Core, MetaTermMixin):
         print("Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
         print()
         print(
-            "WARNING: Fitting splines and a linear function to a feature introduces a model identifiability problem\n"  # noqa: E501
-            "         which can cause p-values to appear significant when they are not."
-        )
-        print()
-        print(
             "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
             "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
             "         are typically lower than they should be, meaning that the tests reject the null too readily."  # noqa: E501
@@ -2944,6 +2962,7 @@ class GAM(Core, MetaTermMixin):
             ),
             "terms": _jsonable(self.terms.info),
             "term_knots": _jsonable(_collect_knots(self.terms)),
+            "term_sum_to_zero": _jsonable(_collect_sum_to_zero(self.terms)),
             "statistics": statistics,
         }
 
@@ -2995,6 +3014,7 @@ class GAM(Core, MetaTermMixin):
             class_name = meta["class"]
             classes_meta = meta["classes_"]
             term_knots = meta["term_knots"]
+            term_stz = meta.get("term_sum_to_zero")
             statistics_meta = meta["statistics"]
             params = meta["params"]
         except (KeyError, TypeError) as error:
@@ -3033,6 +3053,8 @@ class GAM(Core, MetaTermMixin):
             # compiled knots belong to the working copy only: _terms_init
             # stays the pristine constructor spec built above
             _restore_knots(gam.terms, term_knots)
+            if term_stz is not None:
+                _restore_sum_to_zero(gam.terms, term_stz)
             gam.distribution = distribution
             gam.link = link
             gam._validate_params()

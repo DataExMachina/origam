@@ -44,11 +44,13 @@ def test_num_coefs(mcycle_X_y, wage_X_y):
     assert term.n_coefs == 1
 
     term = SplineTerm(0).compile(X)
-    assert term.n_coefs == term.n_splines
+    # sum-to-zero identifiability (#530): one coefficient fewer than
+    # basis functions
+    assert term.n_coefs == term.n_splines - 1
 
     X, y = wage_X_y
     term = FactorTerm(2).compile(X)
-    assert term.n_coefs == 5
+    assert term.n_coefs == 4
 
     term_a = SplineTerm(0).compile(X)
     term_b = SplineTerm(1).compile(X)
@@ -95,7 +97,9 @@ def test_tensor_term_expands_args_to_match_penalties_and_terms():
 
 def test_tensor_term_skips_kwargs_when_marginal_term_is_supplied():
     tensor = te(0, s(1), n_splines=420)
-    assert tensor._terms[0].n_coefs == 420
+    # the supplied marginal keeps its own n_splines; n_coefs is
+    # n_splines - 1 under the X2 sum-to-zero constraints
+    assert tensor._terms[0].n_coefs == 419
     assert tensor._terms[1].n_coefs != 420
 
 
@@ -218,7 +222,9 @@ def test_correct_smoothing_in_tensors(toy_interaction_X_y):
 
 
 def test_dummy_encoding(wage_X_y, wage_gam):
-    """check that dummy encoding produces fewer coefficients than one-hot"""
+    """Post-X2 the sum-to-zero constraints supersede the coding choice:
+    both 'dummy' and 'one-hot' produce the same deviation-coded basis
+    with n_levels - 1 coefficients."""
     X, y = wage_X_y
 
     gam = LinearGAM(s(0) + s(1) + f(2, coding="dummy")).fit(X, y)
@@ -226,8 +232,8 @@ def test_dummy_encoding(wage_X_y, wage_gam):
     assert gam._modelmat(X=X, term=2).shape[1] == 4
     assert gam.terms[2].n_coefs == 4
 
-    assert wage_gam._modelmat(X=X, term=2).shape[1] == 5
-    assert wage_gam.terms[2].n_coefs == 5
+    assert wage_gam._modelmat(X=X, term=2).shape[1] == 4
+    assert wage_gam.terms[2].n_coefs == 4
 
 
 def test_build_cyclic_p_spline(hepatitis_X_y):

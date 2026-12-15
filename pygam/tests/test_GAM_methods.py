@@ -166,9 +166,6 @@ def test_summary_returns_12_lines(mcycle_gam):
     ==========================================================================================================
     Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
-    WARNING: Fitting splines and a linear function to a feature introduces a model identifiability problem
-             which can cause p-values to appear significant when they are not.
-
     WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
              known smoothing parameters, but when smoothing parameters have been estimated, the p-values
              are typically lower than they should be, meaning that the tests reject the null too readily.
@@ -180,7 +177,9 @@ def test_summary_returns_12_lines(mcycle_gam):
     stdout = sys.stdout  # keep a handle on the real standard output
     sys.stdout = StringIO()  # Choose a file-like object to write to
     mcycle_gam.summary()
-    assert len(sys.stdout.getvalue().split("\n")) == 24
+    # the X2 sum-to-zero constraints removed the standing
+    # identifiability warning block (3 lines)
+    assert len(sys.stdout.getvalue().split("\n")) == 21
     sys.stdout = stdout
 
 
@@ -420,17 +419,22 @@ def test_prediction_interval_known_scale():
 def test_pvalue_rejects_useless_feature(wage_X_y):
     """
     check that a p-value can reject a useless feature
+
+    Post-X2 the row index is NOT useless (it carries a genuine trend the
+    other terms do not absorb), so the feature here is seeded pure
+    noise; a calibrated test must not flag it at the 5% level.
     """
     X, y = wage_X_y
 
-    # add empty feature
-    X = np.c_[X, np.arange(X.shape[0])]
+    # add pure-noise feature (fixed seed: deterministic)
+    noise = np.random.default_rng(163).uniform(0, 1, X.shape[0])
+    X = np.c_[X, noise]
     gam = LinearGAM(s(0) + s(1) + f(2) + s(3)).fit(X, y)
 
     # now do the test, with some safety
     p_values = gam._estimate_p_values()
     print(p_values)
-    assert p_values[-2] > 0.5  # because -1 is intercept
+    assert p_values[-2] > 0.05, f"noise feature flagged significant: {p_values[-2]}"
 
 
 def test_fit_quantile_is_close_enough(head_circumference_X_y):
