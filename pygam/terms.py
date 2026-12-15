@@ -1078,6 +1078,11 @@ class SplineTerm(Term):
                 dense_col(X[:, self.feature]), self.dtype, verbose=verbose
             )
 
+        # a stale tensor-level suppression flag must not survive a
+        # standalone re-compile (a marginal extracted from a suppressed
+        # tensor is eligible again on its own)
+        self._suppress_sum_to_zero = False
+
         # sum-to-zero identifiability (#530, #24): the constraint
         # direction is the constant function's representation in the
         # RAW basis (Wood 2006 pg 164/A.5) - NOT the plain coefficient
@@ -1761,11 +1766,17 @@ class TensorTerm(SplineTerm, MetaTermMixin):
                 splines = splines.dot(Z)
             else:
                 # tensor_product densifies the kron of its marginals;
+                # convert back to sparse before conjugating - the
+                # kron-of-raw-marginals is sparse-representable, and
                 # ndarray.dot(sparse) dispatches to a legacy np.matrix
-                # and breaks the downstream csc conversion
-                splines = splines @ Z.toarray()
+                splines = sp.sparse.csc_array(splines).dot(Z)
 
         return sp.sparse.csc_array(splines)
+
+    def _raw_coef_size(self):
+        """The raw kron coefficient count (before the tensor's own
+        sum-to-zero reduction)."""
+        return int(np.prod([t._raw_coef_size() for t in self._terms]))
 
     def build_penalties(self):
         """

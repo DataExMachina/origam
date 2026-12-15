@@ -107,14 +107,27 @@ def _jsonable(value):
 
 
 def _collect_knots(terms):
-    """Collect per-term compiled edge knots (None where absent), recursively."""
+    """Collect per-term compiled edge knots and data-derived n_splines,
+    recursively.
+
+    n_splines is data-derived for factor terms (the level count) and
+    must be restored for the coefficient layout to match the saved
+    coefficients."""
     state = []
     for term in terms:
         if hasattr(term, "_terms"):
             state.append(_collect_knots(term._terms))
         else:
             knots = getattr(term, "edge_knots_", None)
-            state.append(None if knots is None else np.asarray(knots).tolist())
+            n_splines = getattr(term, "n_splines", None)
+            state.append(
+                {
+                    "edge_knots": (
+                        None if knots is None else np.asarray(knots).tolist()
+                    ),
+                    "n_splines": None if n_splines is None else int(n_splines),
+                }
+            )
     return state
 
 
@@ -133,18 +146,20 @@ def _collect_sum_to_zero(terms):
         if hasattr(term, "_terms"):
             own = getattr(term, "_sum_to_zero_Z_", None)
             if own is None:
-                state.append(None)
+                own_state = None
             else:
                 own_c = own.tocsc()
-                state.append(
-                    {
-                        "shape": [int(own_c.shape[0]), int(own_c.shape[1])],
-                        "data": own_c.data.tolist(),
-                        "indices": own_c.indices.tolist(),
-                        "indptr": own_c.indptr.tolist(),
-                    }
-                )
-            state.append(_collect_sum_to_zero(term._terms))
+                own_state = {
+                    "shape": [int(own_c.shape[0]), int(own_c.shape[1])],
+                    "data": own_c.data.tolist(),
+                    "indices": own_c.indices.tolist(),
+                    "indptr": own_c.indptr.tolist(),
+                }
+            # ONE element per term: the tensor's own transform plus its
+            # marginals' states
+            state.append(
+                {"own": own_state, "marginals": _collect_sum_to_zero(term._terms)}
+            )
         else:
             Z = getattr(term, "_sum_to_zero_Z_", None)
             if Z is None:
@@ -168,8 +183,10 @@ def _restore_sum_to_zero(terms, state):
     Tensor transforms re-suppress their marginals (compile-time flag)."""
     for term, Z in zip(terms, state, strict=True):
         if hasattr(term, "_terms"):
-            if Z is not None:
-                own_state, marginal_state = Z
+            if Z is None:
+                continue
+            own_state = Z["own"]
+            if own_state is not None:
                 arr = _triplets_to_csc(own_state)
                 expected = (term._raw_coef_size(), term._raw_coef_size() - 1)
                 if arr.shape != expected:
@@ -179,9 +196,13 @@ def _restore_sum_to_zero(terms, state):
                         f"{term._raw_coef_size()}"
                     )
                 term._sum_to_zero_Z_ = arr
-                for t in term._terms:
-                    t._suppress_sum_to_zero = True
-            _restore_sum_to_zero(term._terms, Z[-1] if Z is not None else None)
+            # the saved coefficients use the tensor's compiled layout:
+            # re-suppress the marginals regardless (the raw basis was
+            # saved for every transformed tensor, and no-transform
+            # tensors saved raw marginals too)
+            for t in term._terms:
+                t._suppress_sum_to_zero = True
+            _restore_sum_to_zero(term._terms, Z["marginals"])
         elif Z is not None:
             arr = _triplets_to_csc(Z)
             expected = (term._raw_coef_size(), term._raw_coef_size() - 1)
@@ -206,10 +227,18 @@ def _triplets_to_csc(state):
 
 
 def _restore_knots(terms, state):
-    """Assign saved compiled edge knots back onto (reconstructed) terms."""
+    """Assign saved compiled edge knots and data-derived n_splines back
+    onto (reconstructed) terms. Legacy archives carrying bare knot
+    lists are handled for backwards compatibility."""
     for term, knots in zip(terms, state, strict=True):
         if hasattr(term, "_terms"):
             _restore_knots(term._terms, knots)
+            continue
+        if isinstance(knots, dict):
+            if knots.get("edge_knots") is not None:
+                term.edge_knots_ = np.asarray(knots["edge_knots"])
+            if knots.get("n_splines") is not None:
+                term.n_splines = int(knots["n_splines"])
         elif knots is not None:
             term.edge_knots_ = np.asarray(knots)
 

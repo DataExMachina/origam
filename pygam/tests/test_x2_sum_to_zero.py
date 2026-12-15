@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from pathlib import Path
 
-from pygam import LinearGAM, f, l, s
+from pygam import LinearGAM, f, l, s, te
 from pygam.datasets import wage
 
 _X2_REFERENCE = Path(__file__).parent / "data" / "x2_prediction_reference.npz"
@@ -86,14 +86,13 @@ def test_intercept_is_testable():
 
 def test_tensor_full_rank_and_mixed_constraints():
     """Tensor-path gates: (a) a te() model matrix is full rank (the
-    marginal transforms compose through the kron); (b) a tensor with a
-    constrained marginal keeps ALL marginals on the raw basis (the
-    per-fiber violation masks are sign-sensitive and broke under the
-    sign-mixed reduced coefficients of the transformed siblings -
-    measured R2 collapse 0.0024 on the hepatitis fixture); the
-    monotonicity of the constrained marginal is still enforced, not
-    flipped: on decreasing data the fitted surface must not increase
-    along the constrained axis."""
+    tensor-level constraint removes exactly the constant direction,
+    preserving the main effects); (b) a tensor with a constrained
+    marginal keeps ALL marginals on the raw basis (structural: the
+    suppression flags set, no marginal transforms) and the constrained
+    marginal's monotonicity is enforced across the whole x0 domain (the
+    round-1 per-marginal flip was pivot-dependent - a single x0 slice
+    missed it ~50% of the time)."""
     from pygam import te
 
     rng = np.random.default_rng(9)
@@ -109,13 +108,24 @@ def test_tensor_full_rank_and_mixed_constraints():
     gam_c = LinearGAM(
         te(s(0, n_splines=6), s(1, n_splines=6, constraints="monotonic_dec"))
     ).fit(X, y)
-    grid = np.linspace(0, 1, 40)
-    G = np.column_stack([np.full(40, 0.5), grid])
-    diffs = np.diff(gam_c.predict(G))
-    assert (diffs <= 1e-6).all(), (
-        "the constrained marginal's monotonicity is violated/flipped: "
-        f"max increase {diffs.max():.3g}"
-    )
+    tensor_term = gam_c.terms[0]
+    for marginal in tensor_term._terms:
+        assert getattr(marginal, "_suppress_sum_to_zero", False) is True, (
+            "the tensor's marginals must stay on the raw basis"
+        )
+        assert not hasattr(marginal, "_sum_to_zero_Z_"), (
+            "a marginal inside a constrained tensor must not carry its "
+            "own transform"
+        )
+    assert getattr(tensor_term, "_sum_to_zero_Z_", None) is not None
+
+    for x0 in (0.1, 0.3, 0.5, 0.7, 0.9):
+        G = np.column_stack([np.full(40, x0), np.linspace(0, 1, 40)])
+        diffs = np.diff(gam_c.predict(G))
+        assert (diffs <= 1e-6).all(), (
+            f"monotonicity violated/flipped at x0={x0}: max increase "
+            f"{diffs.max():.3g}"
+        )
 
 
 def test_by_term_keeps_full_basis():
@@ -127,3 +137,31 @@ def test_by_term_keeps_full_basis():
     y = X[:, 1] * np.sin(2 * np.pi * X[:, 0]) + rng.normal(0, 0.2, 200)
     gam = LinearGAM(s(0, by=1, n_splines=10)).fit(X, y)
     assert gam.terms[0].n_coefs == 10, "by-term basis was sum-to-zero reduced"
+
+
+def test_save_load_roundtrips_preserve_transforms(tmp_path):
+    """The persisted transforms must round-trip: a spline model, a
+    tensor model, a tensor with a linear marginal (no transform - the
+    kron is already identified), and a spline+factor model. Predictions
+    before/after must be identical (coef-dim mismatches or missing
+    transforms would shift or raise)."""
+    rng = np.random.default_rng(14)
+    n = 150
+    X = np.column_stack(
+        [rng.uniform(0, 1, n), rng.integers(0, 3, n).astype(float)]
+    )
+    y = np.sin(2 * np.pi * X[:, 0]) + 0.3 * X[:, 1] + rng.normal(0, 0.3, n)
+
+    models = [
+        LinearGAM(s(0, n_splines=8)).fit(X, y),
+        LinearGAM(te(0, 1, n_splines=[6, 5])).fit(X, y),
+        LinearGAM(te(s(0, n_splines=6), l(1))).fit(X, y),
+        LinearGAM(s(0, n_splines=6) + f(1)).fit(X, y),
+    ]
+    for i, gam in enumerate(models):
+        path = tmp_path / f"model_{i}.gam"
+        gam.save(path)
+        loaded = type(gam).load(path)
+        assert np.allclose(loaded.predict(X), gam.predict(X), atol=1e-10), (
+            f"round-trip predictions diverged for model {i}"
+        )
