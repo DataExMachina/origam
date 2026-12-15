@@ -1503,6 +1503,7 @@ class GAM(Core, MetaTermMixin):
         - GCV: generalized cross-validation
             or
         - UBRE: Un-Biased Risk Estimator
+        - REML: Wood (2011) restricted maximum likelihood criterion
         - n_samples: number of samples used in estimation
 
         Parameters
@@ -1553,6 +1554,12 @@ class GAM(Core, MetaTermMixin):
         self.statistics_["deviance"] = self.distribution.deviance(
             y=y, mu=mu, weights=weights
         ).sum()
+        self.statistics_["REML"] = self._estimate_REML(
+            modelmat=modelmat,
+            weights=weights,
+            deviance=self.statistics_["deviance"],
+            scale=self.statistics_["scale"],
+        )
         self.statistics_["p_values"] = self._estimate_p_values()
 
     def _estimate_AIC(self, y, mu, weights=None):
@@ -1651,6 +1658,72 @@ class GAM(Core, MetaTermMixin):
         r2["McFadden_adj"] = 1.0 - (full_ll - self.statistics_["edof"]) / null_ll
 
         return r2
+
+    def _estimate_REML(self, modelmat, weights, deviance, scale):
+        """Wood (2011) REML criterion for the penalized likelihood.
+
+        The penalty eigendecomposition splits the coefficients into the
+        fixed (null) block delta and the penalized block alpha; the
+        criterion is the mixed-model Laplace marginal likelihood with
+        delta profiled out (matrix determinant lemma):
+
+            V = D(beta) + beta'P beta + log|N_pp + Lambda|
+                - log|Lambda| + log|Schur_delta|
+
+        with D the deviance data part at phi = 1 (pyGAM's statistics
+        deviance is scaled by the estimated phi; the lambda-independent
+        saturated log-likelihood constant is dropped) and Schur_delta the
+        fixed block's information after profiling out the penalized
+        block. By
+        the block-determinant identity this equals the compact
+        pseudo-determinant form actually computed:
+
+            V = D(beta) + beta'P beta + log|A| - log|Lambda_+|
+
+        with A = N + P and |Lambda_+| the product of the penalty's
+        positive eigenvalues. Limit checks: an all-fixed model reduces
+        to the classic Gaussian REML (-2 l + log|X'X|); a
+        fully-penalized model to the Laplace marginal (-2 l + beta'P
+        beta + log|A| - log|P|).
+
+        Returns
+        -------
+        reml : float
+        """
+        n = modelmat.shape[0]
+        if weights is None:
+            weights = np.ones(n)
+        weights = np.asarray(weights, dtype=float).ravel()
+        if np.any(weights < 0):
+            raise ValueError("weights must be non-negative for the REML statistic")
+        W = sp.sparse.diags(weights)
+        N = sp.sparse.csc_array(modelmat.T @ (W @ modelmat))
+
+        P = sp.sparse.csc_array(self._P())
+        Pd = np.asarray(P.todense())
+        coef = np.asarray(self.coef_).ravel()
+        beta_P_beta = float(coef @ (Pd @ coef))
+
+        A = np.asarray((N + P).todense())
+        p_vals = np.linalg.eigvalsh(Pd)
+        p_max = p_vals.max()
+        if p_max > 0:
+            Lam = p_vals[p_vals > 1e-10 * p_max]
+        else:
+            Lam = p_vals[:0]  # exactly unpenalized: no Occam term
+
+        sign, logdet_A = np.linalg.slogdet(A)
+        # pyGAM's statistics deviance is scaled by the estimated phi
+        # (= scale**2 for Gaussian); the criterion uses the phi = 1
+        # convention, for which the determinant terms are derived
+        data_part = deviance * scale**2
+        reml = data_part + beta_P_beta + logdet_A - np.log(Lam).sum()
+        if sign <= 0 or not np.isfinite(reml):
+            # fail closed for a minimization criterion without killing
+            # the fit: rank-deficient designs keep finite statistics
+            # elsewhere (svd-mask convention)
+            return np.inf
+        return reml
 
     def _estimate_GCV_UBRE(
         self, X=None, y=None, modelmat=None, gamma=1.4, add_scale=True, weights=None
