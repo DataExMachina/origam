@@ -17,10 +17,15 @@ reduce to the classic known-scale Gaussian REML data part
 (D + beta'P beta + log|A| - log|P|).
 """
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from pygam import LinearGAM, f, l, s
+
+_MGCV_DIR = Path(__file__).parent / "data"
 
 
 def _signal_fixture(seed=31, n=250):
@@ -31,6 +36,54 @@ def _signal_fixture(seed=31, n=250):
     X = rng.uniform(0, 1, (n, 1))
     y = np.sin(2 * np.pi * X[:, 0]) + rng.normal(0, 0.05, n)
     return X, y
+
+
+def test_reml_oracle_weak_spline():
+    """RED-3 (oracle, weak spline): the REML-selected edof does not
+    exceed mgcv's method="REML" edf by more than 2 (one-sided: mgcv's
+    optimum sits near the ~1-dof floor, so only over-smoothing is
+    diagnostic)."""
+    oracle = json.loads(
+        (_MGCV_DIR / "mgcv_oracle_fixture.json").read_text()
+    )["reml_weak_spline"]
+    data = np.genfromtxt(_MGCV_DIR / "weak_spline_fixture.csv", delimiter=",", names=True)
+    X = data["x"][:, None]
+    y = data["y"]
+    scores = []
+    for lam in np.logspace(-3, 5, 9):
+        gam = LinearGAM(s(0, n_splines=25, lam=float(lam))).fit(X, y)
+        scores.append((gam.statistics_["REML"], gam.statistics_["edof"]))
+    best = min(scores, key=lambda t: t[0])
+    assert best[1] <= oracle["edf"] + 2.0, (best, oracle)
+
+
+def test_reml_oracle_two_penalty():
+    """RED-3 (oracle, two penalties): the REML argmin over a per-term
+    lambda grid selects a much smaller penalty for the wiggly truth
+    than for the smooth one, matching mgcv's method="REML" sp ordering
+    (sp_wiggly ~ 5e-4 << sp_smooth ~ 0.24) and total edf band."""
+    oracle = json.loads(
+        (_MGCV_DIR / "mgcv_oracle_fixture.json").read_text()
+    )["reml_two_penalty"]
+    data = np.genfromtxt(_MGCV_DIR / "two_penalty_fixture.csv", delimiter=",", names=True)
+    X = np.column_stack([data["x1"], data["x2"]])
+    y = data["y"]
+    lams = [1e-3, 1e-2, 1e-1, 1.0, 10.0, 100.0]
+    best = None
+    for l1 in lams:
+        for l2 in lams:
+            gam = LinearGAM(
+                s(0, n_splines=25, lam=l1) + s(1, n_splines=25, lam=l2)
+            ).fit(X, y)
+            cand = (gam.statistics_["REML"], l1, l2, gam.statistics_["edof"])
+            if best is None or cand[0] < best[0]:
+                best = cand
+    _, l1, l2, edof = best
+    assert l1 < l2, (l1, l2, oracle)  # wiggly truth needs less penalty
+    assert abs(edof - (oracle["edf_wiggly"] + oracle["edf_smooth"])) <= 8.0, (
+        edof,
+        oracle,
+    )
 
 
 def test_reml_reduces_to_classic_gaussian_reml_for_all_fixed():

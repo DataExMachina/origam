@@ -4,7 +4,8 @@
 # it generates the fixture data with a frozen seed, fits the reference
 # models with mgcv, and writes
 #   - mgcv_oracle_fixture.json  (the committed oracle: p-values + edf)
-#   - factor_fixture.csv / spline_fixture.csv  (the exact data used)
+#   - factor_fixture.csv / spline_fixture.csv / weak_spline_fixture.csv
+#     / two_penalty_fixture.csv  (the exact data used)
 # into its own directory (or the directory given as the first argument).
 #
 # Run once from the repository root:
@@ -113,6 +114,43 @@ write.csv(
   row.names = FALSE
 )
 
+## Fixture D/E: REML oracle (X3, #70/#192) --------------------------------
+## method="REML" - mgcv's likelihood-based smoothing selection, the
+## black-box arbiter for the pyGAM REML statistic. Fixture D re-uses
+## the weak-spline draw above (set.seed(2026)); fixture E is two
+## smoothers with distinct true roughness so per-penalty selection is
+## observable: a wiggly truth on x1, a smooth one on x2.
+set.seed(2027)
+n_e <- 300
+x1_e <- runif(n_e)
+x2_e <- runif(n_e)
+y_e <- sin(6 * pi * x1_e) + 0.3 * sin(2 * pi * x2_e) + rnorm(n_e, 0, 0.4)
+d_e <- data.frame(y = y_e, x1 = x1_e, x2 = x2_e)
+
+g_d <- mgcv::gam(y ~ s(x, k = 25), data = d_c, method = "REML")
+st_d <- summary(g_d)$s.table
+reml_edf_weak <- st_d[1, "edf"]
+reml_sp_weak <- g_d$sp[1]
+
+g_e <- mgcv::gam(y ~ s(x1, k = 25) + s(x2, k = 25), data = d_e, method = "REML")
+st_e <- summary(g_e)$s.table
+reml_edf_wiggly <- st_e[1, "edf"]
+reml_sp_wiggly <- g_e$sp[1]
+reml_edf_smooth <- st_e[2, "edf"]
+reml_sp_smooth <- g_e$sp[2]
+
+stopifnot(
+  !is.na(reml_edf_weak), !is.na(reml_sp_weak),
+  !is.na(reml_edf_wiggly), !is.na(reml_edf_smooth),
+  reml_edf_wiggly > reml_edf_smooth
+)
+
+write.csv(
+  data.frame(x1 = x1_e, x2 = x2_e, y = y_e),
+  file.path(out_dir, "two_penalty_fixture.csv"),
+  row.names = FALSE
+)
+
 json <- c(
   "{",
   sprintf('  "r_version": "%s",', paste(R.version$major, R.version$minor, sep = ".")),
@@ -139,7 +177,15 @@ json <- c(
     }, character(1)),
     collapse = ",\n"
   ),
-  "  ]}",
+  "  ]},",
+  sprintf(
+    '  "reml_weak_spline": {"edf": %.6g, "sp": %.6g},',
+    reml_edf_weak, reml_sp_weak
+  ),
+  sprintf(
+    '  "reml_two_penalty": {"edf_wiggly": %.6g, "sp_wiggly": %.6g, "edf_smooth": %.6g, "sp_smooth": %.6g}',
+    reml_edf_wiggly, reml_sp_wiggly, reml_edf_smooth, reml_sp_smooth
+  ),
   "}"
 )
 writeLines(json, file.path(out_dir, "mgcv_oracle_fixture.json"))
