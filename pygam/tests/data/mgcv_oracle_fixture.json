@@ -11,5 +11,7 @@
     {"sp": 0.001, "edf": 16.2782, "p_value": 0.1887329637},
     {"sp": 0.01, "edf": 9.8255, "p_value": 0.1896679199},
     {"sp": 0.1, "edf": 5.60945, "p_value": 0.1721533719}
-  ]}
+  ]},
+  "reml_weak_spline": {"edf": 1.00283, "sp": 5530.03},
+  "reml_two_penalty": {"edf_wiggly": 17.9735, "sp_wiggly": 0.000473215, "edf_smooth": 5.52464, "sp_smooth": 0.237359}
 }
