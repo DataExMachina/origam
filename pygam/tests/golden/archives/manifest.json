@@ -1,6 +1,6 @@
 {
-  "created": "2026-12-15T20:43:15.331205+00:00",
-  "git_sha": "592b8ceb5c4be6eb7cfa9279585dcb0615209136",
+  "created": "2026-12-15T22:02:03.023637+00:00",
+  "git_sha": "81bd309bac438f700672ef8f66f3b0198fc0a80a",
   "python": "3.13.7",
   "numpy": "2.5.5",
   "scipy": "1.16.3",
@@ -60,7 +60,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0061
+      "fit_seconds": 0.0056
     },
     {
       "name": "normal_log_link",
@@ -113,7 +113,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0079
+      "fit_seconds": 0.0073
     },
     {
       "name": "logistic_logit",
@@ -166,7 +166,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0084
+      "fit_seconds": 0.0079
     },
     {
       "name": "poisson_log",
@@ -219,7 +219,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0082
+      "fit_seconds": 0.0068
     },
     {
       "name": "poisson_log_exposure",
@@ -272,7 +272,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0073
+      "fit_seconds": 0.007
     },
     {
       "name": "poisson_identity",
@@ -325,7 +325,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0075
+      "fit_seconds": 0.0069
     },
     {
       "name": "gamma_inverse",
@@ -378,7 +378,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0051
+      "fit_seconds": 0.0049
     },
     {
       "name": "gamma_log_link",
@@ -431,7 +431,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0052
+      "fit_seconds": 0.0049
     },
     {
       "name": "invgauss_inverse",
@@ -484,7 +484,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0059
+      "fit_seconds": 0.0055
     },
     {
       "name": "linear_weights",
@@ -537,7 +537,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0049
+      "fit_seconds": 0.0046
     },
     {
       "name": "logistic_weights",
@@ -590,7 +590,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0085
+      "fit_seconds": 0.0076
     },
     {
       "name": "linear_monotonic_inc",
@@ -643,7 +643,7 @@
           "ci": 1e-06
         }
       },
-      "fit_seconds": 0.019
+      "fit_seconds": 0.0144
     },
     {
       "name": "poisson_monotonic_dec",
@@ -696,7 +696,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0146
+      "fit_seconds": 0.0129
     },
     {
       "name": "linear_tensor",
@@ -708,7 +708,7 @@
       "seed": 2065375539,
       "outputs": {
         "coef_": [
-          50
+          64
         ],
         "edof": [],
         "scale": [],
@@ -718,10 +718,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          50
+          64
         ],
         "se": [
-          50
+          64
         ],
         "predictions": [
           50
@@ -749,7 +749,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0074
+      "fit_seconds": 0.0083
     },
     {
       "name": "linear_factor",
@@ -802,7 +802,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0039
+      "fit_seconds": 0.0033
     },
     {
       "name": "poisson_mixed",
@@ -855,7 +855,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.0053
+      "fit_seconds": 0.0046
     },
     {
       "name": "logistic_tensor",
@@ -867,7 +867,7 @@
       "seed": 1060160714,
       "outputs": {
         "coef_": [
-          50
+          64
         ],
         "edof": [],
         "scale": [],
@@ -877,10 +877,10 @@
         "deviance": [],
         "gcv_ubre": [],
         "edof_per_coef": [
-          50
+          64
         ],
         "se": [
-          50
+          64
         ],
         "predictions": [
           50
@@ -908,7 +908,7 @@
           "ci": 1e-07
         }
       },
-      "fit_seconds": 0.011
+      "fit_seconds": 0.0143
     }
   ]
 }

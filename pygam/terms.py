@@ -1164,6 +1164,7 @@ class SplineTerm(Term):
 
         Z = getattr(self, "_sum_to_zero_Z_", None)
         if Z is not None:
+            # splines is sparse here by construction (b_spline_basis)
             splines = splines.dot(Z)
 
         return splines
@@ -1300,17 +1301,13 @@ class FactorTerm(SplineTerm):
         -------
         None
         """
-        super(FactorTerm, self).compile(X)
-
+        # n_splines (the level count) must be set before super().compile:
+        # the sum-to-zero transform is sized by it
         self.n_splines = len(np.unique(dense_col(X[:, self.feature])))
         self.edge_knots_ = gen_edge_knots(
             dense_col(X[:, self.feature]), self.dtype, verbose=verbose
         )
-        # sum-to-zero identifiability (#530, #24): one-hot levels mapped
-        # through the null basis of the constant function's
-        # representation (deviation coding); supersedes the dummy/one-hot
-        # choice
-        self._sum_to_zero_Z_ = self._build_sum_to_zero_Z(X, verbose)
+        super(FactorTerm, self).compile(X, verbose=verbose)
         return self
 
     def build_columns(self, X, verbose=False):
@@ -1657,8 +1654,13 @@ class TensorTerm(SplineTerm, MetaTermMixin):
 
     @property
     def n_coefs(self):
-        """Number of coefficients contributed by the term to the model."""
-        return np.prod([term.n_coefs for term in self._terms])
+        """Number of coefficients contributed by the term to the model.
+
+        With the tensor-level sum-to-zero constraint (#530) one
+        coefficient fewer than the raw kron product."""
+        if getattr(self, "_sum_to_zero_Z_", None) is not None:
+            return int(np.prod([t._raw_coef_size() for t in self._terms])) - 1
+        return int(np.prod([term.n_coefs for term in self._terms]))
 
     def compile(self, X, verbose=False):
         """Method to validate and prepare data-dependent parameters.
@@ -1678,28 +1680,57 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         for term in self._terms:
             term.compile(X, verbose=False)
 
-        # tensor-level coordination (#530): if ANY marginal carries an
-        # effective inequality constraint, ALL marginals keep their raw
-        # basis - the per-fiber violation masks of the constrained
-        # margins are sign-sensitive and break under the sign-mixed
-        # reduced coefficients of the transformed siblings (measured R2
-        # collapse on the hepatitis fixture). Identifiability for such
-        # tensors stays with the X1b Schur safety net.
-        if any(
-            t._has_effective_constraint()
-            for t in self._terms
-            if not t.isintercept
+        # tensor-level sum-to-zero (#530, #24): ONE constraint - the
+        # tensor's own constant direction (the kron of the marginal
+        # constant representations). Per-marginal constraints would
+        # remove the main effects (1 (x) v requires beta_1 = 0 under
+        # them - the te() span must retain additive structure, Wood
+        # 2017 te() semantics), so ALL marginals stay raw and the
+        # tensor conjugates its own penalty/constraints.
+        for t in self._terms:
+            t._suppress_sum_to_zero = True
+            if getattr(t, "_sum_to_zero_Z_", None) is not None:
+                del t._sum_to_zero_Z_
+
+        if self.by is None and all(
+            isinstance(t, SplineTerm) for t in self._terms
         ):
-            for t in self._terms:
-                t._suppress_sum_to_zero = True
-                if getattr(t, "_sum_to_zero_Z_", None) is not None:
-                    del t._sum_to_zero_Z_
+            # every marginal is a partition-of-unity spline family: the
+            # tensor has a constant direction to constrain. A linear
+            # marginal has none (its column is not constant anywhere),
+            # so the tensor is already identified and stays raw.
+            self._sum_to_zero_Z_ = self._build_tensor_sum_to_zero_Z(X)
 
         if self.by is not None and self.by >= X.shape[1]:
             raise ValueError(
                 f"by variable requires feature {self.by}, but X has only {X.shape[1]} dimensions"
             )
         return self
+
+    def _build_tensor_sum_to_zero_Z(self, X):
+        """The tensor-level sum-to-zero transform: the sparse
+        pivot-absorption null basis of the tensor's constant direction
+        - the kron of the marginal constant representations (each
+        marginal's column-sum direction). O(prod(m_i)) memory via the
+        2-nonzero-per-column form."""
+        c_factors = []
+        for term in self._terms:
+            c_i = np.asarray(term._raw_columns(X, verbose=False).sum(axis=0)).ravel()
+            c_i = c_i.astype(float)
+            c_i /= np.linalg.norm(c_i)
+            c_factors.append(c_i)
+        c = c_factors[0]
+        for c_i in c_factors[1:]:
+            c = np.kron(c, c_i)
+        c /= np.linalg.norm(c)
+        m = len(c)
+        p = int(np.argmax(np.abs(c)))
+        Z = sp.sparse.lil_array((m, m - 1))
+        cols = [j for j in range(m) if j != p]
+        for out_j, j in enumerate(cols):
+            Z[j, out_j] = 1.0
+            Z[p, out_j] = -c[j] / c[p]
+        return sp.sparse.csc_array(Z)
 
     def build_columns(self, X, verbose=False):
         """Construct the model matrix columns for the term.
@@ -1724,6 +1755,16 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         if self.by is not None:
             splines *= dense_col(X[:, self.by])[:, np.newaxis]
 
+        Z = getattr(self, "_sum_to_zero_Z_", None)
+        if Z is not None:
+            if sp.sparse.issparse(splines):
+                splines = splines.dot(Z)
+            else:
+                # tensor_product densifies the kron of its marginals;
+                # ndarray.dot(sparse) dispatches to a legacy np.matrix
+                # and breaks the downstream csc conversion
+                splines = splines @ Z.toarray()
+
         return sp.sparse.csc_array(splines)
 
     def build_penalties(self):
@@ -1744,11 +1785,18 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         -------
         P : sparse CSC array containing the model penalties in quadratic form
         """
-        P = sp.sparse.coo_array((self.n_coefs, self.n_coefs))
+        raw = int(np.prod([t._raw_coef_size() for t in self._terms]))
+        P = sp.sparse.coo_array((raw, raw))
         for i in range(len(self._terms)):
             P += self._build_marginal_penalties(i)
 
-        return sp.sparse.csc_array(P)
+        P = sp.sparse.csc_array(P)
+        Z = getattr(self, "_sum_to_zero_Z_", None)
+        if Z is not None:
+            # the tensor-level sum-to-zero constraint (#530): the raw
+            # kron penalty conjugated into the reduced space
+            P = Z.T.dot(P).dot(Z)
+        return P
 
     def _build_marginal_penalties(self, i):
         for j, term in enumerate(self._terms):
@@ -1756,7 +1804,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             if j == i:
                 P = term.build_penalties()
             else:
-                P = sp.sparse.eye(term.n_coefs)
+                P = sp.sparse.eye(term._raw_coef_size())
 
             # compose with other dimensions
             if j == 0:
@@ -1790,12 +1838,19 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         -------
         C : sparse CSC matrix containing the model constraints in quadratic form
         """
-        C = sp.sparse.csc_array((self.n_coefs, self.n_coefs))
+        Z = getattr(self, "_sum_to_zero_Z_", None)
+        if Z is not None:
+            # the violation masks act on the raw kron coefficients
+            # beta = Z alpha
+            coef = Z.dot(np.asarray(coef).ravel())
+        raw = int(np.prod([t._raw_coef_size() for t in self._terms]))
+        C = sp.sparse.csc_array((raw, raw))
         for i in range(len(self._terms)):
             C += self._build_marginal_constraints(
                 i, coef, constraint_lam, constraint_l2
             )
-
+        if Z is not None:
+            C = Z.T.dot(C).dot(Z)
         return C.tocsc()
 
     def _build_marginal_constraints(self, i, coef, constraint_lam, constraint_l2):
@@ -1831,7 +1886,8 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         rows = []
         cols = []
         for slice_ in self._iterate_marginal_coef_slices(i):
-            # get the slice of coefficient vector
+            # get the slice of the RAW coefficient vector (the violation
+            # masks are defined on the raw kron coefficients)
             coef_slice = coef[slice_]
 
             # build the constraint matrix for current slice

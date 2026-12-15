@@ -126,10 +126,24 @@ def _collect_sum_to_zero(terms):
     high-cardinality factor's m can be huge and data-controlled:
     persisting the dense m x (m-1) matrix would materialize O(m^2)
     memory in save()/load() (measured-class: 50k levels -> ~20 GB);
-    the triplets are O(nnz) = O(m)."""
+    the triplets are O(nnz) = O(m). Tensor terms persist their OWN
+    transform alongside their marginals'."""
     state = []
     for term in terms:
         if hasattr(term, "_terms"):
+            own = getattr(term, "_sum_to_zero_Z_", None)
+            if own is None:
+                state.append(None)
+            else:
+                own_c = own.tocsc()
+                state.append(
+                    {
+                        "shape": [int(own_c.shape[0]), int(own_c.shape[1])],
+                        "data": own_c.data.tolist(),
+                        "indices": own_c.indices.tolist(),
+                        "indptr": own_c.indptr.tolist(),
+                    }
+                )
             state.append(_collect_sum_to_zero(term._terms))
         else:
             Z = getattr(term, "_sum_to_zero_Z_", None)
@@ -150,19 +164,26 @@ def _collect_sum_to_zero(terms):
 
 def _restore_sum_to_zero(terms, state):
     """Assign saved sum-to-zero transforms back onto (reconstructed)
-    terms (#530), validating the shape against the term's raw size."""
+    terms (#530), validating the shape against the term's raw size.
+    Tensor transforms re-suppress their marginals (compile-time flag)."""
     for term, Z in zip(terms, state, strict=True):
         if hasattr(term, "_terms"):
-            _restore_sum_to_zero(term._terms, Z)
+            if Z is not None:
+                own_state, marginal_state = Z
+                arr = _triplets_to_csc(own_state)
+                expected = (term._raw_coef_size(), term._raw_coef_size() - 1)
+                if arr.shape != expected:
+                    raise ValueError(
+                        f"archive is inconsistent: sum-to-zero transform "
+                        f"shape {arr.shape} for a term with raw size "
+                        f"{term._raw_coef_size()}"
+                    )
+                term._sum_to_zero_Z_ = arr
+                for t in term._terms:
+                    t._suppress_sum_to_zero = True
+            _restore_sum_to_zero(term._terms, Z[-1] if Z is not None else None)
         elif Z is not None:
-            arr = sp.sparse.csc_array(
-                (
-                    np.asarray(Z["data"]),
-                    np.asarray(Z["indices"]),
-                    np.asarray(Z["indptr"]),
-                ),
-                shape=tuple(Z["shape"]),
-            )
+            arr = _triplets_to_csc(Z)
             expected = (term._raw_coef_size(), term._raw_coef_size() - 1)
             if arr.shape != expected:
                 raise ValueError(
@@ -171,6 +192,17 @@ def _restore_sum_to_zero(terms, state):
                     f"{term._raw_coef_size()}"
                 )
             term._sum_to_zero_Z_ = arr
+
+
+def _triplets_to_csc(state):
+    return sp.sparse.csc_array(
+        (
+            np.asarray(state["data"]),
+            np.asarray(state["indices"]),
+            np.asarray(state["indptr"]),
+        ),
+        shape=tuple(state["shape"]),
+    )
 
 
 def _restore_knots(terms, state):
