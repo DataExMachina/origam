@@ -120,6 +120,9 @@ def test_OOM_large_penalty_matrices_regression(wage_X_y):
         # https://github.com/dswah/pyGAM/issues/294 failed with 100k features, try with 1M
         # tensor splines tried to build a dense penalty matrix, then cast to sparse
         gam = LinearGAM(te(0, 1, n_splines=[1000, 1000]))
+        # the sum-to-zero transform (#530) is compile-time state: the
+        # real path always compiles before building penalties
+        gam.terms[0].compile(X)
         gam.terms[0].build_penalties()
     except MemoryError as e:
         pytest.fail(f"Out of Memory: {str(e)}")
@@ -147,6 +150,7 @@ def test_OOM_large_constraint_matrices_regression(wage_X_y):
 
     # explicitly build constraints avoiding dense matrices
     try:
+        gam.terms[0].compile(X)
         gam.terms[0].build_constraints(
             coef=np.arange(gam.terms[0].n_coefs),
             constraint_lam=1.0,

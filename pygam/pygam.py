@@ -107,22 +107,143 @@ def _jsonable(value):
 
 
 def _collect_knots(terms):
-    """Collect per-term compiled edge knots (None where absent), recursively."""
+    """Collect per-term compiled edge knots and data-derived n_splines,
+    recursively.
+
+    n_splines is data-derived for factor terms (the level count) and
+    must be restored for the coefficient layout to match the saved
+    coefficients."""
     state = []
     for term in terms:
         if hasattr(term, "_terms"):
             state.append(_collect_knots(term._terms))
         else:
             knots = getattr(term, "edge_knots_", None)
-            state.append(None if knots is None else np.asarray(knots).tolist())
+            n_splines = getattr(term, "n_splines", None)
+            state.append(
+                {
+                    "edge_knots": (
+                        None if knots is None else np.asarray(knots).tolist()
+                    ),
+                    "n_splines": None if n_splines is None else int(n_splines),
+                }
+            )
     return state
 
 
+def _collect_sum_to_zero(terms):
+    """Collect per-term compiled sum-to-zero transforms as sparse
+    triplets (None where absent), recursively (#530).
+
+    The transform has exactly two nonzeros per column, but a
+    high-cardinality factor's m can be huge and data-controlled:
+    persisting the dense m x (m-1) matrix would materialize O(m^2)
+    memory in save()/load() (measured-class: 50k levels -> ~20 GB);
+    the triplets are O(nnz) = O(m). Tensor terms persist their OWN
+    transform alongside their marginals'."""
+    state = []
+    for term in terms:
+        if hasattr(term, "_terms"):
+            own = getattr(term, "_sum_to_zero_Z_", None)
+            if own is None:
+                own_state = None
+            else:
+                own_c = own.tocsc()
+                own_state = {
+                    "shape": [int(own_c.shape[0]), int(own_c.shape[1])],
+                    "data": own_c.data.tolist(),
+                    "indices": own_c.indices.tolist(),
+                    "indptr": own_c.indptr.tolist(),
+                }
+            # ONE element per term: the tensor's own transform plus its
+            # marginals' states
+            state.append(
+                {"own": own_state, "marginals": _collect_sum_to_zero(term._terms)}
+            )
+        else:
+            Z = getattr(term, "_sum_to_zero_Z_", None)
+            if Z is None:
+                state.append(None)
+                continue
+            Zc = Z.tocsc()
+            state.append(
+                {
+                    "shape": [int(Zc.shape[0]), int(Zc.shape[1])],
+                    "data": Zc.data.tolist(),
+                    "indices": Zc.indices.tolist(),
+                    "indptr": Zc.indptr.tolist(),
+                }
+            )
+    return state
+
+
+def _restore_sum_to_zero(terms, state):
+    """Assign saved sum-to-zero transforms back onto (reconstructed)
+    terms (#530), validating the shape against the term's raw size.
+    Tensor transforms re-suppress their marginals (compile-time flag);
+    marginal transforms under a tensor transform are rejected - fit-time
+    compile guarantees that state unreachable, and honoring it would
+    misalign the coefficient layout."""
+    for term, Z in zip(terms, state, strict=True):
+        if hasattr(term, "_terms"):
+            if Z is None:
+                continue
+            own_state = Z["own"]
+            if own_state is not None:
+                term._sum_to_zero_Z_ = _triplets_to_csc(
+                    own_state, (term._raw_coef_size(), term._raw_coef_size() - 1)
+                )
+            for t in term._terms:
+                t._suppress_sum_to_zero = True
+            _restore_marginal_sum_to_zero(term, Z["marginals"])
+        elif Z is not None:
+            term._sum_to_zero_Z_ = _triplets_to_csc(
+                Z, (term._raw_coef_size(), term._raw_coef_size() - 1)
+            )
+
+
+def _restore_marginal_sum_to_zero(tensor_term, marginal_states):
+    """Restore the marginals' own transforms of a tensor, rejecting any
+    marginal transform (fit-time compile guarantees marginals of a
+    transformed tensor are suppressed and Z-free)."""
+    for t, ms in zip(tensor_term._terms, marginal_states, strict=True):
+        if ms is not None:
+            raise ValueError(
+                "archive is inconsistent: a marginal sum-to-zero "
+                "transform under a tensor-level transform"
+            )
+
+
+def _triplets_to_csc(state, expected_shape):
+    arr = sp.sparse.csc_array(
+        (
+            np.asarray(state["data"]),
+            np.asarray(state["indices"]),
+            np.asarray(state["indptr"]),
+        ),
+        shape=tuple(state["shape"]),
+    )
+    if arr.shape != tuple(expected_shape):
+        raise ValueError(
+            f"archive is inconsistent: sum-to-zero transform shape "
+            f"{arr.shape} for expected {tuple(expected_shape)}"
+        )
+    return arr
+
+
 def _restore_knots(terms, state):
-    """Assign saved compiled edge knots back onto (reconstructed) terms."""
+    """Assign saved compiled edge knots and data-derived n_splines back
+    onto (reconstructed) terms. Legacy archives carrying bare knot
+    lists are handled for backwards compatibility."""
     for term, knots in zip(terms, state, strict=True):
         if hasattr(term, "_terms"):
             _restore_knots(term._terms, knots)
+            continue
+        if isinstance(knots, dict):
+            if knots.get("edge_knots") is not None:
+                term.edge_knots_ = np.asarray(knots["edge_knots"])
+            if knots.get("n_splines") is not None:
+                term.n_splines = int(knots["n_splines"])
         elif knots is not None:
             term.edge_knots_ = np.asarray(knots)
 
@@ -2189,11 +2310,6 @@ class GAM(Core, MetaTermMixin):
         print("Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
         print()
         print(
-            "WARNING: Fitting splines and a linear function to a feature introduces a model identifiability problem\n"  # noqa: E501
-            "         which can cause p-values to appear significant when they are not."
-        )
-        print()
-        print(
             "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
             "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
             "         are typically lower than they should be, meaning that the tests reject the null too readily."  # noqa: E501
@@ -2944,6 +3060,7 @@ class GAM(Core, MetaTermMixin):
             ),
             "terms": _jsonable(self.terms.info),
             "term_knots": _jsonable(_collect_knots(self.terms)),
+            "term_sum_to_zero": _jsonable(_collect_sum_to_zero(self.terms)),
             "statistics": statistics,
         }
 
@@ -2995,6 +3112,7 @@ class GAM(Core, MetaTermMixin):
             class_name = meta["class"]
             classes_meta = meta["classes_"]
             term_knots = meta["term_knots"]
+            term_stz = meta.get("term_sum_to_zero")
             statistics_meta = meta["statistics"]
             params = meta["params"]
         except (KeyError, TypeError) as error:
@@ -3033,6 +3151,8 @@ class GAM(Core, MetaTermMixin):
             # compiled knots belong to the working copy only: _terms_init
             # stays the pristine constructor spec built above
             _restore_knots(gam.terms, term_knots)
+            if term_stz is not None:
+                _restore_sum_to_zero(gam.terms, term_stz)
             gam.distribution = distribution
             gam.link = link
             gam._validate_params()
