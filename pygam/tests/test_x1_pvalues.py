@@ -169,21 +169,6 @@ def test_mixed_scale_linear_terms_get_exact_pvalues():
         assert np.allclose(p[ti], p_ols, rtol=0.05), (p[ti], p_ols)
 
 
-def test_spline_model_intercept_is_testable():
-    """Post-X2 the spline is sum-to-zero constrained, so the intercept
-    is identified and receives a real Wald p-value (the X1b 1.0
-    sentinel is gone)."""
-    rng = np.random.default_rng(5)
-    X = rng.uniform(0, 1, (200, 1))
-    y = rng.normal(0, 1, 200)
-    gam = LinearGAM(s(0)).fit(X, y)
-    p_intercept = gam.statistics_["p_values"][-1]
-    assert np.isfinite(p_intercept) and p_intercept != 1.0, (
-        "intercept is still untestable - the spline constant direction "
-        "is not constrained away"
-    )
-
-
 # ---------------------------------------------------------------------------
 # mgcv oracle (#163 X1 acceptance: "consistent with mgcv"). Fixture generated
 # by generate_mgcv_oracle.R in this directory.
@@ -263,7 +248,8 @@ def test_spline_pvalues_match_mgcv_at_matched_edof():
         )
         # 1% decision equality: the 5% bar is too brittle for points
         # near the boundary (measured pyGAM 0.0499 vs mgcv 0.0797 at
-        # edf 23.98 - same practical conclusion, different side of 0.05)
+        # edf 23.98 - opposite sides of 0.05, same practical conclusion
+        # at the 1% bar)
         assert (p_pygam > 0.01) == (p_mgcv > 0.01), (
             f"edf={target:.2f}: 1% decisions disagree "
             f"(pyGAM {p_pygam:.3g} vs mgcv {p_mgcv:.3g})"

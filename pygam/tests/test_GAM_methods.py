@@ -147,7 +147,7 @@ def test_conf_intervals_ordered(mcycle_X_y, mcycle_gam):
 
 def test_summary_returns_12_lines(mcycle_gam):
     """
-    check that the summary method works and returns 24 lines like:
+    check that the summary method works and returns 21 lines like:
 
     LinearGAM
     =============================================== ==========================================================

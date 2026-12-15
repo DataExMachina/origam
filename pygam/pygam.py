@@ -119,26 +119,58 @@ def _collect_knots(terms):
 
 
 def _collect_sum_to_zero(terms):
-    """Collect per-term compiled sum-to-zero transforms (None where
-    absent), recursively (#530)."""
+    """Collect per-term compiled sum-to-zero transforms as sparse
+    triplets (None where absent), recursively (#530).
+
+    The transform has exactly two nonzeros per column, but a
+    high-cardinality factor's m can be huge and data-controlled:
+    persisting the dense m x (m-1) matrix would materialize O(m^2)
+    memory in save()/load() (measured-class: 50k levels -> ~20 GB);
+    the triplets are O(nnz) = O(m)."""
     state = []
     for term in terms:
         if hasattr(term, "_terms"):
             state.append(_collect_sum_to_zero(term._terms))
         else:
             Z = getattr(term, "_sum_to_zero_Z_", None)
-            state.append(None if Z is None else np.asarray(Z.todense()).tolist())
+            if Z is None:
+                state.append(None)
+                continue
+            Zc = Z.tocsc()
+            state.append(
+                {
+                    "shape": [int(Zc.shape[0]), int(Zc.shape[1])],
+                    "data": Zc.data.tolist(),
+                    "indices": Zc.indices.tolist(),
+                    "indptr": Zc.indptr.tolist(),
+                }
+            )
     return state
 
 
 def _restore_sum_to_zero(terms, state):
     """Assign saved sum-to-zero transforms back onto (reconstructed)
-    terms (#530)."""
+    terms (#530), validating the shape against the term's raw size."""
     for term, Z in zip(terms, state, strict=True):
         if hasattr(term, "_terms"):
             _restore_sum_to_zero(term._terms, Z)
         elif Z is not None:
-            term._sum_to_zero_Z_ = sp.sparse.csc_array(np.asarray(Z))
+            arr = sp.sparse.csc_array(
+                (
+                    np.asarray(Z["data"]),
+                    np.asarray(Z["indices"]),
+                    np.asarray(Z["indptr"]),
+                ),
+                shape=tuple(Z["shape"]),
+            )
+            expected = (term._raw_coef_size(), term._raw_coef_size() - 1)
+            if arr.shape != expected:
+                raise ValueError(
+                    f"archive is inconsistent: sum-to-zero transform "
+                    f"shape {arr.shape} for a term with raw size "
+                    f"{term._raw_coef_size()}"
+                )
+            term._sum_to_zero_Z_ = arr
 
 
 def _restore_knots(terms, state):

@@ -71,13 +71,15 @@ def test_confidence_intervals_memory_bound():
 
     Old path allocated ~2 n x m dense arrays per sample (the product
     plus a second toarray, ~3000 B/sample); dropping the toarray must
-    keep the per-sample slope well under a densified path (~10000).
+    keep the per-sample slope well under a densified path.
 
     X2 note: the sum-to-zero reparametrization (#530) unions each
     spline column's support with its pivot column's, roughly doubling
-    the transformed block's nnz (~1005 -> ~2005 nnz/col on this
-    fixture); the bound is recalibrated to 3100 B/sample accordingly -
-    still 3x under a densified path.
+    the transformed block's per-term nnz (mechanism: a cubic column
+    spans ~4 knot intervals, the union with the pivot ~7); the bound is
+    4000 B/sample - the honest X2 cost measures ~3000 (>1.3x headroom)
+    while a #575 densification recurrence would add another ~3000
+    (~6000 total, 1.5x above the bound and caught).
     """
     rng = np.random.default_rng(0)
     peaks = {}
@@ -92,7 +94,7 @@ def test_confidence_intervals_memory_bound():
         peaks[n] = peak
 
     slope = (peaks[100_000] - peaks[60_000]) / 40_000
-    assert slope < 3100, f"confidence_intervals memory slope is {slope:.0f} B/sample"
+    assert slope < 4000, f"confidence_intervals memory slope is {slope:.0f} B/sample"
 
 
 def test_golden_pirls_statistics():

@@ -295,6 +295,15 @@ class Term(Core):
         """bool, whether the term has any constraints."""
         return np.not_equal(np.atleast_1d(self.constraints), None).any()
 
+    def _has_effective_constraint(self):
+        """bool: any constraint other than the no-op 'none' (#530).
+
+        'none' is an explicit no-constraint and must not suppress the
+        sum-to-zero reparametrization."""
+        return any(
+            c is not None and c != "none" for c in np.atleast_1d(self.constraints)
+        )
+
     @property
     @abstractproperty
     def n_coefs(self):
@@ -1017,9 +1026,23 @@ class SplineTerm(Term):
         confound. Terms with inequality constraints also keep the full
         basis: those stay on the legacy big-lambda penalty hack, whose
         violation masks are defined on the unreduced coefficients."""
-        if self.by is None and not self.hasconstraint:
+        if self._sum_to_zero_eligible():
             return self.n_splines - 1
         return self.n_splines
+
+    def _sum_to_zero_eligible(self):
+        """Whether the term's basis gets the sum-to-zero transform
+        (#530, #24): no by variable, no effective (non-'none')
+        constraint, and no tensor-level suppression - a tensor with any
+        constrained marginal keeps ALL its marginals raw, because the
+        per-fiber violation masks are sign-sensitive and break under
+        the sign-mixed reduced coefficients of the unconstrained
+        siblings (measured R2 collapse on the hepatitis fixture)."""
+        return (
+            self.by is None
+            and not self._has_effective_constraint()
+            and not getattr(self, "_suppress_sum_to_zero", False)
+        )
 
     def _raw_coef_size(self):
         """Coefficient count before the sum-to-zero reduction."""
@@ -1064,7 +1087,7 @@ class SplineTerm(Term):
         # penalties are per-fiber sign-sensitive and break under the
         # sign-mixed reduced coefficients (measured R2 collapse on the
         # hepatitis tensor fixture); they keep the legacy raw basis.
-        if self.by is None and not self.hasconstraint:
+        if self._sum_to_zero_eligible():
             self._sum_to_zero_Z_ = self._build_sum_to_zero_Z(X, verbose)
         return self
 
@@ -1087,7 +1110,13 @@ class SplineTerm(Term):
         (O(nnz), never densifying the raw basis)."""
         c = np.asarray(self._raw_columns(X, verbose=verbose).sum(axis=0)).ravel()
         c = c.astype(float)
-        c /= np.linalg.norm(c)
+        norm = np.linalg.norm(c)
+        if not np.isfinite(norm) or norm == 0.0:
+            raise ValueError(
+                "degenerate sum-to-zero constraint direction: the basis "
+                "columns sum to zero"
+            )
+        c /= norm
         m = len(c)
         p = int(np.argmax(np.abs(c)))
         Z = sp.sparse.lil_array((m, m - 1))
@@ -1179,6 +1208,11 @@ class FactorTerm(SplineTerm):
 
     coding : {'one-hot', 'dummy'} type of contrast encoding to use.
         'one-hot' keeps all columns while 'dummy' drops the first column.
+
+        .. note:: Superseded by the sum-to-zero identifiability
+           constraints (#530): both codings now produce the identical
+           deviation-coded basis with ``n_levels - 1`` coefficients;
+           the kwarg is accepted for API compatibility only.
 
     Attributes
     ----------
@@ -1643,6 +1677,23 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         """
         for term in self._terms:
             term.compile(X, verbose=False)
+
+        # tensor-level coordination (#530): if ANY marginal carries an
+        # effective inequality constraint, ALL marginals keep their raw
+        # basis - the per-fiber violation masks of the constrained
+        # margins are sign-sensitive and break under the sign-mixed
+        # reduced coefficients of the transformed siblings (measured R2
+        # collapse on the hepatitis fixture). Identifiability for such
+        # tensors stays with the X1b Schur safety net.
+        if any(
+            t._has_effective_constraint()
+            for t in self._terms
+            if not t.isintercept
+        ):
+            for t in self._terms:
+                t._suppress_sum_to_zero = True
+                if getattr(t, "_sum_to_zero_Z_", None) is not None:
+                    del t._sum_to_zero_Z_
 
         if self.by is not None and self.by >= X.shape[1]:
             raise ValueError(
