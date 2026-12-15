@@ -375,6 +375,12 @@ class Term(Core):
         Ps = []
         base_matrices = []
         Z = getattr(self, "_sum_to_zero_Z_", None)
+        suppressed = getattr(self, "_suppress_sum_to_zero", False)
+        if Z is not None and suppressed:
+            # unreachable at fit time (compile deletes marginal Zs under
+            # suppression); guarded so a restored inconsistent state
+            # cannot conjugate with the wrong metric
+            Z = None
         # with the transform the penalties act on the original
         # coefficients (beta = Z alpha) and are conjugated below;
         # without it (uncompiled term) everything stays at n_coefs
@@ -444,7 +450,7 @@ class Term(Core):
             return np.array([[0.0]])
 
         Z = getattr(self, "_sum_to_zero_Z_", None)
-        if Z is not None:
+        if Z is not None and not getattr(self, "_suppress_sum_to_zero", False):
             # the reduced coefficients alpha parametrize the original
             # coefficients as beta = Z alpha; the violation masks are
             # defined on beta
@@ -453,6 +459,7 @@ class Term(Core):
         else:
             # uncompiled term: size-consistent with n_coefs
             m_size = self.n_coefs
+            Z = None
 
         Cs = []
         for constraint in self.constraints:
@@ -1033,11 +1040,12 @@ class SplineTerm(Term):
     def _sum_to_zero_eligible(self):
         """Whether the term's basis gets the sum-to-zero transform
         (#530, #24): no by variable, no effective (non-'none')
-        constraint, and no tensor-level suppression - a tensor with any
-        constrained marginal keeps ALL its marginals raw, because the
-        per-fiber violation masks are sign-sensitive and break under
-        the sign-mixed reduced coefficients of the unconstrained
-        siblings (measured R2 collapse on the hepatitis fixture)."""
+        constraint, and no tensor-level suppression - every tensor
+        keeps ALL its marginals raw and carries ONE tensor-level
+        constraint itself (per-marginal constraints would remove the
+        main effects from the tensor span; sign-sensitive per-fiber
+        violation masks break under the sign-mixed reduced
+        coefficients)."""
         return (
             self.by is None
             and not self._has_effective_constraint()
@@ -1168,7 +1176,7 @@ class SplineTerm(Term):
         splines = self._raw_columns(X, verbose=verbose)
 
         Z = getattr(self, "_sum_to_zero_Z_", None)
-        if Z is not None:
+        if Z is not None and not getattr(self, "_suppress_sum_to_zero", False):
             # splines is sparse here by construction (b_spline_basis)
             splines = splines.dot(Z)
 
@@ -1722,12 +1730,17 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         for term in self._terms:
             c_i = np.asarray(term._raw_columns(X, verbose=False).sum(axis=0)).ravel()
             c_i = c_i.astype(float)
-            c_i /= np.linalg.norm(c_i)
+            norm = np.linalg.norm(c_i)
+            if not np.isfinite(norm) or norm == 0.0:
+                raise ValueError(
+                    "degenerate sum-to-zero constraint direction: the "
+                    "basis columns sum to zero"
+                )
+            c_i /= norm
             c_factors.append(c_i)
         c = c_factors[0]
         for c_i in c_factors[1:]:
             c = np.kron(c, c_i)
-        c /= np.linalg.norm(c)
         m = len(c)
         p = int(np.argmax(np.abs(c)))
         Z = sp.sparse.lil_array((m, m - 1))
@@ -1761,7 +1774,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             splines *= dense_col(X[:, self.by])[:, np.newaxis]
 
         Z = getattr(self, "_sum_to_zero_Z_", None)
-        if Z is not None:
+        if Z is not None and not getattr(self, "_suppress_sum_to_zero", False):
             if sp.sparse.issparse(splines):
                 splines = splines.dot(Z)
             else:
@@ -1850,10 +1863,12 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         C : sparse CSC matrix containing the model constraints in quadratic form
         """
         Z = getattr(self, "_sum_to_zero_Z_", None)
-        if Z is not None:
+        if Z is not None and not getattr(self, "_suppress_sum_to_zero", False):
             # the violation masks act on the raw kron coefficients
             # beta = Z alpha
             coef = Z.dot(np.asarray(coef).ravel())
+        else:
+            Z = None
         raw = int(np.prod([t._raw_coef_size() for t in self._terms]))
         C = sp.sparse.csc_array((raw, raw))
         for i in range(len(self._terms)):

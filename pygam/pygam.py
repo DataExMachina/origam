@@ -180,43 +180,42 @@ def _collect_sum_to_zero(terms):
 def _restore_sum_to_zero(terms, state):
     """Assign saved sum-to-zero transforms back onto (reconstructed)
     terms (#530), validating the shape against the term's raw size.
-    Tensor transforms re-suppress their marginals (compile-time flag)."""
+    Tensor transforms re-suppress their marginals (compile-time flag);
+    marginal transforms under a tensor transform are rejected - fit-time
+    compile guarantees that state unreachable, and honoring it would
+    misalign the coefficient layout."""
     for term, Z in zip(terms, state, strict=True):
         if hasattr(term, "_terms"):
             if Z is None:
                 continue
             own_state = Z["own"]
             if own_state is not None:
-                arr = _triplets_to_csc(own_state)
-                expected = (term._raw_coef_size(), term._raw_coef_size() - 1)
-                if arr.shape != expected:
-                    raise ValueError(
-                        f"archive is inconsistent: sum-to-zero transform "
-                        f"shape {arr.shape} for a term with raw size "
-                        f"{term._raw_coef_size()}"
-                    )
-                term._sum_to_zero_Z_ = arr
-            # the saved coefficients use the tensor's compiled layout:
-            # re-suppress the marginals regardless (the raw basis was
-            # saved for every transformed tensor, and no-transform
-            # tensors saved raw marginals too)
+                term._sum_to_zero_Z_ = _triplets_to_csc(
+                    own_state, (term._raw_coef_size(), term._raw_coef_size() - 1)
+                )
             for t in term._terms:
                 t._suppress_sum_to_zero = True
-            _restore_sum_to_zero(term._terms, Z["marginals"])
+            _restore_marginal_sum_to_zero(term, Z["marginals"])
         elif Z is not None:
-            arr = _triplets_to_csc(Z)
-            expected = (term._raw_coef_size(), term._raw_coef_size() - 1)
-            if arr.shape != expected:
-                raise ValueError(
-                    f"archive is inconsistent: sum-to-zero transform "
-                    f"shape {arr.shape} for a term with raw size "
-                    f"{term._raw_coef_size()}"
-                )
-            term._sum_to_zero_Z_ = arr
+            term._sum_to_zero_Z_ = _triplets_to_csc(
+                Z, (term._raw_coef_size(), term._raw_coef_size() - 1)
+            )
 
 
-def _triplets_to_csc(state):
-    return sp.sparse.csc_array(
+def _restore_marginal_sum_to_zero(tensor_term, marginal_states):
+    """Restore the marginals' own transforms of a tensor, rejecting any
+    marginal transform (fit-time compile guarantees marginals of a
+    transformed tensor are suppressed and Z-free)."""
+    for t, ms in zip(tensor_term._terms, marginal_states, strict=True):
+        if ms is not None:
+            raise ValueError(
+                "archive is inconsistent: a marginal sum-to-zero "
+                "transform under a tensor-level transform"
+            )
+
+
+def _triplets_to_csc(state, expected_shape):
+    arr = sp.sparse.csc_array(
         (
             np.asarray(state["data"]),
             np.asarray(state["indices"]),
@@ -224,6 +223,12 @@ def _triplets_to_csc(state):
         ),
         shape=tuple(state["shape"]),
     )
+    if arr.shape != tuple(expected_shape):
+        raise ValueError(
+            f"archive is inconsistent: sum-to-zero transform shape "
+            f"{arr.shape} for expected {tuple(expected_shape)}"
+        )
+    return arr
 
 
 def _restore_knots(terms, state):

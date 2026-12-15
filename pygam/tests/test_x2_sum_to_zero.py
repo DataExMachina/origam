@@ -8,10 +8,14 @@ identifiability warning, and the intercept was not testable (X1b's
 1.0 sentinel).
 
 Shipped fix (Wood 2006 pg 164/A.5, Wood 2017): sum-to-zero constraints
-by construction - each spline-family term's basis is reparametrized
-through the orthonormal null basis of the mean direction (B -> B Z,
-n_coefs - 1 columns, penalty conjugated Z' P Z). Full-rank model
-matrix, identified intercept, same function space.
+by construction. Standalone s()/f() terms reparametrize their basis
+through the sparse pivot-absorption null basis of the constant
+function's sample-mean direction (n_coefs - 1 columns, penalty
+conjugated Z' P Z). te() terms carry ONE tensor-level constraint (the
+kron of the marginal constant directions) with ALL marginals on the
+raw basis - per-marginal constraints would remove the main effects
+from the tensor span. Full-rank model matrix, identified intercept,
+same function space minus exactly the constant.
 """
 
 import numpy as np
@@ -92,7 +96,7 @@ def test_tensor_full_rank_and_mixed_constraints():
     suppression flags set, no marginal transforms) and the constrained
     marginal's monotonicity is enforced across the whole x0 domain (the
     round-1 per-marginal flip was pivot-dependent - a single x0 slice
-    missed it ~50% of the time)."""
+    can miss it entirely)."""
     from pygam import te
 
     rng = np.random.default_rng(9)
@@ -165,3 +169,40 @@ def test_save_load_roundtrips_preserve_transforms(tmp_path):
         assert np.allclose(loaded.predict(X), gam.predict(X), atol=1e-10), (
             f"round-trip predictions diverged for model {i}"
         )
+
+
+def test_crafted_marginal_transform_rejected(tmp_path):
+    """Load-boundary integrity: a crafted archive carrying marginal
+    sum-to-zero transforms under a tensor-level transform must be
+    rejected - fit-time compile guarantees that state unreachable
+    (marginals of a transformed tensor are suppressed and Z-free), and
+    honoring it would misalign the coefficient layout."""
+    import json
+
+    rng = np.random.default_rng(17)
+    X = rng.uniform(0, 1, (120, 2))
+    y = np.sin(2 * np.pi * X[:, 0]) * X[:, 1] + rng.normal(0, 0.1, 120)
+    gam = LinearGAM(te(0, 1, n_splines=[6, 5])).fit(X, y)
+    path = tmp_path / "crafted.gam"
+    gam.save(path)
+
+    # craft: give the tensor's marginals their own transforms on top of
+    # the tensor-level one
+    with np.load(path, allow_pickle=False) as data:
+        payload = {k: data[k] for k in data.files}
+    meta = json.loads(str(payload["meta"]))
+    tensor_state = meta["term_sum_to_zero"][0]
+    assert isinstance(tensor_state, dict) and "own" in tensor_state, (
+        "expected the {own, marginals} tensor persistence structure"
+    )
+    tensor_state["marginals"] = [
+        dict(tensor_state["own"]) for _ in tensor_state["marginals"]
+    ]
+    payload["meta"] = np.array(json.dumps(meta))
+
+    crafted = tmp_path / "crafted.gam"
+    with open(crafted, "wb") as fh:
+        np.savez(fh, **payload)
+
+    with pytest.raises(ValueError):
+        LinearGAM.load(crafted)
