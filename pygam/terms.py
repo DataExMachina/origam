@@ -8,6 +8,11 @@ from copy import deepcopy
 import numpy as np
 import scipy as sp
 
+# the factor-by expansion cap (#305/#289/#238): each level adds a full
+# spline block and dense statistics scale with the square of the total
+# coefficient count
+MAX_FACTOR_BY_LEVELS = 1000
+
 from pygam.core import Core, nice_repr
 from pygam.penalties import CONSTRAINTS, PENALTIES
 
@@ -919,6 +924,14 @@ class SplineTerm(Term):
 
         >>> x0 * f(x2)
 
+    by_dtype : {'numeric', 'factor'}, optional, default='numeric'
+
+        How the by-variable modulates the term. ``'numeric'`` multiplies
+        the basis rows by the by-column's values. ``'factor'`` fits one
+        smooth per level of the by-column (non-negative integer codes),
+        each with its own smoothing parameter and its own sum-to-zero
+        constraint over the level's rows (#305, #289, #238).
+
     Attributes
     ----------
     n_coefs : int
@@ -951,6 +964,9 @@ class SplineTerm(Term):
         dtype="numerical",
         basis="ps",
         by=None,
+        by_dtype="numeric",
+        by_level=None,
+        by_levels=None,
         edge_knots=None,
         verbose=False,
     ):
@@ -958,6 +974,9 @@ class SplineTerm(Term):
         self.n_splines = n_splines
         self.spline_order = spline_order
         self.by = by
+        self.by_dtype = by_dtype
+        self.by_level = by_level
+        self.by_levels = by_levels
         self._name = "spline_term"
         self._minimal_name = "s"
 
@@ -1018,6 +1037,24 @@ class SplineTerm(Term):
             self.by = check_param(
                 self.by, param_name="by", dtype="int", constraint=">= 0"
             )
+        if self.by_dtype not in ("numeric", "factor"):
+            raise ValueError(
+                "by_dtype must be 'numeric' or 'factor', "
+                f"found: {self.by_dtype}"
+            )
+        if self.by_dtype == "factor" and self.by is None:
+            raise ValueError("by_dtype='factor' requires a by variable")
+        if self.by_dtype == "numeric" and self.by_level is not None:
+            raise ValueError("by_level requires by_dtype='factor'")
+        if (self.by_level is None) != (self.by_levels is None):
+            raise ValueError(
+                "by_level and by_levels must be set together (expanded "
+                "factor-by sub-terms carry both)"
+            )
+        if self.by_level is not None and self.by_level not in self.by_levels:
+            raise ValueError(
+                f"by_level {self.by_level} is not in by_levels {self.by_levels}"
+            )
 
         return self
 
@@ -1027,27 +1064,32 @@ class SplineTerm(Term):
 
         Sum-to-zero identifiability (#530, #24): the spline constant
         direction is constrained away, so the term contributes one
-        coefficient fewer than basis functions. Terms with a ``by``
-        variable keep the full basis: the by-modulated constant
-        direction is a genuine function there, not an intercept
-        confound. Terms with inequality constraints also keep the full
-        basis: those stay on the legacy big-lambda penalty hack, whose
-        violation masks are defined on the unreduced coefficients."""
+        coefficient fewer than basis functions. Numeric-by terms keep
+        the full basis: the by-modulated constant direction is a
+        genuine function there, not an intercept confound. Factor-by
+        sub-terms (one per level, ``by_level`` set) are reduced like
+        plain splines: each level's smooth is constrained to sum to
+        zero over its own active rows. Terms with inequality
+        constraints also keep the full basis: those stay on the legacy
+        big-lambda penalty hack, whose violation masks are defined on
+        the unreduced coefficients."""
         if self._sum_to_zero_eligible():
             return self.n_splines - 1
         return self.n_splines
 
     def _sum_to_zero_eligible(self):
         """Whether the term's basis gets the sum-to-zero transform
-        (#530, #24): no by variable, no effective (non-'none')
-        constraint, and no tensor-level suppression - every tensor
+        (#530, #24): no by variable (factor-by sub-terms - ``by_level``
+        set - excepted: their constraint is the level's own rows), no
+        effective (non-'none') constraint, and no tensor-level
+        suppression - every tensor
         keeps ALL its marginals raw and carries ONE tensor-level
         constraint itself (per-marginal constraints would remove the
         main effects from the tensor span; sign-sensitive per-fiber
         violation masks break under the sign-mixed reduced
         coefficients)."""
         return (
-            self.by is None
+            (self.by is None or self.by_level is not None)
             and not self._has_effective_constraint()
             and not getattr(self, "_suppress_sum_to_zero", False)
         )
@@ -1055,6 +1097,54 @@ class SplineTerm(Term):
     def _raw_coef_size(self):
         """Coefficient count before the sum-to-zero reduction."""
         return self.n_splines
+
+    def _expand_factor_by(self, X):
+        """Expand a factor-by term into one sub-term per level (#305,
+        #289, #238). Each sub-term multiplies its basis by the level
+        indicator, so the existing sum-to-zero builder derives the
+        per-level constraint from the level's own rows; each shares the
+        fitted level list. Levels are the sorted unique contiguous
+        non-negative integer codes of the by-column, capped at
+        MAX_FACTOR_BY_LEVELS (an ID-scale column would expand into
+        unbounded coefficients and dense statistics)."""
+        if self.by >= X.shape[1]:
+            raise ValueError(
+                f"by variable requires feature {self.by}, but X has only "
+                f"{X.shape[1]} dimensions"
+            )
+        codes = np.asarray(X[:, self.by], dtype=float)
+        if (
+            not np.all(np.isfinite(codes))
+            or not np.all(codes == np.round(codes))
+            or np.any(codes < 0)
+        ):
+            raise ValueError(
+                "by_dtype='factor' requires non-negative integer level codes"
+            )
+        levels = [int(v) for v in np.unique(codes)]
+        if len(levels) < 2:
+            raise ValueError(
+                "factor by-variable requires at least 2 levels in the training data"
+            )
+        if levels != list(range(levels[0], levels[-1] + 1)):
+            raise ValueError(
+                "factor by-variable level codes must be contiguous integers; "
+                f"found: {levels}"
+            )
+        if len(levels) > MAX_FACTOR_BY_LEVELS:
+            raise ValueError(
+                f"factor by-variable has {len(levels)} levels; the maximum "
+                f"supported is {MAX_FACTOR_BY_LEVELS} (each level adds "
+                f"{self.n_splines} coefficients and dense statistics scale "
+                "with the square)"
+            )
+        subterms = []
+        for level in levels:
+            sub = deepcopy(self)
+            sub.by_level = level
+            sub.by_levels = levels
+            subterms.append(sub)
+        return subterms
 
     def compile(self, X, verbose=False):
         """Method to validate and prepare data-dependent parameters.
@@ -1090,7 +1180,6 @@ class SplineTerm(Term):
         # standalone re-compile (a marginal extracted from a suppressed
         # tensor is eligible again on its own)
         self._suppress_sum_to_zero = False
-
         # sum-to-zero identifiability (#530, #24): the constraint
         # direction is the constant function's representation in the
         # RAW basis (Wood 2006 pg 164/A.5) - NOT the plain coefficient
@@ -1154,7 +1243,16 @@ class SplineTerm(Term):
         )
 
         if self.by is not None:
-            splines = splines.multiply(dense_col(X[:, self.by])[:, np.newaxis])
+            bycol = X[:, self.by]
+            if self.by_level is not None:
+                if not np.all(np.isin(bycol, self.by_levels)):
+                    unknown = np.setdiff1d(np.unique(bycol), self.by_levels)
+                    raise ValueError(
+                        "factor by-variable contains level codes unseen at "
+                        f"fit time: {unknown.tolist()}"
+                    )
+                bycol = (bycol == self.by_level).astype(float)
+            splines = splines.multiply(dense_col(bycol)[:, np.newaxis])
 
         return splines
 
@@ -1275,6 +1373,9 @@ class FactorTerm(SplineTerm):
             "dtype",
             "spline_order",
             "by",
+            "by_dtype",
+            "by_level",
+            "by_levels",
             "n_splines",
             "basis",
             "constraints",
@@ -1690,6 +1791,17 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         -------
         None
         """
+        # by-variable marginals inside a tensor are out of scope (X4b):
+        # a factor-by marginal's per-level row-masked constraints do not
+        # compose with the tensor-level single constraint, and a
+        # numeric-by marginal has no constant direction for it - raise
+        # instead of a murky fit
+        for t in self._terms:
+            if getattr(t, "by", None) is not None:
+                raise NotImplementedError(
+                    "by= variables inside tensor terms are not supported; "
+                    "fit the by-term outside the tensor (see #305, #289)"
+                )
         for term in self._terms:
             term.compile(X, verbose=False)
 
@@ -2164,6 +2276,21 @@ class TermList(Core, MetaTermMixin):
         -------
         None
         """
+        # factor-by expansion (#305, #289, #238): one sub-term per
+        # level, before any per-term compile; sub-terms carry by_level
+        # so re-compiles never re-expand
+        expanded = []
+        for term in self._terms:
+            if (
+                getattr(term, "by_dtype", None) == "factor"
+                and term.by is not None
+                and term.by_level is None
+            ):
+                expanded.extend(term._expand_factor_by(X))
+            else:
+                expanded.append(term)
+        self._terms = expanded
+
         for term in self._terms:
             term.compile(X, verbose=verbose)
 
@@ -2343,6 +2470,7 @@ def s(
     dtype="numerical",
     basis="ps",
     by=None,
+    by_dtype="numeric",
     edge_knots=None,
     verbose=False,
 ):
@@ -2363,6 +2491,7 @@ def s(
         dtype=dtype,
         basis=basis,
         by=by,
+        by_dtype=by_dtype,
         edge_knots=edge_knots,
         verbose=verbose,
     )
