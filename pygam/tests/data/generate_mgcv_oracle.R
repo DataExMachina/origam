@@ -151,6 +151,28 @@ write.csv(
   row.names = FALSE
 )
 
+## Fixture F: factor-by oracle (X4, #305/#289/#238) -----------------------
+## one smooth per factor level with level-dependent truth: level 0
+## gentle, level 1 wiggly. method="REML". Per-level edf recorded in
+## factor-level order.
+set.seed(2028)
+n_f <- 400
+x_f <- runif(n_f)
+fac_f <- sample(0:1, n_f, replace = TRUE)
+y_f <- ifelse(fac_f == 0,
+              1.2 * sin(2 * pi * x_f),
+              2.5 * sin(6 * pi * x_f)) + rnorm(n_f, 0, 0.3)
+d_f <- data.frame(y = y_f, x = x_f, fac = factor(fac_f))
+g_f <- mgcv::gam(y ~ fac + s(x, by = fac), data = d_f, method = "REML")
+st_f <- summary(g_f)$s.table
+by_edf <- as.numeric(st_f[, "edf"])
+stopifnot(all(is.finite(by_edf)), by_edf[2] > by_edf[1])
+write.csv(
+  data.frame(x = x_f, fac = fac_f, y = y_f),
+  file.path(out_dir, "factor_by_fixture.csv"),
+  row.names = FALSE
+)
+
 json <- c(
   "{",
   sprintf('  "r_version": "%s",', paste(R.version$major, R.version$minor, sep = ".")),
@@ -183,8 +205,12 @@ json <- c(
     reml_edf_weak, reml_sp_weak
   ),
   sprintf(
-    '  "reml_two_penalty": {"edf_wiggly": %.6g, "sp_wiggly": %.6g, "edf_smooth": %.6g, "sp_smooth": %.6g}',
+    '  "reml_two_penalty": {"edf_wiggly": %.6g, "sp_wiggly": %.6g, "edf_smooth": %.6g, "sp_smooth": %.6g},',
     reml_edf_wiggly, reml_sp_wiggly, reml_edf_smooth, reml_sp_smooth
+  ),
+  sprintf(
+    '  "factor_by": {"edf_level0": %.6g, "edf_level1": %.6g}',
+    by_edf[1], by_edf[2]
   ),
   "}"
 )
