@@ -798,6 +798,32 @@ class GAM(Core, MetaTermMixin):
         """
         return self.predict_mu(X)
 
+    def lpmatrix(self, X):
+        """The linear-prediction matrix (#313).
+
+        The model matrix built from the compiled fitted state - the
+        same matrix PIRLS consumed - such that the linear predictor is
+
+            lpmatrix(X) @ coef_
+
+        and predict_mu(X) applies the link to that product. This
+        mirrors mgcv's predict(type="lpmatrix") and enables
+        out-of-model computation on the coefficient scale, e.g.
+        derivatives via finite-difference rows of the matrix.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+          containing the input dataset
+
+        Returns
+        -------
+        sparse CSC array of shape (n_samples, n_coefs)
+        """
+        if not self._is_fitted:
+            raise AttributeError("GAM has not been fitted. Call fit first.")
+        return self._modelmat(X)
+
     def _modelmat(self, X, term=-1):
         """
         Builds a model matrix, B, out of the spline basis for each feature.
