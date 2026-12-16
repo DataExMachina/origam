@@ -86,6 +86,62 @@ def test_reml_oracle_two_penalty():
     )
 
 
+def test_fs_converges_and_orders_penalties():
+    """RED-4: the Fellner-Schall outer loop (Wood & Fasiolo 2017,
+    update (3), profiled scale) converges below the iteration cap and
+    reproduces the mgcv REML oracle on the two-penalty fixture: the
+    per-term lambda ordering (wiggly << smooth; mgcv sp 4.7e-4 vs
+    0.24) and the total edf within the behavioral band (mgcv edf
+    17.97 + 5.52)."""
+    oracle = json.loads((_MGCV_DIR / "mgcv_oracle_fixture.json").read_text())[
+        "reml_two_penalty"
+    ]
+    data = np.genfromtxt(_MGCV_DIR / "two_penalty_fixture.csv", delimiter=",", names=True)
+    X = np.column_stack([data["x1"], data["x2"]])
+    y = data["y"]
+    gam = LinearGAM(s(0, n_splines=25, lam=1.0) + s(1, n_splines=25, lam=1.0))
+    gam.fit_fs(X, y, max_iter=30, rtol=1e-2)
+    l1 = float(gam.terms[0].lam[0])
+    l2 = float(gam.terms[1].lam[0])
+    assert gam.fs_n_iter_ < 30, gam.fs_n_iter_
+    assert 1e-8 <= l1 <= 1e7 and 1e-8 <= l2 <= 1e7, (l1, l2)
+    assert l1 < l2 / 10.0, (l1, l2, oracle)
+    assert abs(gam.statistics_["edof"] - (oracle["edf_wiggly"] + oracle["edf_smooth"])) <= 8.0, (
+        gam.statistics_["edof"],
+        oracle,
+    )
+
+
+def test_fs_scope_guards():
+    """fit_fs is the Gaussian update (3) only: non-Gaussian families
+    and multi-penalty terms fail loudly instead of silently mis-updating."""
+    from pygam import PoissonGAM, te
+
+    rng = np.random.default_rng(19)
+    X = rng.uniform(0, 1, (60, 1))
+    y = rng.poisson(np.exp(X[:, 0])).astype(float)
+    with pytest.raises(NotImplementedError):
+        PoissonGAM(s(0, lam=1.0)).fit_fs(X, y)
+    X3 = rng.uniform(0, 1, (60, 3))
+    y3 = np.sin(2 * np.pi * X3[:, 0]) + rng.normal(0, 0.3, 60)
+    with pytest.raises(NotImplementedError):
+        LinearGAM(s(0, n_splines=8, lam=1.0) + te(1, 2, lam=1.0)).fit_fs(X3, y3)
+
+
+def test_fs_leaves_unpenalized_terms_unchanged():
+    """RED-4b: terms without a penalty (l) have no smoothing parameter -
+    the FS loop must not touch them and must still converge."""
+    rng = np.random.default_rng(17)
+    X = np.column_stack([rng.uniform(0, 1, 150), rng.normal(0, 1, 150)])
+    y = np.sin(2 * np.pi * X[:, 0]) + 2 * X[:, 1] + rng.normal(0, 0.4, 150)
+    gam = LinearGAM(s(0, n_splines=20, lam=1.0) + l(1, lam=1.0, penalties=None))
+    gam.fit_fs(X, y, max_iter=30, rtol=1e-2)
+    assert gam.terms[1].lam[0] == 1.0
+    assert gam.terms[0].lam[0] != 1.0
+    assert np.isfinite(gam.statistics_["edof"])
+    assert np.isfinite(gam.statistics_["REML"])
+
+
 def test_reml_reduces_to_classic_gaussian_reml_for_all_fixed():
     """RED-0 (closed form): a model with only unpenalized terms at
     lam=0 has no random effects - the REML score must equal the

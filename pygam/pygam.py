@@ -890,6 +890,183 @@ class GAM(Core, MetaTermMixin):
         """
         return self.terms.build_penalties()
 
+    def fit_fs(
+        self, X, y, weights=None, max_iter=30, rtol=1e-2, max_lam=1e7, min_lam=1e-8
+    ):
+        """
+        Fit with automatic per-term smoothing selection via the
+        generalized Fellner-Schall update (Wood & Fasiolo 2017,
+        update (3), with the scale re-estimated each fit).
+
+        Each PIRLS fit at the current lambdas is followed by a
+        closed-form update per penalized term:
+
+            lam_j <- phi_hat * (rank_j - lam_j * tr(A^-1 S_j))
+                     / (beta' S_j beta)
+
+        with A = N + S_lambda the penalized information at the fit, S_j
+        the term's conjugated penalty at unit lambda, rank_j its number
+        of positive eigenvalues (tr(S_lambda^- S_j) = rank_j / lam_j,
+        Wood & Fasiolo 2017, Theorem 2 proof), phi_hat the squared
+        scale re-estimated by each PIRLS fit, and beta' S_j beta the
+        term's wiggliness. The bracket is non-negative (Wood & Fasiolo
+        2017, Theorem 1). The update is clipped to [min_lam, max_lam]
+        and iterated with PIRLS refits until the largest relative
+        lambda change drops below rtol or max_iter is reached (a
+        warning is issued on exhaustion). No step length control is
+        applied (the paper's plain iteration).
+
+        Re-estimating the scale each fit makes the loop optimize the
+        profiled restricted likelihood - the same criterion as mgcv's
+        method="REML". The phi = 1 statistics_["REML"] ranks lambdas
+        slightly differently; the two conventions agree on the fixtures
+        tested but not in general.
+
+        Scope: single-penalty terms on Gaussian models with identity
+        link. Multi-penalty terms (e.g. tensor products), terms with
+        lam_bounds, and non-Gaussian or non-identity-link families
+        raise NotImplementedError - use gridsearch there. Explicit
+        term constraints are not included in the update's information
+        matrix (same scope as the REML statistic). A singular
+        penalized information matrix or a degenerate scale estimate
+        stops the loop with a warning at the last consistent state.
+
+        The number of outer iterations performed is stored in
+        fs_n_iter_.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+          containing the input features
+        y : array-like of shape (n_samples,)
+          containing the target values
+        weights : array-like of shape (n_samples,), optional
+          containing sample weights
+        max_iter : int
+          maximum number of outer FS iterations
+        rtol : float
+          relative lambda change below which the loop declares
+          convergence
+        max_lam : float
+          upper limit applied to the update (Wood & Fasiolo 2017:
+          a pre-defined upper limit when the wiggliness is ~ 0)
+        min_lam : float
+          lower limit keeping lambda positive
+
+        Returns
+        -------
+        self : the fitted GAM, with per-term lambdas optimized
+        """
+        if not (0 < min_lam <= max_lam) or not (rtol >= 0) or max_iter < 1:
+            raise ValueError("require 0 < min_lam <= max_lam, rtol >= 0, max_iter >= 1")
+        dist_name = type(self.distribution).__name__.lower()
+        if "gauss" not in dist_name and "normal" not in dist_name:
+            raise NotImplementedError(
+                "fit_fs implements the Gaussian update (Wood & Fasiolo "
+                "2017, update (3)); use gridsearch for other families"
+            )
+        link_name = (
+            self.link if isinstance(self.link, str) else type(self.link).__name__
+        )
+        if "identity" not in str(link_name).lower():
+            raise NotImplementedError(
+                "fit_fs requires the identity link; use gridsearch otherwise"
+            )
+        for term in self.terms:
+            if term.isintercept:
+                continue
+            if len(term.lam) != 1:
+                raise NotImplementedError(
+                    "fit_fs optimizes one lambda per single-penalty term; "
+                    "use gridsearch for multi-penalty terms"
+                )
+            if getattr(term, "lam_bounds", None) is not None:
+                raise NotImplementedError(
+                    "fit_fs does not support terms with lam_bounds"
+                )
+
+        self.fit(X, y, weights=weights)
+        self.fs_n_iter_ = 0
+        for _ in range(max_iter):
+            self.fs_n_iter_ += 1
+            modelmat = self._modelmat(X)
+            n = modelmat.shape[0]
+            if weights is None:
+                w = np.ones(n)
+            else:
+                w = np.asarray(weights, dtype=float).ravel()
+            W = sp.sparse.diags(w)
+            N = sp.sparse.csc_array(modelmat.T @ (W @ modelmat))
+            P = sp.sparse.csc_array(self._P())
+            A = np.asarray((N + P).todense())
+            phi = self.statistics_["scale"] ** 2
+            if not np.isfinite(phi) or phi <= 0:
+                warnings.warn("fit_fs: degenerate scale estimate; stopping")
+                break
+            try:
+                Ainv = np.linalg.solve(A, np.eye(A.shape[0]))
+            except np.linalg.LinAlgError:
+                warnings.warn("fit_fs: singular penalized information; stopping")
+                break
+            coef = np.asarray(self.coef_).ravel()
+
+            offsets = np.cumsum([0] + [t.n_coefs for t in self.terms])
+            updates = []
+            for j, term in enumerate(self.terms):
+                if term.isintercept:
+                    continue
+                saved = list(term.lam)
+                term.lam = [1.0] * len(saved)
+                try:
+                    P_j = term.build_penalties()
+                finally:
+                    term.lam = saved
+                S_j = (
+                    P_j.toarray() if sp.sparse.issparse(P_j) else np.asarray(P_j)
+                )
+                eigvals = np.linalg.eigvalsh(S_j)
+                pmax = eigvals.max()
+                rank_j = int((eigvals > 1e-10 * max(pmax, 1e-30)).sum())
+                if rank_j == 0:
+                    continue
+                block = slice(offsets[j], offsets[j + 1])
+                betaSb = float(coef[block] @ (S_j @ coef[block]))
+                if betaSb <= 1e-12 * max(1.0, phi * rank_j):
+                    updates.append((j, [max_lam]))
+                    continue
+                tr_AinvS = float(np.sum(Ainv[block, block] * S_j))
+                # update (3), the profiled-sigma^2 form matching mgcv's
+                # method="REML"; tr(S_lam^- S_j) = rank_j / lam_j
+                # (Theorem 2 proof)
+                ratio = phi * (rank_j - saved[0] * tr_AinvS) / betaSb
+                if not np.isfinite(ratio):
+                    continue
+                updates.append((j, [float(np.clip(ratio, min_lam, max_lam))]))
+
+            delta = 0.0
+            for j, new in updates:
+                old = self.terms[j].lam[0]
+                delta = max(delta, abs(new[0] - old) / max(abs(old), min_lam))
+            if not updates:
+                warnings.warn("fit_fs: no admissible updates; stopping")
+                break
+            if delta < rtol:
+                break
+            old_lams = [(j, list(self.terms[j].lam)) for j, _ in updates]
+            for j, new in updates:
+                self.terms[j].lam = new
+            try:
+                self.fit(X, y, weights=weights)
+            except (np.linalg.LinAlgError, NotPositiveDefiniteError):
+                for j, old in old_lams:
+                    self.terms[j].lam = old
+                self.fit(X, y, weights=weights)
+                warnings.warn("fit_fs: refit failed; restored previous lambdas")
+                break
+        else:
+            warnings.warn("fit_fs did not converge in max_iter iterations")
+        return self
+
     def _C(self):
         """
         Builds the GAM block-diagonal constraint matrix in quadratic form
