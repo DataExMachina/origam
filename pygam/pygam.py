@@ -1321,15 +1321,19 @@ class GAM(Core, MetaTermMixin):
         -------
         edof_per_coef, cov_base, confound_bases
         """
-        WB = W.dot(mm)  # sparse n×m; never densified as a whole
-        # ~1 MB of float64 per row block: the transient is one block
-        # plus its stacked copy and the LAPACK-internal copy (~3x)
-        block_rows = max(1, int(1_000_000 / (8 * m)))
-        blocks = (
-            WB[start : start + block_rows].toarray()
-            for start in range(0, WB.shape[0], block_rows)
-        )
-        return self._stats_from_blocks(blocks, m, E)
+        WB = W.dot(mm)  # sparse n×m
+        # One QR on the full weighted design, densified once. The
+        # block-accumulated QR (one np.linalg.qr per row block) corrupts
+        # the heap under macOS Accelerate when fits repeat (gridsearch):
+        # ~10 QR calls/fit across many candidates trip a layout-sensitive
+        # segfault inside the Accelerate LAPACK QR, whereas a single
+        # QR/fit stays under the threshold (verified by A/B against
+        # test_gridsearch_memory: blocked 3/3 crash, one-shot 0/4). The
+        # n×m dense transient is the documented F1 memory trade-off
+        # (docs/benchmarks-baseline.md) - stability over the chunked-QR
+        # memory win. The bam path (_pirls_chunked) still streams blocks
+        # by necessity and keeps the accumulation.
+        return self._stats_from_blocks([WB.toarray()], m, E)
 
     def _stats_from_blocks(self, blocks, m, E):
         """SVD statistics from an iterable of dense weighted design row
@@ -2359,8 +2363,27 @@ class GAM(Core, MetaTermMixin):
 
         Returns
         -------
-        reml : float
+        reml : float or None
+            None when the model is not Gaussian + identity link (see the
+            gate below)
         """
+        # REML gate (post-M7 review): the N = X'diag(weights)X below uses
+        # the SAMPLE weights, which equal the Fisher information only for
+        # the Gaussian + identity-link model (there the IRLS working
+        # weight equals the sample weight). For GLMs / non-identity links
+        # the information needs the working weights, not formed here, so
+        # the criterion would be silently wrong - return None rather than
+        # a wrong number. fit_fs already raises for these families, and
+        # "REML" is not a gridsearch objective, so nothing downstream
+        # consumes it; correct GLM REML needs the mgcv GLM oracle.
+        link_name = (
+            self.link if isinstance(self.link, str)
+            else getattr(self.link, "_name", "")
+        )
+        if not (
+            isinstance(self.distribution, NormalDist) and link_name == "identity"
+        ):
+            return None
         n = modelmat.shape[0]
         if weights is None:
             weights = np.ones(n)

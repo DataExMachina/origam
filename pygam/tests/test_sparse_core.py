@@ -151,13 +151,22 @@ def test_pirls_fallback_rung_matches_primary(monkeypatch):
     assert np.allclose(primary.coef_, fallback.coef_, rtol=1e-5, atol=1e-6)
 
 
-def test_legacy_stats_blocked_qr_memory():
-    """The stats QR must accumulate R over row blocks (F1 follow-up):
-    the transient must be block-bounded, not the n×m dense design.
-    Measured single-shot: ~96 MB transient at n=1e5, m=40 (toarray +
-    LAPACK's internal copy); blocked: ~6.9 MB observed (deterministic
-    across runs; the failure mode this guards against is ~14x the
-    bound)."""
+def test_legacy_stats_qr_transient_bounded():
+    """The stats QR runs a single np.linalg.qr on the full weighted
+    design (one QR per fit).
+
+    The earlier block-accumulated QR (one QR per row block) was reverted:
+    under macOS Accelerate it corrupts the heap when fits repeat
+    (gridsearch) - a layout-sensitive segfault in the LAPACK QR that a
+    single QR/fit stays under (A/B against test_gridsearch_memory:
+    blocked 3/3 crash, one-shot 0/4). The transient is therefore the n×m
+    dense design plus the QR's internal/output copies (~3x measured) - the
+    documented F1
+    memory trade-off (docs/benchmarks-baseline.md): stability over the
+    chunked memory win. Measured ~99 MB at n=1e5, m=40 (n*m*8 = 32 MB
+    dense). The bound below only catches a super-linear (n²) or
+    repeated-materialization regression; it accepts the dense transient.
+    """
     import tracemalloc
 
     import scipy.sparse as sp
@@ -180,8 +189,11 @@ def test_legacy_stats_blocked_qr_memory():
     assert cov.shape == (m, m)
     # dense random design: no structural confound for any term
     assert all(c is None for c in confounds)
-    # single-shot QR transient: n*m*8 * 2 ≈ 64 MB; blocked: ~4 MB/block
-    assert peak < 10_000_000
+    # one-shot QR transient ~99 MB (32 MB dense x ~3); the 160 MB bound
+    # trips at a second full ~3x chain (~198 MB), guarding the
+    # super-linear/repeated-chain regression while accepting the dense
+    # transient that the Accelerate-crash fix reintroduced
+    assert peak < 160_000_000
 
 
 def test_normal_log_link_se_matches_legacy_oracle(monkeypatch):

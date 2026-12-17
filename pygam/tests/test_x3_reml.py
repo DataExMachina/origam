@@ -256,3 +256,45 @@ def test_reml_occam_term_prevents_unpenalized_selection():
     reml_smooth = LinearGAM(s(0, n_splines=20, lam=1.0)).fit(X, y).statistics_["REML"]
     assert np.isfinite(reml_wiggly) and np.isfinite(reml_smooth)
     assert reml_wiggly > reml_smooth, (reml_wiggly, reml_smooth)
+
+
+def test_reml_gated_to_gaussian_identity():
+    """REML uses N = X'diag(weights)X with the SAMPLE weights, which
+    equals the Fisher information only for the Gaussian + identity-link
+    model (there the IRLS working weight equals the sample weight). For
+    GLMs and non-identity links the information needs the working
+    weights, which _estimate_REML does not form, so the criterion would
+    be silently wrong. It is therefore gated to None rather than shipped
+    as a wrong number (correct GLM REML needs the mgcv GLM oracle -
+    future work). All X3 REML validation is Gaussian + identity, and
+    fit_fs already raises for the gated families, so nothing downstream
+    regresses. Post-M7 review finding."""
+    from pygam import GAM, LogisticGAM, PoissonGAM
+
+    rng = np.random.default_rng(0)
+    x = rng.uniform(0, 1, 200)
+
+    # Gaussian + identity: REML is valid and finite
+    yg = np.sin(2 * np.pi * x) + rng.normal(0, 0.1, 200)
+    assert np.isfinite(LinearGAM(s(0, n_splines=10)).fit(x, yg).statistics_["REML"])
+
+    # GLMs: gated to None (working weight != sample weight)
+    yp = rng.poisson(np.exp(0.3 + x))
+    assert PoissonGAM(s(0, n_splines=10)).fit(x, yp).statistics_["REML"] is None
+    yb = (rng.uniform(0, 1, 200) < 0.5).astype(float)
+    assert LogisticGAM(s(0, n_splines=10)).fit(x, yb).statistics_["REML"] is None
+
+    # normal distribution but non-identity link: also gated
+    yq = np.abs(np.sin(2 * np.pi * x)) + 0.5
+    gam_nl = GAM(s(0, n_splines=10), distribution="normal", link="log").fit(x, yq)
+    assert gam_nl.statistics_["REML"] is None
+
+    # inv_gauss + identity: the name-substring predicate ("gauss" in
+    # "invgaussdist") would let it through, but its working weight
+    # (1/mu^3) differs from the sample weight - gated like the rest
+    # (review round 1)
+    yi = 1.0 + np.abs(rng.normal(0, 0.2, 200))
+    gam_ig = GAM(s(0, n_splines=10), distribution="inv_gauss", link="identity").fit(
+        x, yi
+    )
+    assert gam_ig.statistics_["REML"] is None
