@@ -113,6 +113,64 @@ def monotonicity_(n, coef, increasing=True):
     return D.dot(D.T).tocsc()
 
 
+def positive_only(n, coef):
+    """
+    Builds a penalty matrix for P-Splines with continuous features.
+    Penalizes violation of a non-negative feature function: the
+    negative coefficients are pulled to zero (the B-spline convex-hull
+    property makes the function non-negative whenever its coefficients
+    are).
+
+    Parameters
+    ----------
+    n : int
+        number of splines
+    coef : array-like
+        coefficients of the feature function
+
+    Returns
+    -------
+    penalty matrix : sparse csc matrix of shape (n,n)
+    """
+    if n != len(coef.ravel()):
+        raise ValueError(
+            "dimension mismatch: expected n equals len(coef), "
+            f"but found n = {n}, coef.shape = {coef.shape}."
+        )
+
+    mask = sp.sparse.diags((np.asarray(coef).ravel() < 0).astype(float))
+    D = sp.sparse.identity(n).tocsc() * mask
+    return D.dot(D.T).tocsc()
+
+
+def negative_only(n, coef):
+    """
+    Builds a penalty matrix for P-Splines with continuous features.
+    Penalizes violation of a non-positive feature function: the
+    positive coefficients are pulled to zero.
+
+    Parameters
+    ----------
+    n : int
+        number of splines
+    coef : array-like
+        coefficients of the feature function
+
+    Returns
+    -------
+    penalty matrix : sparse csc matrix of shape (n,n)
+    """
+    if n != len(coef.ravel()):
+        raise ValueError(
+            "dimension mismatch: expected n equals len(coef), "
+            f"but found n = {n}, coef.shape = {coef.shape}."
+        )
+
+    mask = sp.sparse.diags((np.asarray(coef).ravel() > 0).astype(float))
+    D = sp.sparse.identity(n).tocsc() * mask
+    return D.dot(D.T).tocsc()
+
+
 def monotonic_inc(n, coef):
     """
     Builds a penalty matrix for P-Splines with continuous features.
@@ -361,5 +419,7 @@ CONSTRAINTS = {
     "concave": concave,
     "monotonic_inc": monotonic_inc,
     "monotonic_dec": monotonic_dec,
+    "positive_only": positive_only,
+    "negative_only": negative_only,
     "none": none,
 }

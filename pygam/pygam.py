@@ -756,7 +756,7 @@ class GAM(Core, MetaTermMixin):
             b = self.coef_[self.terms.get_coef_indices(term)]
         return modelmat.dot(b).flatten()
 
-    def predict_mu(self, X):
+    def predict_mu(self, X, offset=None):
         """
         Predict expected value of target given model and input X
 
@@ -764,6 +764,10 @@ class GAM(Core, MetaTermMixin):
         ----------
         X : array-like of shape (n_samples, m_features),
             containing the input dataset
+        offset : array-like of shape (n_samples, ) or None, optional
+            an offset added to the linear predictor before the
+            inverse link (the fitted offset is not stored; pass it at
+            prediction time)
 
         Returns
         -------
@@ -783,9 +787,11 @@ class GAM(Core, MetaTermMixin):
         )
 
         lp = self._linear_predictor(X)
+        if offset is not None:
+            lp = lp + np.asarray(offset, dtype=float).ravel()
         return self.link.mu(lp, self.distribution)
 
-    def predict(self, X):
+    def predict(self, X, offset=None):
         """
         Predict expected value of target given model and input X
         often this is done via expected value of GAM given input X.
@@ -794,13 +800,16 @@ class GAM(Core, MetaTermMixin):
         ----------
         X : array-like of shape (n_samples, m_features)
             containing the input dataset
+        offset : array-like of shape (n_samples, ) or None, optional
+            an offset added to the linear predictor before the
+            inverse link
 
         Returns
         -------
         y : np.array of shape (n_samples, )
             containing predicted values under the model
         """
-        return self.predict_mu(X)
+        return self.predict_mu(X, offset=offset)
 
     def lpmatrix(self, X):
         """The linear-prediction matrix (#313).
@@ -1436,7 +1445,7 @@ class GAM(Core, MetaTermMixin):
             bases.append(q)
         return bases
 
-    def _pirls(self, X, Y, weights, modelmat=None, chunk_size=None):
+    def _pirls(self, X, Y, weights, modelmat=None, chunk_size=None, offset=None):
         """
         Performs stable PIRLS iterations to estimate GAM coefficients.
 
@@ -1455,13 +1464,16 @@ class GAM(Core, MetaTermMixin):
             when set, run the bam-style accumulated PIRLS (see
             `_pirls_chunked`) instead of materializing the full model
             matrix
+        offset : array-like of shape (n, )
+            the fitted offset, added to the linear predictor (zeros
+            when absent)
 
         Returns
         -------
         None
         """
         if chunk_size is not None:
-            return self._pirls_chunked(X, Y, weights, chunk_size)
+            return self._pirls_chunked(X, Y, weights, chunk_size, offset=offset)
         if modelmat is None:
             modelmat = self._modelmat(X)  # build a basis matrix for the GLM
         n, m = modelmat.shape
@@ -1502,13 +1514,19 @@ class GAM(Core, MetaTermMixin):
 
             # forward pass
             y = deepcopy(Y)  # for simplicity
-            lp = self._linear_predictor(modelmat=modelmat)
+            # lp0 is the offset-free linear predictor: the pseudo-data
+            # regression target for beta must not contain the offset
+            # (the offset enters only through mu, hence the weights and
+            # the residual term - the standard GLM offset IRLS)
+            lp0 = self._linear_predictor(modelmat=modelmat)
+            lp = lp0 + offset
             mu = self.link.mu(lp, self.distribution)
             W = self._W(mu, weights, y)  # create pirls weight matrix
 
             # check for weights == 0, nan, and update
             mask = self._mask(W.diagonal())
             y = y[mask]  # update
+            lp0 = lp0[mask]  # update
             lp = lp[mask]  # update
             mu = mu[mask]  # update
             W = sp.sparse.diags(W.diagonal()[mask])  # update
@@ -1521,7 +1539,7 @@ class GAM(Core, MetaTermMixin):
             # fallback rung
             mm = modelmat[mask, :]
             w2 = np.asarray(W.diagonal()).ravel() ** 2
-            z = self._pseudo_data(y, lp, mu)
+            z = self._pseudo_data(y, lp0, mu)
             N_sparse = (mm.T @ sp.sparse.diags(w2) @ mm).tocsc()
             A = N_sparse + S + P
             if self.terms.hasconstraint:
@@ -1563,6 +1581,7 @@ class GAM(Core, MetaTermMixin):
             weights=weights,
             edof_per_coef=edof_per_coef,
             confound_bases=confound_bases,
+            offset=offset,
         )
         if diff < self.tol:
             return
@@ -1570,7 +1589,7 @@ class GAM(Core, MetaTermMixin):
         print("did not converge")
         return
 
-    def _pirls_chunked(self, X, Y, weights, chunk_size):
+    def _pirls_chunked(self, X, Y, weights, chunk_size, offset=None):
         """The bam-style accumulated PIRLS (Wood, Goude & Shaw 2015):
         the basis is evaluated per chunk and the m x m cross-products
         accumulated, so each iteration's working set is
@@ -1631,7 +1650,7 @@ class GAM(Core, MetaTermMixin):
             for start in range(0, n, chunk_size):
                 stop = min(start + chunk_size, n)
                 mm = self.terms.build_columns(X[start:stop], verbose=self.verbose)
-                lp = mm @ self.coef_
+                lp = mm @ self.coef_ + offset[start:stop]
                 mu = self.link.mu(lp, self.distribution)
                 w = np.asarray(
                     self._W(mu, weights[start:stop], Y[start:stop]).diagonal()
@@ -1656,7 +1675,8 @@ class GAM(Core, MetaTermMixin):
                 mm = self.terms.build_columns(
                     X[start:stop], verbose=self.verbose
                 )
-                lp = mm @ self.coef_
+                lp0 = mm @ self.coef_
+                lp = lp0 + offset[start:stop]
                 mu = self.link.mu(lp, self.distribution)
                 W = self._W(mu, wc, yc)
                 w_diag = np.asarray(W.diagonal()).ravel()
@@ -1669,7 +1689,11 @@ class GAM(Core, MetaTermMixin):
                     continue
                 mmc = mm[mask_c, :]
                 w2 = w_diag[mask_c] ** 2
-                z = self._pseudo_data(yc[mask_c], lp[mask_c], mu[mask_c])
+                # the pseudo-data regression target is offset-free: the
+                # offset enters only through mu
+                z = self._pseudo_data(
+                    yc[mask_c], lp0[mask_c], mu[mask_c]
+                )
                 N += np.asarray((mmc.T @ sp.sparse.diags(w2) @ mmc).todense())
                 rhs += np.asarray(mmc.T @ (w2 * z)).ravel()
                 n_unmasked += int(mask_c.sum())
@@ -1712,6 +1736,7 @@ class GAM(Core, MetaTermMixin):
             weights=weights,
             edof_per_coef=edof_per_coef,
             confound_bases=confound_bases,
+            offset=offset,
         )
         if diff < self.tol:
             return
@@ -1955,7 +1980,7 @@ class GAM(Core, MetaTermMixin):
             if hasattr(callback, "on_loop_end"):
                 self.logs_[str(callback)].append(callback.on_loop_end(**variables))
 
-    def fit(self, X, y, weights=None, *, _modelmat=None, chunk_size=None):
+    def fit(self, X, y, weights=None, *, _modelmat=None, chunk_size=None, offset=None):
         """Fit the generalized additive model.
 
         Parameters
@@ -1981,6 +2006,13 @@ class GAM(Core, MetaTermMixin):
             ``_modelmat`` is ignored, and an unsolvable penalized
             system raises instead of falling back to the legacy QR
             rung. None (default) keeps the direct path.
+        offset : array-like shape (n_samples, ) or None, optional
+            an offset added to the linear predictor during fitting
+            (the standard GLM offset: g(mu) = f(X) + offset). At
+            prediction time pass the new offset to `predict` /
+            `predict_mu`. GCV/UBRE and the pseudo-R2 null model
+            exclude the offset; the REML criterion is computed on the
+            offset-inclusive deviance.
 
         Returns
         -------
@@ -2024,8 +2056,19 @@ class GAM(Core, MetaTermMixin):
         self.statistics_["n_samples"] = len(y)
         self.statistics_["m_features"] = X.shape[1]
 
+        if offset is not None:
+            offset = np.array(offset).astype("f").ravel()
+            offset = check_array(
+                offset, name="offset", ndim=1, verbose=self.verbose
+            )
+            check_lengths(y, offset)
+        else:
+            offset = np.zeros_like(y).astype("float64")
+
         # optimize
-        self._pirls(X, y, weights, modelmat=_modelmat, chunk_size=chunk_size)
+        self._pirls(
+            X, y, weights, modelmat=_modelmat, chunk_size=chunk_size, offset=offset
+        )
         # if self._opt == 0:
         #     self._pirls(X, y, weights)
         # if self._opt == 1:
@@ -2110,7 +2153,7 @@ class GAM(Core, MetaTermMixin):
 
     def _estimate_model_statistics(
         self, y, modelmat, cov_base=None, weights=None, edof_per_coef=None,
-        confound_bases=None
+        confound_bases=None, offset=None
     ):
         """
         Method to compute all of the model statistics.
@@ -2155,7 +2198,7 @@ class GAM(Core, MetaTermMixin):
         -------
         None
         """
-        lp = self._linear_predictor(modelmat=modelmat)
+        lp = self._linear_predictor(modelmat=modelmat) + offset
         mu = self.link.mu(lp, self.distribution)
         self.statistics_["edof_per_coef"] = edof_per_coef
         self.statistics_["edof"] = self.statistics_["edof_per_coef"].sum()
@@ -2749,7 +2792,8 @@ class GAM(Core, MetaTermMixin):
             raise TypeError(f"Unexpected term type: {self.terms[term]}")
 
     def partial_dependence(
-        self, term, X=None, width=None, quantiles=None, meshgrid=False
+        self, term, X=None, width=None, quantiles=None, meshgrid=False,
+        exposure=None, probability=False
     ):
         """
         Computes the term functions for the GAM
@@ -2780,6 +2824,20 @@ class GAM(Core, MetaTermMixin):
             instead of specifying the prediction width, one can specify the
             quantiles. so width=.95 is equivalent to quantiles=[.025, .975].
             if None, defaults to width.
+
+        exposure : array-like of shape (n_samples, ), optional
+            when given, the partial dependence is returned on the
+            response scale (the inverse link applied) and scaled by
+            the exposure - matching `predict`'s exposure semantics for
+            the exposure-aware families (#493, #323).
+
+        probability : bool, optional (default=False)
+            when True, the partial dependence is returned on the
+            response scale (the inverse link applied) - aligned with
+            `predict_proba` units for LogisticGAM (#426). The
+            confidence intervals are computed on the link scale only:
+            combining these options with ``width``/``quantiles``
+            raises NotImplementedError.
 
         meshgrid : bool, whether to return and accept meshgrids.
 
@@ -2844,6 +2902,18 @@ class GAM(Core, MetaTermMixin):
 
         modelmat = self._modelmat(X, term=term)
         pdep = self._linear_predictor(modelmat=modelmat, term=term)
+        if probability or exposure is not None:
+            # the response-scale contribution: the inverse link applied
+            # to the term's linear-predictor contribution
+            pdep = self.link.mu(pdep, self.distribution)
+        if exposure is not None:
+            pdep = pdep * np.asarray(exposure, dtype=float).ravel()
+        if (probability or exposure is not None) and (width is not None or quantiles is not None):
+            raise NotImplementedError(
+                "confidence intervals are computed on the link scale "
+                "only; drop width/quantiles when using "
+                "probability/exposure"
+            )
         out = [pdep]
 
         compute_quantiles = (width is not None) or (quantiles is not None)
@@ -4856,7 +4926,7 @@ class PoissonGAM(GAM):
         y, weights = self._exposure_to_weights(y, exposure, weights)
         return self._loglikelihood(y, mu, weights=weights, rescale_y=True)
 
-    def fit(self, X, y, exposure=None, weights=None, *, _modelmat=None, chunk_size=None):
+    def fit(self, X, y, exposure=None, weights=None, *, _modelmat=None, chunk_size=None, offset=None):
         """Fit the generalized additive model.
 
         Parameters
@@ -4882,6 +4952,10 @@ class PoissonGAM(GAM):
             when set, fit with the bam-style chunk-accumulated PIRLS
             (see `GAM.fit`); None keeps the direct path
 
+        offset : array-like shape (n_samples, ) or None, optional
+            an offset added to the linear predictor during fitting
+            (see `GAM.fit`)
+
         Returns
         -------
         self : object
@@ -4889,7 +4963,7 @@ class PoissonGAM(GAM):
         """
         y, weights = self._exposure_to_weights(y, exposure, weights)
         return super(PoissonGAM, self).fit(
-            X, y, weights, _modelmat=_modelmat, chunk_size=chunk_size
+            X, y, weights, _modelmat=_modelmat, chunk_size=chunk_size, offset=offset
         )
 
     def predict(self, X, exposure=None):
