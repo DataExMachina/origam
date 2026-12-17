@@ -160,7 +160,8 @@ def test_legacy_stats_qr_transient_bounded():
     (gridsearch) - a layout-sensitive segfault in the LAPACK QR that a
     single QR/fit stays under (A/B against test_gridsearch_memory:
     blocked 3/3 crash, one-shot 0/4). The transient is therefore the n×m
-    dense design plus the stacked/LAPACK copies (~3x) - the documented F1
+    dense design plus the QR's internal/output copies (~3x measured) - the
+    documented F1
     memory trade-off (docs/benchmarks-baseline.md): stability over the
     chunked memory win. Measured ~99 MB at n=1e5, m=40 (n*m*8 = 32 MB
     dense). The bound below only catches a super-linear (n²) or
@@ -188,8 +189,9 @@ def test_legacy_stats_qr_transient_bounded():
     assert cov.shape == (m, m)
     # dense random design: no structural confound for any term
     assert all(c is None for c in confounds)
-    # one-shot QR transient ~99 MB (32 MB dense x ~3); 160 MB catches a
-    # doubling (a second n×m materialization) while accepting the dense
+    # one-shot QR transient ~99 MB (32 MB dense x ~3); the 160 MB bound
+    # trips at a second full ~3x chain (~198 MB), guarding the
+    # super-linear/repeated-chain regression while accepting the dense
     # transient that the Accelerate-crash fix reintroduced
     assert peak < 160_000_000
 

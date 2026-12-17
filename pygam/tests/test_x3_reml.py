@@ -288,3 +288,13 @@ def test_reml_gated_to_gaussian_identity():
     yq = np.abs(np.sin(2 * np.pi * x)) + 0.5
     gam_nl = GAM(s(0, n_splines=10), distribution="normal", link="log").fit(x, yq)
     assert gam_nl.statistics_["REML"] is None
+
+    # inv_gauss + identity: the name-substring predicate ("gauss" in
+    # "invgaussdist") would let it through, but its working weight
+    # (1/mu^3) differs from the sample weight - gated like the rest
+    # (review round 1)
+    yi = 1.0 + np.abs(rng.normal(0, 0.2, 200))
+    gam_ig = GAM(s(0, n_splines=10), distribution="inv_gauss", link="identity").fit(
+        x, yi
+    )
+    assert gam_ig.statistics_["REML"] is None

@@ -2376,14 +2376,12 @@ class GAM(Core, MetaTermMixin):
         # a wrong number. fit_fs already raises for these families, and
         # "REML" is not a gridsearch objective, so nothing downstream
         # consumes it; correct GLM REML needs the mgcv GLM oracle.
-        dist_name = type(self.distribution).__name__.lower()
         link_name = (
             self.link if isinstance(self.link, str)
             else getattr(self.link, "_name", "")
         )
         if not (
-            ("normal" in dist_name or "gauss" in dist_name)
-            and link_name == "identity"
+            isinstance(self.distribution, NormalDist) and link_name == "identity"
         ):
             return None
         n = modelmat.shape[0]
