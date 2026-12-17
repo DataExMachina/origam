@@ -9,10 +9,12 @@ from pygam.pygam import (
     InvGaussGAM,
     LinearGAM,
     TDist,
+    TweedieDist,
     LogisticGAM,
     PoissonGAM,
     NegativeBinomialGAM,
     TGAM,
+    TweedieGAM,
 )
 from pygam.terms import f, intercept, l, s, te
 
@@ -25,6 +27,8 @@ __all__ = [
     "NegativeBinomialGAM",
     "TGAM",
     "TDist",
+    "TweedieDist",
+    "TweedieGAM",
     "InvGaussGAM",
     "ExpectileGAM",
     "l",

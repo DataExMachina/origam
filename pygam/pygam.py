@@ -33,6 +33,7 @@ from pygam.distributions import (
     NormalDist,  # noqa: F401
     PoissonDist,  # noqa: F401
     TDist,  # noqa: F401
+    TweedieDist,  # noqa: F401
 )
 from pygam.links import (
     LINKS,  # noqa: F401
@@ -3910,6 +3911,56 @@ class TGAM(GAM):
         if not converged:
             warnings.warn("TGAM scale alternation did not converge")
         return self
+
+
+class TweedieGAM(GAM):
+    """Tweedie GAM (#314): the compound Poisson-Gamma family for
+    1 < power < 2 with a log link.
+
+    The variance is ``phi * mu**power``: continuous positive responses
+    with a point mass at zero (zero-inflated continuous data, e.g.
+    insurance claims). The dispersion ``phi`` is estimated as the
+    Pearson chi-square over the degrees of freedom after fitting and is
+    stored distribution-side as the standard-deviation-style scale
+    (scale**2 = phi, the house convention); ``power`` is
+    user-specified and fixed (profile-likelihood power estimation is a
+    possible follow-up).
+
+    Parameters
+    ----------
+    power : float, optional (default=1.5)
+        variance power; must satisfy 1 < p < 2 (p = 1 is Poisson-like
+        and p = 2 is gamma: use `PoissonGAM` / `GammaGAM`).
+
+    terms : expression specifying terms to model, optional.
+
+        By default a univariate spline term will be allocated for each feature.
+    """
+
+    def __init__(
+        self,
+        terms=None,
+        power=1.5,
+        max_iter=100,
+        tol=0.0001,
+        callbacks=["deviance", "diffs"],
+        fit_intercept=True,
+        verbose=False,
+        **kwargs,
+    ):
+        super(TweedieGAM, self).__init__(
+            terms=terms,
+            distribution=TweedieDist(power),
+            link="log",
+            max_iter=max_iter,
+            tol=tol,
+            callbacks=callbacks,
+            fit_intercept=fit_intercept,
+            verbose=verbose,
+            **kwargs,
+        )
+        # ignore any variables
+        self._exclude += ["distribution", "link"]
 
 
 class LogisticGAM(GAM):
