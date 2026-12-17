@@ -998,8 +998,7 @@ class GAM(Core, MetaTermMixin):
         """
         if not (0 < min_lam <= max_lam) or not (rtol >= 0) or max_iter < 1:
             raise ValueError("require 0 < min_lam <= max_lam, rtol >= 0, max_iter >= 1")
-        dist_name = type(self.distribution).__name__.lower()
-        if "gauss" not in dist_name and "normal" not in dist_name:
+        if not isinstance(self.distribution, NormalDist):
             raise NotImplementedError(
                 "fit_fs implements the Gaussian update (Wood & Fasiolo "
                 "2017, update (3)); use gridsearch for other families"
@@ -1590,7 +1589,7 @@ class GAM(Core, MetaTermMixin):
         if diff < self.tol:
             return
 
-        print("did not converge")
+        warnings.warn("did not converge")
         return
 
     def _pirls_chunked(self, X, Y, weights, chunk_size, offset=None):
@@ -1745,7 +1744,7 @@ class GAM(Core, MetaTermMixin):
         if diff < self.tol:
             return
 
-        print("did not converge")
+        warnings.warn("did not converge")
         return
 
     def _initial_estimate_chunked(self, X, Y, chunk_size, m):
@@ -2966,12 +2965,26 @@ class GAM(Core, MetaTermMixin):
 
         return out[0]
 
-    def summary(self):
+    def summary(self, file=None, return_dict=False):
         """Produce a summary of the model statistics.
+
+        Parameters
+        ----------
+        file : writable text handle or None, optional (default=None)
+            when given (e.g. an open file or ``io.StringIO()``), the
+            formatted summary table is written to it instead of stdout
+            (#316).
+
+        return_dict : bool, optional (default=False)
+            when True, also return the machine-readable statistics
+            dictionary (distribution, link, model-level edof / scale /
+            loglikelihood / AIC / AICc / GCV-or-UBRE / REML, plus
+            per-term ``lam``, ``edof`` and ``p_value``), for
+            programmatic use or export (#315).
 
         Returns
         -------
-        None
+        None, or the statistics dictionary when ``return_dict=True``
         """
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
@@ -3072,6 +3085,7 @@ class GAM(Core, MetaTermMixin):
 
         # term summary
         data = []
+        terms_summary = []
 
         for i, term in enumerate(self.terms):
             idx = self.terms.get_coef_indices(i)
@@ -3087,6 +3101,15 @@ class GAM(Core, MetaTermMixin):
             }
 
             data.append(term_data)
+            terms_summary.append(
+                {
+                    "feature_func": repr(term),
+                    "lam": None if term.isintercept
+                    else np.round(flatten(term.lam), 4),
+                    "edof": float(edof),
+                    "p_value": float(self.statistics_["p_values"][i]),
+                }
+            )
 
         fmt = [
             ("Feature Function", "feature_func", 33),
@@ -3097,17 +3120,39 @@ class GAM(Core, MetaTermMixin):
             ("Sig. Code", "sig_code", 12),
         ]
 
-        print(TablePrinter(model_fmt, ul="=", sep=" ")(model_details))
-        print("=" * 106)
-        print(TablePrinter(fmt, ul="=")(data))
-        print("=" * 106)
-        print("Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
-        print()
-        print(
+        if file is not None:
+            def emit(line):
+                file.write(line + "\n")
+        else:
+            emit = print
+
+        emit(TablePrinter(model_fmt, ul="=", sep=" ")(model_details))
+        emit("=" * 106)
+        emit(TablePrinter(fmt, ul="=")(data))
+        emit("=" * 106)
+        emit("Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
+        emit("")
+        emit(
             "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
             "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
-            "         are typically lower than they should be, meaning that the tests reject the null too readily."  # noqa: E501
+            "         are typically lower than they should be, meaning that the tests reject the null too readily."
         )
+
+        if not return_dict:
+            return None
+
+        return {
+            "distribution": type(self.distribution).__name__,
+            "link": type(self.link).__name__,
+            "edof": float(np.round(self.statistics_["edof"], 4)),
+            "loglikelihood": float(np.round(self.statistics_["loglikelihood"], 4)),
+            "AIC": float(np.round(self.statistics_["AIC"], 4)),
+            "AICc": float(np.round(self.statistics_["AICc"], 4)),
+            "scale": float(np.round(self.statistics_["scale"], 4)),
+            objective: float(np.round(self.statistics_[objective], 4)),
+            "REML": self.statistics_["REML"],
+            "terms": terms_summary,
+        }
 
     def gridsearch(
         self,
@@ -3509,6 +3554,7 @@ class GAM(Core, MetaTermMixin):
         n_draws=100,
         n_bootstraps=5,
         objective="auto",
+        random_state=None,
     ):
         """Simulate from the posterior of the coefficients and smoothing params.
 
@@ -3584,6 +3630,17 @@ class GAM(Core, MetaTermMixin):
             if 'auto', then grid search will optimize GCV for models with
             unknown scale and UBRE for models with known scale.
 
+        random_state : int or None, optional (default=None)
+            seed for the internal numpy RNG. When set, repeated calls
+            with the same seed return identical draws (the bootstrap
+            refits, the coefficient draws, and the response sampling
+            all ride the legacy global numpy RNG, so seeding it around
+            the call is exact), and the global RNG state is restored
+            before returning. None keeps the unpinned default
+            behavior. (#255) Note: not thread-safe with respect to
+            other threads drawing from the global numpy RNG during the
+            call - they transiently observe the seeded stream.
+
         Returns
         -------
         draws : 2D array of length n_draws
@@ -3609,29 +3666,38 @@ class GAM(Core, MetaTermMixin):
                 f"`quantity` must be one of 'mu', 'coef', 'y'; got {quantity}"
             )
 
-        coef_draws = self._sample_coef(
-            X,
-            y,
-            weights=weights,
-            n_draws=n_draws,
-            n_bootstraps=n_bootstraps,
-            objective=objective,
-        )
+        if random_state is not None:
+            # every internal draw rides the legacy global numpy RNG;
+            # restore the state afterwards (#255)
+            rng_state = np.random.get_state()
+            np.random.seed(random_state)
+        try:
+            coef_draws = self._sample_coef(
+                X,
+                y,
+                weights=weights,
+                n_draws=n_draws,
+                n_bootstraps=n_bootstraps,
+                objective=objective,
+            )
 
-        if quantity == "coef":
-            return coef_draws
+            if quantity == "coef":
+                return coef_draws
 
-        if sample_at_X is None:
-            sample_at_X = X
+            if sample_at_X is None:
+                sample_at_X = X
 
-        linear_predictor = self._modelmat(sample_at_X).dot(coef_draws.T)
-        mu_shape_n_draws_by_n_samples = self.link.mu(
-            linear_predictor, self.distribution
-        ).T
-        if quantity == "mu":
-            return mu_shape_n_draws_by_n_samples
-        else:
-            return self.distribution.sample(mu_shape_n_draws_by_n_samples)
+            linear_predictor = self._modelmat(sample_at_X).dot(coef_draws.T)
+            mu_shape_n_draws_by_n_samples = self.link.mu(
+                linear_predictor, self.distribution
+            ).T
+            if quantity == "mu":
+                return mu_shape_n_draws_by_n_samples
+            else:
+                return self.distribution.sample(mu_shape_n_draws_by_n_samples)
+        finally:
+            if random_state is not None:
+                np.random.set_state(rng_state)
 
     def _sample_coef(
         self, X, y, weights=None, n_draws=100, n_bootstraps=1, objective="auto"
@@ -3732,6 +3798,10 @@ class GAM(Core, MetaTermMixin):
             # with all values in [1e-3, 1e3]
             lam_grid = np.random.randn(11, len(flatten(self.lam))) * 6 - 3
             lam_grid = np.exp(lam_grid)
+            # n_iter must stay unset here: sample()'s random_state
+            # reproducibility relies on the legacy global RNG, and
+            # gridsearch's n_iter subsampling path would create an
+            # unseeded default_rng
             gam.gridsearch(
                 X, y_bootstrap, weights=weights, lam=lam_grid, objective=objective
             )
