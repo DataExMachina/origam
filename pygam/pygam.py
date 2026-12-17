@@ -2363,8 +2363,29 @@ class GAM(Core, MetaTermMixin):
 
         Returns
         -------
-        reml : float
+        reml : float or None
+            None when the model is not Gaussian + identity link (see the
+            gate below)
         """
+        # REML gate (post-M7 review): the N = X'diag(weights)X below uses
+        # the SAMPLE weights, which equal the Fisher information only for
+        # the Gaussian + identity-link model (there the IRLS working
+        # weight equals the sample weight). For GLMs / non-identity links
+        # the information needs the working weights, not formed here, so
+        # the criterion would be silently wrong - return None rather than
+        # a wrong number. fit_fs already raises for these families, and
+        # "REML" is not a gridsearch objective, so nothing downstream
+        # consumes it; correct GLM REML needs the mgcv GLM oracle.
+        dist_name = type(self.distribution).__name__.lower()
+        link_name = (
+            self.link if isinstance(self.link, str)
+            else getattr(self.link, "_name", "")
+        )
+        if not (
+            ("normal" in dist_name or "gauss" in dist_name)
+            and link_name == "identity"
+        ):
+            return None
         n = modelmat.shape[0]
         if weights is None:
             weights = np.ones(n)
