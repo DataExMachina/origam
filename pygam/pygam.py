@@ -1763,6 +1763,162 @@ class GAM(Core, MetaTermMixin):
             r0 += np.asarray(mm.T @ y_[start:stop]).ravel()
         return np.linalg.solve(load_diagonal(N0), r0)
 
+    def select_terms(self, X, y, n_budgets=20):
+        """Term selection via the non-negative garrote (Marra & Wood
+        2011; Breiman 1995): the fitted per-term contributions are
+        rescaled under an L1 budget swept along a path; exact zeros
+        select terms. Intended on top of a per-term-penalized
+        (shrinkage) fit such as `fit_fs` or a REML gridsearch; the
+        path criterion is the Gaussian identity-link one (other
+        families raise NotImplementedError).
+
+        The model structure is kept: the dropped terms' coefficients
+        are zeroed and the intercept is set to the garrote's implied
+        intercept, so the re-scaled coefficients reproduce the
+        garrote's predictions exactly.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+            the input data the model was fitted on
+        y : array-like of shape (n_samples, )
+            the target values
+        n_budgets : int, optional (default=20)
+            the number of lasso penalty multipliers along the
+            selection path (descending from the all-dropped end)
+
+        Returns
+        -------
+        dict with keys:
+            budgets : the lasso penalty multipliers along the path
+                (descending; the smallest is t_max * 1e-3, the path's
+                effectively unpenalized end)
+            masks : one boolean per-term keep-mask per budget (nested
+                drops are expected but not guaranteed for correlated
+                designs)
+            gcv : a GCV-style criterion per budget (the kept-term
+                count as the effective dof)
+            selected_mask : the mask at the GCV-optimal budget
+            coef_ : the re-scaled coefficients (dropped terms zeroed,
+                the intercept at the garrote's implied value)
+            preds_unpenalized : the predictions at the smallest budget
+
+        The coordinate descent runs up to 200 sweeps per budget (the
+        warm-started path converges in a few sweeps; a warning is
+        issued on exhaustion).
+        """
+        if not self._is_fitted:
+            raise AttributeError("GAM has not been fitted. Call fit first.")
+        if not (isinstance(self, LinearGAM) and self.link._name == "identity"):
+            raise NotImplementedError(
+                "select_terms scores the garrote path with Gaussian "
+                "identity-link least squares; use a LinearGAM"
+            )
+        if (
+            not isinstance(n_budgets, numbers.Integral)
+            or isinstance(n_budgets, bool)
+            or n_budgets < 2
+        ):
+            raise ValueError(
+                f"n_budgets must be an integer >= 2; found: {n_budgets}"
+            )
+        X = np.asarray(X, dtype=float)
+        y = np.asarray(y, dtype=float).ravel()
+        if not (np.isfinite(y).all() and np.isfinite(X).all()):
+            raise ValueError("X and y must be finite")
+        n = len(y)
+
+        # the fitted per-term contributions (the intercept kept aside)
+        blocks = []
+        start = 0
+        for j, term in enumerate(self.terms):
+            width = term.n_coefs
+            if getattr(term, "isintercept", False):
+                start += width
+                continue
+            mm_j = self._modelmat(X, term=j)
+            blocks.append(np.asarray(mm_j @ self.coef_[start : start + width]).ravel())
+            start += width
+        if not blocks:
+            raise ValueError("no non-intercept terms to select from")
+        if not np.isfinite(np.column_stack(blocks)).all():
+            raise ValueError("the fitted contributions must be finite")
+        k = len(blocks)
+        F = np.column_stack(blocks)
+        # centering removes the intercept
+        f_means = F.mean(axis=0)
+        F = F - f_means
+        y_c = y - y.mean()
+
+        # the non-negative lasso on the rescaling factors: coordinate
+        # descent, warm-started along the descending budget path
+        col_norms = (F**2).sum(axis=0)
+        col_norms[col_norms == 0] = np.inf  # dead terms: never selected
+        t_max = float(np.max(np.abs(F.T @ y_c)))
+        if t_max > 0:
+            budgets = t_max * np.geomspace(1.0, 1e-3, n_budgets)
+        else:
+            budgets = np.zeros(1)
+        c = np.zeros(k)
+        masks = []
+        gcv = []
+        for t in budgets:
+            for _ in range(200):
+                converged_cd = True
+                for j in range(k):
+                    if col_norms[j] == np.inf:
+                        continue
+                    r_j = y_c - F @ c + F[:, j] * c[j]
+                    new = max(0.0, (F[:, j] @ r_j - t) / col_norms[j])
+                    if abs(new - c[j]) > 1e-10:
+                        c[j] = new
+                        converged_cd = False
+                if converged_cd:
+                    break
+            else:
+                warnings.warn(
+                    "the garrote coordinate descent did not converge "
+                    "within 200 sweeps at one budget"
+                )
+            mask = c > 0
+            masks.append(mask.copy())
+            pred = F @ c + y.mean()
+            denom = max(1.0 - mask.sum() / n, 1.0 / n)
+            gcv.append(float(np.sum((y - pred) ** 2) / denom**2))
+        pred = F @ c + y.mean()  # the smallest budget (unpenalized end)
+        gcv = np.array(gcv)
+        selected = masks[int(np.argmin(gcv))]
+
+        # re-scale the coefficients: the kept terms by their factor,
+        # the dropped ones to zero, and the intercept at the garrote's
+        # implied value (the centered formulation fits the centered
+        # response with centered contributions) - a no-op for the
+        # sum-to-zero s() flow, whose fitted contributions are exactly
+        # centered
+        coef_new = self.coef_.copy()
+        idx = 0
+        term_idx = 0
+        for term in self.terms:
+            width = term.n_coefs
+            if getattr(term, "isintercept", False):
+                coef_new[idx : idx + width] = y.mean() - f_means @ c
+                idx += width
+                continue
+            if not selected[term_idx]:
+                coef_new[idx : idx + width] = 0.0
+            else:
+                coef_new[idx : idx + width] *= c[term_idx]
+            term_idx += 1
+            idx += width
+        return {
+            "budgets": budgets,
+            "masks": masks,
+            "gcv": gcv,
+            "selected_mask": selected,
+            "coef_": coef_new,
+            "preds_unpenalized": pred,
+        }
+
     def _on_loop_start(self, variables):
         """
         Performs on-loop-start actions like callbacks.
