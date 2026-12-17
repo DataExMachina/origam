@@ -8,9 +8,11 @@ from pygam.pygam import (
     GammaGAM,
     InvGaussGAM,
     LinearGAM,
+    TDist,
     LogisticGAM,
     PoissonGAM,
     NegativeBinomialGAM,
+    TGAM,
 )
 from pygam.terms import f, intercept, l, s, te
 
@@ -21,6 +23,8 @@ __all__ = [
     "GammaGAM",
     "PoissonGAM",
     "NegativeBinomialGAM",
+    "TGAM",
+    "TDist",
     "InvGaussGAM",
     "ExpectileGAM",
     "l",

@@ -32,6 +32,7 @@ from pygam.distributions import (
     NegativeBinomialDist,  # noqa: F401
     NormalDist,  # noqa: F401
     PoissonDist,  # noqa: F401
+    TDist,  # noqa: F401
 )
 from pygam.links import (
     LINKS,  # noqa: F401
@@ -1156,12 +1157,19 @@ class GAM(Core, MetaTermMixin):
         weights : array-like of shape (n_samples, )
             containing sample weights
         y = array-like of shape (n_samples, ) or None, optional
-            does nothing. just for compatibility with ExpectileGAM
+            the target values. required by distributions whose PIRLS
+            weights depend on the residuals (the optional
+            `irls_weights` hook, e.g. the t distribution); ignored by
+            the exponential-family form otherwise
 
         Returns
         -------
         weights : sp..sparse array of shape (n_samples, n_samples)
         """
+        if y is not None:
+            robust = self.distribution.irls_weights(y, mu, weights)
+            if robust is not None:
+                return sp.sparse.diags(np.asarray(robust, dtype=float))
         return sp.sparse.diags(
             (
                 self.link.gradient(mu, self.distribution) ** 2
@@ -3815,6 +3823,93 @@ class LinearGAM(GAM):
         mu = self.predict_mu(X)
         half = k * self.statistics_["scale"]
         return np.column_stack([mu - half, mu + half])
+
+
+class TGAM(GAM):
+    """Student-t GAM (#137): robust regression via heavy tails.
+
+    This is a GAM with a location-scale Student-t error distribution
+    and an identity link. The t is not an exponential family: the fit
+    alternates the mean PIRLS fit (with the robust downweighting of
+    Lange, Little and Taylor 1989) with the robust scale update, which
+    is why ``fit`` runs a few PIRLS passes.
+
+    Parameters
+    ----------
+    df : float, optional (default=4.0)
+        degrees of freedom of the t distribution; must be > 0.
+        User-specified and fixed: smaller df downweights outliers more
+        aggressively; large df approaches `LinearGAM`.
+
+    terms : expression specifying terms to model, optional.
+
+        By default a univariate spline term will be allocated for each feature.
+    """
+
+    def __init__(
+        self,
+        terms=None,
+        df=4.0,
+        max_iter=100,
+        tol=0.0001,
+        callbacks=["deviance", "diffs"],
+        fit_intercept=True,
+        verbose=False,
+        **kwargs,
+    ):
+        if kwargs.get("link", "identity") != "identity":
+            # the robust weights bypass the link-gradient factor: a
+            # non-identity link would get silently wrong weights
+            raise NotImplementedError(
+                "TGAM supports the identity link only"
+            )
+        super(TGAM, self).__init__(
+            terms=terms,
+            distribution=TDist(df),
+            link="identity",
+            max_iter=max_iter,
+            tol=tol,
+            callbacks=callbacks,
+            fit_intercept=fit_intercept,
+            verbose=verbose,
+            **kwargs,
+        )
+        # ignore any variables
+        self._exclude += ["distribution", "link"]
+
+    def fit(self, X, y, weights=None, *, _modelmat=None):
+        """Fit the model with the robust scale and mean alternating
+        (Lange, Little and Taylor 1989): each PIRLS pass re-estimates
+        the scale from the new mean fit; iterate until the relative
+        scale change drops below 1e-6, with a hard cap of 10 passes
+        (a warning is issued on exhaustion, mirroring the PIRLS
+        convention).
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+            containing the input dataset
+        y : array-like of shape (n_samples, )
+            containing target values
+        weights : array-like of shape (n_samples, ), optional
+            containing sample weights
+
+        Returns
+        -------
+        self : the fitted GAM
+        """
+        prev = None
+        converged = False
+        for _ in range(10):
+            super(TGAM, self).fit(X, y, weights=weights, _modelmat=_modelmat)
+            sigma = self.distribution.scale
+            if prev is not None and abs(sigma - prev) <= 1e-6 * max(1.0, sigma):
+                converged = True
+                break
+            prev = sigma
+        if not converged:
+            warnings.warn("TGAM scale alternation did not converge")
+        return self
 
 
 class LogisticGAM(GAM):

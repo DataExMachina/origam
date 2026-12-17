@@ -97,6 +97,19 @@ class Distribution(Core):
         else:
             return np.sum(weights * self.V(mu) ** -1 * (y - mu) ** 2) / (len(mu) - edof)
 
+    def irls_weights(self, y, mu, weights=None):
+        """Optional residual-aware PIRLS weights for non-exponential
+        families (#137).
+
+        Returns the complete PIRLS weight vector (the diagonal of the
+        weight matrix `_W` builds) or ``None`` for the default
+        exponential-family form ``w / (g'^2 * V(mu))``. The base
+        implementation returns ``None``: only families whose working
+        weights depend on the residuals (e.g. the t distribution's
+        robust downweighting) override this.
+        """
+        return None
+
     @abstractmethod
     def sample(self, mu):
         """
@@ -775,8 +788,184 @@ class InvGaussDist(Distribution):
         return np.random.wald(mean=mu, scale=self.scale, size=None)
 
 
+class TDist(Distribution):
+    """
+    Student-t Distribution (#137): robust regression via heavy tails.
+
+    The location-scale t with user-specified ``df`` (not estimated by
+    fitting; for df estimation for non-exponential families see Wood,
+    Pya and Safken 2016, JASA). The t is not an exponential family:
+    the PIRLS working weights are the residual-dependent robust
+    weights of Lange, Little and Taylor (1989),
+    ``w_i = (df + 1) / (df + d_i^2)`` with ``d_i = (y_i - mu_i) / sigma``,
+    delivered through ``irls_weights``; the scale is re-estimated
+    robustly (``phi``) and alternates with the mean fit.
+
+    Parameters
+    ----------
+    df : float, optional (default=4.0)
+        degrees of freedom; must be > 0. Smaller df downweights
+        outliers more aggressively; large df approaches the normal
+        distribution.
+    """
+
+    def __init__(self, df=4.0):
+        if df is None or not df > 0:
+            raise ValueError(f"df must be > 0 for the t distribution; found: {df}")
+        super(TDist, self).__init__(name="t", scale=None)
+        self.df = df
+        self._domain = (-np.inf, np.inf)
+        self._domain_open = (True, True)
+        self._domain_str = "(-inf, inf)"
+
+    def log_pdf(self, y, mu, weights=None):
+        """
+        Computes the log of the pdf of the values under the current
+        distribution.
+
+        Parameters
+        ----------
+        y : array-like of length n
+            target values
+        mu : array-like of length n
+            expected values
+        weights : array-like shape (n,) or None, default: None
+            sample weights; enter the variance (precision), not the std
+
+        Returns
+        -------
+        pdf : np.array of length n
+        """
+        if weights is None:
+            weights = np.ones_like(mu)
+        scale = (self.scale if self.scale else 1.0) / weights**0.5
+        return sp.stats.t.logpdf(y, df=self.df, loc=mu, scale=scale)
+
+    @divide_weights
+    def V(self, mu):
+        """
+        GLM variance function: unity (the scale carries sigma).
+
+        Parameters
+        ----------
+        mu : array-like of length n
+            expected values
+
+        Returns
+        -------
+        variance : np.array of length n
+        """
+        return np.ones_like(mu)
+
+    def phi(self, y, mu, edof, weights):
+        """
+        The robust scale update (Lange, Little and Taylor 1989): the
+        EM/MLE estimate ``sigma^2 = sum w_i (y_i - mu_i)^2 / n`` with
+        the robust weights at the current scale.
+
+        Parameters
+        ----------
+        y : array-like of length n
+            target values
+        mu : array-like of length n
+            expected values
+        edof : float
+            estimated degrees of freedom (unused: the t MLE divides by
+            n)
+        weights : array-like shape (n,) or None, default: None
+            sample weights
+
+        Returns
+        -------
+        scale : estimated model scale (variance)
+        """
+        if weights is None:
+            weights = np.ones_like(mu)
+        sigma = self._sigma_hat(y, mu)
+        w = (self.df + 1.0) / (self.df + ((y - mu) / sigma) ** 2)
+        # the precision-weighted EM update: the sample weights are
+        # precisions, so the weighted mean of the squared residuals
+        return float(
+            np.sum(weights * w * (y - mu) ** 2) / np.sum(weights)
+        )
+
+    def _sigma_hat(self, y, mu):
+        """The current sigma estimate: the fitted scale, falling back
+        to the unweighted residual RMS before the first estimate
+        exists, floored at 1.0 when the residuals are exactly zero
+        (constant targets) so the robust weights stay finite."""
+        if self.scale:
+            return self.scale
+        sigma = np.sqrt(np.mean((y - mu) ** 2))
+        if not np.isfinite(sigma) or sigma <= 0:
+            return 1.0
+        return sigma
+
+    def irls_weights(self, y, mu, weights=None):
+        """The robust PIRLS weights (Lange, Little and Taylor 1989):
+        ``sqrt(w_sample * (df + 1) / (df + d_i^2))`` with
+        ``d_i = (y_i - mu_i) / sigma`` - outliers are downweighted. The
+        scale is the current estimate (see `_sigma_hat`)."""
+        if weights is None:
+            weights = np.ones_like(mu)
+        sigma = self._sigma_hat(y, mu)
+        w = (self.df + 1.0) / (self.df + ((y - mu) / sigma) ** 2)
+        return np.sqrt(weights * w)
+
+    def sample(self, mu):
+        """
+        Return random samples from this t distribution.
+
+        Parameters
+        ----------
+        mu : array-like of shape n_samples or shape (n_simulations, n_samples)
+            expected values
+
+        Returns
+        -------
+        random_samples : np.array of same shape as mu
+        """
+        standard_deviation = self.scale if self.scale else 1.0
+        return np.random.standard_t(
+            df=self.df, size=np.shape(mu)
+        ) * standard_deviation + mu
+
+    @multiply_weights
+    def deviance(self, y, mu, scaled=True):
+        """
+        Model deviance: twice the log-likelihood ratio against the
+        location-saturated fit (each observation its own mean). The t
+        has no GLM closed-form deviance; this is the analogous quantity
+        - twice the negative log-likelihood ratio up to constants.
+
+        Parameters
+        ----------
+        y : array-like of length n
+            target values
+        mu : array-like of length n
+            expected values
+        scaled : boolean, default: True
+            whether to divide the deviance by the distribution scale
+
+        Returns
+        -------
+        deviances : np.array of length n
+        """
+        # the scale may be unestimated mid-PIRLS (the Deviance callback
+        # runs inside the loop); the final statistics deviance is
+        # computed once the scale exists
+        sigma = self.scale if self.scale else 1.0
+        sat = sp.stats.t.logpdf(y, df=self.df, loc=y, scale=sigma)
+        fit = sp.stats.t.logpdf(y, df=self.df, loc=mu, scale=sigma)
+        dev = 2 * (sat - fit)
+        if scaled:
+            dev /= sigma**2
+        return dev
+
+
 DISTRIBUTIONS = {
     "normal": NormalDist,
+    "t": TDist,
     "poisson": PoissonDist,
     "negative_binomial": NegativeBinomialDist,
     "binomial": BinomialDist,
