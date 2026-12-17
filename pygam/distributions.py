@@ -439,6 +439,127 @@ class PoissonDist(Distribution):
         return np.random.poisson(lam=mu, size=None)
 
 
+class NegativeBinomialDist(Distribution):
+    """
+    Negative Binomial Distribution (NB2 parameterization, #110).
+
+    The dispersion parameter ``alpha`` is user-specified and not
+    estimated by fitting. Larger ``alpha`` approaches the Poisson
+    distribution: the variance is ``mu + mu**2 / alpha``.
+
+    Parameters
+    ----------
+    alpha : float, optional (default=1.0)
+        dispersion parameter; must be > 0
+    """
+
+    def __init__(self, alpha=1.0):
+        if alpha is None or not alpha > 0:
+            raise ValueError(
+                f"alpha must be > 0 for the negative binomial distribution; "
+                f"found: {alpha}"
+            )
+        super(NegativeBinomialDist, self).__init__(
+            name="negative_binomial", scale=1.0
+        )
+        self.alpha = alpha
+        self._exclude.append("scale")
+        self._domain = (0.0, np.inf)
+        self._domain_open = (False, True)
+        self._domain_str = "[0, inf)"
+
+    def log_pdf(self, y, mu, weights=None):
+        """
+        Computes the log of the pdf or pmf of the values under the current distribution.
+
+        Parameters
+        ----------
+        y : array-like of length n
+            target values
+        mu : array-like of length n
+            expected values
+        weights : array-like shape (n,) or None, default: None
+            containing sample weights.
+            in NB regression weights are proportional to the exposure,
+            and pump up the predictions like in Poisson regression.
+
+        Returns
+        -------
+        pdf/pmf : np.array of length n
+        """
+        if weights is None:
+            weights = np.ones_like(mu)
+        mu = mu * weights
+        # scipy's nbinom(n, p) matches NB2 with n = alpha and
+        # p = 1 / (1 + mu / alpha): mean n(1-p)/p = mu, variance
+        # n(1-p)/p^2 = mu + mu^2 / alpha
+        return sp.stats.nbinom.logpmf(
+            y, n=self.alpha, p=1.0 / (1.0 + mu / self.alpha)
+        )
+
+    @divide_weights
+    def V(self, mu):
+        """
+        GLM variance function: mu + mu^2 / alpha.
+
+        Parameters
+        ----------
+        mu : array-like of length n
+            expected values
+
+        Returns
+        -------
+        variance : np.array of length n
+        """
+        return mu + mu**2 / self.alpha
+
+    @multiply_weights
+    def deviance(self, y, mu, scaled=True):
+        """
+        NB2 model deviance: twice the negative log-likelihood up to
+        constants.
+
+        Parameters
+        ----------
+        y : array-like of length n
+            target values
+        mu : array-like of length n
+            expected values
+        scaled : boolean, default: True
+            whether to divide the deviance by the distribution scale
+
+        Returns
+        -------
+        deviances : np.array of length n
+        """
+        size = self.alpha
+        dev = 2 * (
+            ylogydu(y, mu)
+            - (y + size) * np.log((y + size) / (mu + size))
+        )
+
+        if scaled:
+            dev /= self.scale
+        return dev
+
+    def sample(self, mu):
+        """
+        Return random samples from this negative binomial distribution.
+
+        Parameters
+        ----------
+        mu : array-like of shape n_samples or shape (n_simulations, n_samples)
+            expected values
+
+        Returns
+        -------
+        random_samples : np.array of same shape as mu
+        """
+        return np.random.negative_binomial(
+            n=self.alpha, p=1.0 / (1.0 + mu / self.alpha), size=np.shape(mu)
+        )
+
+
 class GammaDist(Distribution):
     """
     Gamma Distribution
@@ -657,6 +778,7 @@ class InvGaussDist(Distribution):
 DISTRIBUTIONS = {
     "normal": NormalDist,
     "poisson": PoissonDist,
+    "negative_binomial": NegativeBinomialDist,
     "binomial": BinomialDist,
     "gamma": GammaDist,
     "inv_gauss": InvGaussDist,
