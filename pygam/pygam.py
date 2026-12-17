@@ -29,6 +29,7 @@ from pygam.distributions import (
     Distribution,  # noqa: F401
     GammaDist,  # noqa: F401
     InvGaussDist,  # noqa: F401
+    NegativeBinomialDist,  # noqa: F401
     NormalDist,  # noqa: F401
     PoissonDist,  # noqa: F401
 )
@@ -3329,6 +3330,9 @@ class GAM(Core, MetaTermMixin):
             "distribution": {
                 "name": self.distribution._name,
                 "scale": _jsonable(self.distribution.scale),
+                "params": _jsonable(
+                    self.distribution.get_params(deep=False)
+                ),
             },
             "link": self.link._name,
             "classes_": (
@@ -3417,7 +3421,9 @@ class GAM(Core, MetaTermMixin):
             return registry[class_name].load(path)
 
         try:
-            distribution = DISTRIBUTIONS[meta["distribution"]["name"]]()
+            distribution = DISTRIBUTIONS[meta["distribution"]["name"]](
+                **(meta["distribution"].get("params") or {})
+            )
             if meta["distribution"]["scale"] is not None:
                 distribution.scale = meta["distribution"]["scale"]
             link = LINKS[meta["link"]]()
@@ -3451,6 +3457,60 @@ class GAM(Core, MetaTermMixin):
         gam.logs_ = defaultdict(list)
         return gam
 
+
+    def _exposure_to_weights(self, y, exposure=None, weights=None):
+        """Simple tool to create a common API.
+
+        Parameters
+        ----------
+        y : array-like, shape (n_samples, )
+            Target values (integers in classification, real numbers in
+            regression)
+            For classification, labels must correspond to classes.
+        exposure : array-like shape (n_samples, ) or None, default: None
+            containing exposures
+            if None, defaults to array of ones
+        weights : array-like shape (n_samples, ) or None, default: None
+            containing sample weights
+            if None, defaults to array of ones
+
+        Returns
+        -------
+        y : y normalized by exposure
+        weights : array-like shape (n_samples, )
+        """
+        y = y.ravel()
+
+        if exposure is not None:
+            exposure = np.array(exposure).astype("f").ravel()
+            exposure = check_array(
+                exposure, name="sample exposure", ndim=1, verbose=self.verbose
+            )
+        else:
+            exposure = np.ones_like(y.ravel()).astype("float64")
+
+        # check data
+        exposure = exposure.ravel()
+        check_lengths(y, exposure)
+
+        # normalize response
+        y = y / exposure
+
+        if weights is not None:
+            weights = np.array(weights).astype("f").ravel()
+            weights = check_array(
+                weights, name="sample weights", ndim=1, verbose=self.verbose
+            )
+        else:
+            weights = np.ones_like(y).astype("float64")
+        check_lengths(weights, exposure)
+
+        # set exposure as the weight
+        # we do this because we have divided our response
+        # so if we make an error of 1 now, we need it to count more heavily.
+        weights = weights * exposure
+
+        return y, weights
 
     def prediction_intervals(
         self,
@@ -4169,60 +4229,6 @@ class PoissonGAM(GAM):
         y, weights = self._exposure_to_weights(y, exposure, weights)
         return self._loglikelihood(y, mu, weights=weights, rescale_y=True)
 
-    def _exposure_to_weights(self, y, exposure=None, weights=None):
-        """Simple tool to create a common API.
-
-        Parameters
-        ----------
-        y : array-like, shape (n_samples, )
-            Target values (integers in classification, real numbers in
-            regression)
-            For classification, labels must correspond to classes.
-        exposure : array-like shape (n_samples, ) or None, default: None
-            containing exposures
-            if None, defaults to array of ones
-        weights : array-like shape (n_samples, ) or None, default: None
-            containing sample weights
-            if None, defaults to array of ones
-
-        Returns
-        -------
-        y : y normalized by exposure
-        weights : array-like shape (n_samples, )
-        """
-        y = y.ravel()
-
-        if exposure is not None:
-            exposure = np.array(exposure).astype("f").ravel()
-            exposure = check_array(
-                exposure, name="sample exposure", ndim=1, verbose=self.verbose
-            )
-        else:
-            exposure = np.ones_like(y.ravel()).astype("float64")
-
-        # check data
-        exposure = exposure.ravel()
-        check_lengths(y, exposure)
-
-        # normalize response
-        y = y / exposure
-
-        if weights is not None:
-            weights = np.array(weights).astype("f").ravel()
-            weights = check_array(
-                weights, name="sample weights", ndim=1, verbose=self.verbose
-            )
-        else:
-            weights = np.ones_like(y).astype("float64")
-        check_lengths(weights, exposure)
-
-        # set exposure as the weight
-        # we do this because we have divided our response
-        # so if we make an error of 1 now, we need it to count more heavily.
-        weights = weights * exposure
-
-        return y, weights
-
     def fit(self, X, y, exposure=None, weights=None, *, _modelmat=None):
         """Fit the generalized additive model.
 
@@ -4378,6 +4384,125 @@ class PoissonGAM(GAM):
             objective=objective,
             **param_grids,
         )
+
+
+class NegativeBinomialGAM(GAM):
+    """Negative Binomial GAM (#110).
+
+    This is a GAM with a negative binomial (NB2) error distribution and
+    a log link. The dispersion parameter ``alpha`` is user-specified
+    and not estimated by fitting; larger ``alpha`` approaches
+    `PoissonGAM` (the variance function ``mu + mu**2 / alpha``
+    approaches ``mu``).
+
+    Parameters
+    ----------
+    alpha : float, optional (default=1.0)
+        dispersion parameter of the NB2 variance function; must be > 0
+
+    terms : expression specifying terms to model, optional.
+
+        By default a univariate spline term will be allocated for each feature.
+
+        For example:
+
+        >>> NegativeBinomialGAM(s(0) + l(1) + f(2) + te(3, 4))
+
+        will fit a spline term on feature 0, a linear term on feature 1,
+        a factor term on feature 2, and a tensor term on features 3 and 4.
+    """
+
+    def __init__(
+        self,
+        terms=None,
+        alpha=1.0,
+        max_iter=100,
+        tol=0.0001,
+        callbacks=["deviance", "diffs"],
+        fit_intercept=True,
+        verbose=False,
+        **kwargs,
+    ):
+        super(NegativeBinomialGAM, self).__init__(
+            terms=terms,
+            distribution=NegativeBinomialDist(alpha),
+            link="log",
+            max_iter=max_iter,
+            tol=tol,
+            callbacks=callbacks,
+            fit_intercept=fit_intercept,
+            verbose=verbose,
+            **kwargs,
+        )
+        # ignore any variables
+        self._exclude += ["distribution", "link"]
+
+    def _loglikelihood(self, y, mu, weights=None, rescale_y=True):
+        """
+        Compute the log-likelihood of the dataset using the current model.
+
+        Parameters
+        ----------
+        y : array-like of shape (n, )
+            containing target values
+        mu : array-like of shape (n_samples, )
+            expected value of the targets given the model and inputs
+        weights : array-like of shape (n, )
+            containing sample weights
+        rescale_y : boolean, default: True
+            whether to scale the targets back up.
+            useful when fitting with an exposure, in which case the count observations
+            were scaled into rates. this rescales rates into counts.
+
+        Returns
+        -------
+        log-likelihood : np.array of shape (n, )
+            containing log-likelihood scores
+        """
+        if rescale_y:
+            y = np.round(y * weights).astype("int")
+
+        return self.distribution.log_pdf(y=y, mu=mu, weights=weights).sum()
+
+    def loglikelihood(self, X, y, exposure=None, weights=None):
+        """
+        Compute the log-likelihood of the dataset using the current model.
+
+        exposure follows the Poisson convention (counts are rates times
+        exposure); the NB dispersion alpha applies to the count scale,
+        so the reported likelihood is the fixed-alpha count-scale
+        likelihood.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+            containing the input dataset
+        y : array-like of shape (n, )
+            containing target values
+        exposure : array-like shape (n_samples, ) or None, default: None
+            containing exposures
+        weights : array-like of shape (n, )
+            containing sample weights
+
+        Returns
+        -------
+        log-likelihood : np.array of shape (n, )
+            containing log-likelihood scores
+        """
+        y = check_y(y, self.link, self.distribution, verbose=self.verbose)
+        mu = self.predict_mu(X)
+
+        if weights is not None:
+            weights = np.array(weights).astype("f").ravel()
+            weights = check_array(
+                weights, name="sample weights", ndim=1, verbose=self.verbose
+            )
+            check_lengths(y, weights)
+        else:
+            weights = np.ones_like(y).astype("float64")
+
+        y, weights = self._exposure_to_weights(y, exposure, weights)
+        return self._loglikelihood(y, mu, weights=weights, rescale_y=True)
 
 
 class GammaGAM(GAM):
