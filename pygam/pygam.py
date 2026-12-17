@@ -1289,50 +1289,89 @@ class GAM(Core, MetaTermMixin):
     def _legacy_stats(self, E, W, mm, mask, m, n):
         """Legacy QR+SVD statistics (edof_per_coef, cov_base) - the
         square-root route that retains the covariance where the
-        explicit normal matrix loses it (F1).
+        explicit normal matrix loses it (F1); the block-accumulated QR
+        mechanics live in `_stats_from_blocks`.
 
-        The QR accumulates R over row blocks: each step factorizes the
-        (m + block)×m stack ``[R_prev; B_i]``, and since
-        ``R_new' R_new = R_prev' R_prev + B_i' B_i``, the final R
-        satisfies ``R'R = WB'WB`` - the same normal matrix the
-        single-shot QR factorizes, without ever materializing the n×m
-        dense design (the transient is one ~1 MB row block plus two
-        same-size copies). Valid regime: ``block_rows >= m`` (m up to
-        ~125k at the 1 MB budget); beyond it the stacked factorization
-        grows as (m + 1)×m per step - still never worse than the old
-        n×m dense path for n >= m. The SVD
-        statistics are invariant to R's per-block sign conventions
-        (U1'U1 and V absorb the signs).
+        Parameters
+        ----------
+        E : np.array of shape (m, m)
+            the penalty-side cholesky factor
+        W : sparse matrix of shape (n, n)
+            the pirls (square-root) weight matrix
+        mm : sparse matrix of shape (n, m)
+            the masked model matrix
+        mask : boolean np.array of shape (n, )
+            the row mask
+        m : int
+            number of coefficients
+        n : int
+            number of rows
+
+        Returns
+        -------
+        edof_per_coef, cov_base, confound_bases
         """
         WB = W.dot(mm)  # sparse n×m; never densified as a whole
         # ~1 MB of float64 per row block: the transient is one block
         # plus its stacked copy and the LAPACK-internal copy (~3x)
         block_rows = max(1, int(1_000_000 / (8 * m)))
+        blocks = (
+            WB[start : start + block_rows].toarray()
+            for start in range(0, WB.shape[0], block_rows)
+        )
+        return self._stats_from_blocks(blocks, m, E)
+
+    def _stats_from_blocks(self, blocks, m, E):
+        """SVD statistics from an iterable of dense weighted design row
+        blocks: the block-accumulated QR (``R'R = sum B_i' B_i``, never
+        materializing the full n x m design) followed by the legacy SVD
+        tail. Shared by the direct path (blocks from the masked design)
+        and the chunked path (blocks re-streamed from the data chunks
+        at the final coefficients); the SVD statistics are invariant to
+        R's per-block sign conventions (U1'U1 and V absorb the signs).
+        The rank bound is min(m, total block rows) - for the direct
+        path identical to the legacy ``min(m, n, mask.sum())`` since
+        the masked block count cannot exceed n.
+
+        Parameters
+        ----------
+        blocks : iterable of np.array of shape (block_i, m)
+            weighted design row blocks
+        m : int
+            number of coefficients
+        E : np.array of shape (m, m)
+            the penalty-side cholesky factor
+
+        Returns
+        -------
+        edof_per_coef, cov_base, confound_bases
+        """
         R = None
-        for start in range(0, WB.shape[0], block_rows):
-            B = WB[start:start + block_rows].toarray()
+        n_rows = 0
+        for B in blocks:
+            n_rows += B.shape[0]
             stacked = B if R is None else np.vstack([R, B])
             R = np.linalg.qr(stacked, mode="r")
         if R is None:
-            # all rows masked out; unreachable via _pirls (the mask
-            # raises first) - defensive only
+            # all rows masked out; unreachable via _pirls on the direct
+            # path (the mask raises first) - the chunked stats pass can
+            # still land here if every row is masked at the final
+            # coefficients (fail-closed either way)
             raise ValueError("design matrix has no rows after masking")
         if not np.isfinite(R).all():
             raise ValueError(
                 "QR decomposition produced NaN or Inf. Check X data."
             )
-
-        # need to recompute the number of singular values
-        min_n_m = np.min([m, n, mask.sum()])
+        n_effective = int(min(m, n_rows))
 
         # SVD
         U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
         # invert, zeroing near-singular values (mgcv-style cutoff, #25)
         d_inv = _mask_small_singular_values(d)
 
-        U1 = U[:min_n_m, :min_n_m]
-        A1 = Vt[:min_n_m].T * d_inv[:min_n_m]
-        edof_per_coef = _edof_per_coef_from_svd(U[:min_n_m, :], Vt.T)
+        U1 = U[:n_effective, :n_effective]
+        A1 = Vt[:n_effective].T * d_inv[:n_effective]
+        edof_per_coef = _edof_per_coef_from_svd(U[:n_effective, :], Vt.T)
         cov_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
         return edof_per_coef, cov_base, self._term_confound_bases(R)
 
@@ -1396,7 +1435,7 @@ class GAM(Core, MetaTermMixin):
             bases.append(q)
         return bases
 
-    def _pirls(self, X, Y, weights, modelmat=None):
+    def _pirls(self, X, Y, weights, modelmat=None, chunk_size=None):
         """
         Performs stable PIRLS iterations to estimate GAM coefficients.
 
@@ -1411,11 +1450,17 @@ class GAM(Core, MetaTermMixin):
         modelmat : sparse matrix of shape (n, m), optional
             pre-built model matrix; built from ``X`` when omitted
             (gridsearch reuses one matrix across candidates, #90, #107)
+        chunk_size : int, optional
+            when set, run the bam-style accumulated PIRLS (see
+            `_pirls_chunked`) instead of materializing the full model
+            matrix
 
         Returns
         -------
         None
         """
+        if chunk_size is not None:
+            return self._pirls_chunked(X, Y, weights, chunk_size)
         if modelmat is None:
             modelmat = self._modelmat(X)  # build a basis matrix for the GLM
         n, m = modelmat.shape
@@ -1524,6 +1569,199 @@ class GAM(Core, MetaTermMixin):
         print("did not converge")
         return
 
+    def _pirls_chunked(self, X, Y, weights, chunk_size):
+        """The bam-style accumulated PIRLS (Wood, Goude & Shaw 2015):
+        the basis is evaluated per chunk and the m x m cross-products
+        accumulated, so each iteration's working set is
+        O(m^2 + chunk_size*m) instead of O(n*m); one penalized m x m
+        solve per iteration. The statistics reuse the block-accumulated
+        QR route with the blocks re-streamed from the chunks at the
+        final coefficients. The post-fit statistics pass builds the
+        model matrix once transiently.
+
+        Documented trade-offs vs the direct path: the PIRLS callback
+        logs are not populated; the initial estimate for non-Gaussian
+        families comes from the accumulated unpenalized normal
+        equations (a different, equally valid start - the converged
+        fixed point is the same); a pre-built ``_modelmat`` is
+        ignored; and an unsolvable penalized system raises instead of
+        falling back to the legacy QR rung.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+            containing input data
+        Y : array-like of shape (n, )
+            containing target data
+        weights : array-like of shape (n, )
+            containing sample weights
+        chunk_size : int
+            the number of rows per accumulation chunk
+
+        Returns
+        -------
+        None
+        """
+        X = np.asarray(X, dtype=float)
+        Y = np.asarray(Y, dtype=float)
+        n = len(Y)
+        m = self.terms.n_coefs
+
+        if (
+            not self._is_fitted
+            or len(self.coef_) != m
+            or not np.isfinite(self.coef_).all()
+        ):
+            self.coef_ = self._initial_estimate_chunked(X, Y, chunk_size, m)
+        assert np.isfinite(self.coef_).all(), (
+            f"coefficients should be well-behaved, but found: {self.coef_}"
+        )
+
+        P = self._P()
+        S = sp.sparse.diags(np.ones(m) * np.sqrt(EPS))  # improve condition
+        if not self.terms.hasconstraint:
+            E = self._cholesky(S + P, sparse=False, verbose=self.verbose)
+
+        def _weighted_blocks():
+            """Re-stream the chunks at the current coefficients,
+            yielding the masked weighted design blocks for the
+            accumulated-QR statistics (the same rows the direct path's
+            global mask keeps) and counting them."""
+            for start in range(0, n, chunk_size):
+                stop = min(start + chunk_size, n)
+                mm = self.terms.build_columns(X[start:stop], verbose=self.verbose)
+                lp = mm @ self.coef_
+                mu = self.link.mu(lp, self.distribution)
+                w = np.asarray(
+                    self._W(mu, weights[start:stop], Y[start:stop]).diagonal()
+                ).ravel()
+                mask_c = (np.abs(w) >= np.sqrt(EPS)) * np.isfinite(w)
+                mmc = mm[mask_c, :]
+                yield (mmc.multiply(w[mask_c][:, None])).toarray()
+
+        diff = np.inf
+        for _ in range(self.max_iter):
+            if self.terms.hasconstraint:
+                P = self._P()
+                C = self._C()
+                E = self._cholesky(S + P + C, sparse=False, verbose=self.verbose)
+            N = np.zeros((m, m))
+            rhs = np.zeros(m)
+            n_unmasked = 0
+            for start in range(0, n, chunk_size):
+                stop = min(start + chunk_size, n)
+                yc = Y[start:stop]
+                wc = weights[start:stop]
+                mm = self.terms.build_columns(
+                    X[start:stop], verbose=self.verbose
+                )
+                lp = mm @ self.coef_
+                mu = self.link.mu(lp, self.distribution)
+                W = self._W(mu, wc, yc)
+                w_diag = np.asarray(W.diagonal()).ravel()
+                # the per-chunk row mask, without _mask's global raise:
+                # a fully-masked chunk contributes nothing while other
+                # chunks still carry rows (the direct path masks once
+                # over all n rows)
+                mask_c = (np.abs(w_diag) >= np.sqrt(EPS)) * np.isfinite(w_diag)
+                if not mask_c.any():
+                    continue
+                mmc = mm[mask_c, :]
+                w2 = w_diag[mask_c] ** 2
+                z = self._pseudo_data(yc[mask_c], lp[mask_c], mu[mask_c])
+                N += np.asarray((mmc.T @ sp.sparse.diags(w2) @ mmc).todense())
+                rhs += np.asarray(mmc.T @ (w2 * z)).ravel()
+                n_unmasked += int(mask_c.sum())
+            if n_unmasked == 0:
+                # the global-mask semantics: the direct path raises via
+                # _mask when every row is excluded
+                raise OptimizationError(
+                    "PIRLS optimization has diverged.\n"
+                    + "Try increasing regularization, or specifying an initial value for self.coef_"  # noqa: E501
+                )
+
+            A = N + np.asarray((S + P).todense())
+            if self.terms.hasconstraint:
+                A = A + np.asarray(C.todense())
+            solved = solve_normal_equations(A, rhs)
+            if solved is None:
+                raise ValueError(
+                    "the chunked fit failed to solve the penalized normal "
+                    "equations; try the direct path (chunk_size=None)"
+                )
+            denom = np.linalg.norm(solved)
+            diff = (
+                np.linalg.norm(self.coef_ - solved) / denom
+                if denom > 0
+                else np.linalg.norm(self.coef_ - solved)
+            )
+            self.coef_ = solved
+            if diff < self.tol:
+                break
+
+        # statistics via the shared block-accumulated QR route
+        edof_per_coef, cov_base, confound_bases = self._stats_from_blocks(
+            _weighted_blocks(), m, E
+        )
+        modelmat = self._modelmat(X)  # one transient n x m pass
+        self._estimate_model_statistics(
+            Y,
+            modelmat,
+            cov_base=cov_base,
+            weights=weights,
+            edof_per_coef=edof_per_coef,
+            confound_bases=confound_bases,
+        )
+        if diff < self.tol:
+            return
+
+        print("did not converge")
+        return
+
+    def _initial_estimate_chunked(self, X, Y, chunk_size, m):
+        """The chunk-accumulated initial estimate: small constants for
+        LinearGAMs; otherwise the unpenalized linear-space solve with
+        the normal equations accumulated chunk-wise (the direct path
+        solves the loaded normal equations on the full design - a
+        different, equally valid start; the converged fixed point is
+        the same).
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+            containing input data
+        Y : array-like of shape (n, )
+            containing target data
+        chunk_size : int
+            the number of rows per accumulation chunk
+        m : int
+            number of coefficients
+
+        Returns
+        -------
+        coef : array of shape (m, )
+        """
+        if isinstance(self, LinearGAM):
+            return np.ones(m) * np.sqrt(EPS)
+
+        y = deepcopy(Y).astype("float64")
+        y[y == 0] += 0.01  # edge case for log link, inverse link, and logit link
+        y[y == 1] -= 0.01  # edge case for logit link
+        y_ = self.link.link(y, self.distribution)
+        assert np.isfinite(y_).all(), (
+            "transformed response values should be well-behaved."
+        )
+
+        n = len(y)
+        N0 = np.zeros((m, m))
+        r0 = np.zeros(m)
+        for start in range(0, n, chunk_size):
+            stop = min(start + chunk_size, n)
+            mm = self.terms.build_columns(X[start:stop], verbose=self.verbose)
+            N0 += np.asarray((mm.T @ mm).todense())
+            r0 += np.asarray(mm.T @ y_[start:stop]).ravel()
+        return np.linalg.solve(load_diagonal(N0), r0)
+
     def _on_loop_start(self, variables):
         """
         Performs on-loop-start actions like callbacks.
@@ -1560,7 +1798,7 @@ class GAM(Core, MetaTermMixin):
             if hasattr(callback, "on_loop_end"):
                 self.logs_[str(callback)].append(callback.on_loop_end(**variables))
 
-    def fit(self, X, y, weights=None, *, _modelmat=None):
+    def fit(self, X, y, weights=None, *, _modelmat=None, chunk_size=None):
         """Fit the generalized additive model.
 
         Parameters
@@ -1574,6 +1812,18 @@ class GAM(Core, MetaTermMixin):
         weights : array-like shape (n_samples, ) or None, optional
             Sample weights.
             if None, defaults to array of ones
+        chunk_size : int or None, optional (default=None)
+            when set, fit with the bam-style chunk-accumulated PIRLS
+            (Wood, Goude & Shaw 2015): the basis is evaluated per
+            chunk and the m x m cross-products accumulated, so each
+            iteration's working set is O(m^2 + chunk_size*m) instead
+            of O(n*m) (the post-fit statistics pass builds the model
+            matrix once transiently, and the m^2 floor makes the
+            chunked path counterproductive for m ~> n). On this path
+            the PIRLS callback logs are not populated, a pre-built
+            ``_modelmat`` is ignored, and an unsolvable penalized
+            system raises instead of falling back to the legacy QR
+            rung. None (default) keeps the direct path.
 
         Returns
         -------
@@ -1582,6 +1832,14 @@ class GAM(Core, MetaTermMixin):
         """
         # validate parameters
         self._validate_params()
+        if chunk_size is not None and (
+            not isinstance(chunk_size, numbers.Integral)
+            or isinstance(chunk_size, bool)
+            or chunk_size < 1
+        ):
+            raise ValueError(
+                f"chunk_size must be a positive integer or None; found: {chunk_size}"
+            )
 
         # validate data
         y = check_y(y, self.link, self.distribution, verbose=self.verbose)
@@ -1610,7 +1868,7 @@ class GAM(Core, MetaTermMixin):
         self.statistics_["m_features"] = X.shape[1]
 
         # optimize
-        self._pirls(X, y, weights, modelmat=_modelmat)
+        self._pirls(X, y, weights, modelmat=_modelmat, chunk_size=chunk_size)
         # if self._opt == 0:
         #     self._pirls(X, y, weights)
         # if self._opt == 1:
@@ -4375,7 +4633,7 @@ class PoissonGAM(GAM):
         y, weights = self._exposure_to_weights(y, exposure, weights)
         return self._loglikelihood(y, mu, weights=weights, rescale_y=True)
 
-    def fit(self, X, y, exposure=None, weights=None, *, _modelmat=None):
+    def fit(self, X, y, exposure=None, weights=None, *, _modelmat=None, chunk_size=None):
         """Fit the generalized additive model.
 
         Parameters
@@ -4397,13 +4655,19 @@ class PoissonGAM(GAM):
             containing sample weights
             if None, defaults to array of ones
 
+        chunk_size : int or None, optional (default=None)
+            when set, fit with the bam-style chunk-accumulated PIRLS
+            (see `GAM.fit`); None keeps the direct path
+
         Returns
         -------
         self : object
             Returns fitted GAM object
         """
         y, weights = self._exposure_to_weights(y, exposure, weights)
-        return super(PoissonGAM, self).fit(X, y, weights, _modelmat=_modelmat)
+        return super(PoissonGAM, self).fit(
+            X, y, weights, _modelmat=_modelmat, chunk_size=chunk_size
+        )
 
     def predict(self, X, exposure=None):
         """
