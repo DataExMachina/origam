@@ -1,10 +1,12 @@
 """Distributions"""
 
+import warnings
 from abc import ABCMeta, abstractmethod
 from functools import wraps
 
 import numpy as np
 import scipy as sp
+from scipy.special import gammaln, logsumexp
 
 from pygam.core import Core
 from pygam.utils import ylogydu
@@ -963,9 +965,216 @@ class TDist(Distribution):
         return dev
 
 
+class TweedieDist(Distribution):
+    """
+    Tweedie Distribution (#314): the compound Poisson-Gamma family.
+
+    The exponential dispersion family with ``var[Y] = phi * mu**power``
+    for 1 < power < 2: a Poisson number of gamma jumps, so the response
+    is continuous and positive with a point mass at zero (the standard
+    model for zero-inflated continuous responses such as insurance
+    claims). The density is evaluated by the series of Dunn and Smyth
+    (2005, Statistics and Computing 15:267-280): with
+    ``lambda = mu**(2-power) / (phi * (2-power))`` and gamma jumps of
+    shape ``alpha = (2-power) / (power-1)`` and scale
+    ``tau = phi * (power-1) * mu**(power-1)``,
+
+        f(y) = sum_{N >= 1} Pois(N; lambda) * Gamma(y; N*alpha, scale=tau)
+
+    for y > 0, and ``f(0) = exp(-lambda)`` (the point mass). The terms
+    are all positive for 1 < power < 2 and are summed in log space over
+    a doubling window, dropping terms more than 39 nats below the
+    window maximum (log-concavity makes this the same term span the
+    paper's "from the middle" summation covers); a hard cap of 8192
+    terms warns if significant terms remain there (reachable for large
+    mu when power is near 1).
+
+    Parameters
+    ----------
+    power : float, optional (default=1.5)
+        variance power p; must satisfy 1 < p < 2. p = 1 is
+        Poisson-like and p = 2 is gamma: use `PoissonDist` /
+        `GammaDist` there.
+    """
+
+    def __init__(self, power=1.5):
+        if power is None or not 1 < power < 2:
+            raise ValueError(
+                f"power must be in (1, 2) for the Tweedie distribution; "
+                f"found: {power}"
+            )
+        super(TweedieDist, self).__init__(name="tweedie", scale=None)
+        self.power = power
+        self._domain = (0.0, np.inf)
+        self._domain_open = (False, True)
+        self._domain_str = "[0, inf)"
+
+    def log_pdf(self, y, mu, weights=None):
+        """
+        Computes the log of the pdf of the values under the current
+        distribution, via the compound-Poisson series of Dunn and Smyth
+        (2005).
+
+        Parameters
+        ----------
+        y : array-like of length n
+            target values
+        mu : array-like of length n
+            expected values
+        weights : array-like shape (n,) or None, default: None
+            sample weights; as in Poisson regression, weights are
+            proportional to the exposure and scale the Poisson jump
+            count (lambda -> lambda * weights), so the weighted
+            density's mean is w * mu
+
+        Returns
+        -------
+        pdf : np.array of length n
+        """
+        y = np.atleast_1d(np.asarray(y, dtype=float))
+        mu = np.atleast_1d(np.asarray(mu, dtype=float))
+        if weights is None:
+            weights = np.ones_like(y)
+        p = self.power
+        # the fit machinery stores the standard-deviation-style scale:
+        # scale**2 is the dispersion phi (the house convention)
+        phi = (self.scale if self.scale else 1.0) ** 2
+        lam = weights * mu ** (2.0 - p) / (phi * (2.0 - p))
+        alpha = (2.0 - p) / (p - 1.0)
+        tau = phi * (p - 1.0) * mu ** (p - 1.0)
+
+        out = np.full(y.shape, -np.inf)
+        at_zero = y == 0.0
+        out[at_zero] = -lam[at_zero]
+        pos = y > 0
+        if np.any(pos):
+            if np.any(~(mu[pos] > 0)):
+                # also rejects NaN (NaN > 0 is False)
+                raise ValueError("mu must be > 0 for the Tweedie distribution")
+            yy = y[pos]
+            log_lam = np.log(lam[pos])
+            log_tau = np.log(tau[pos])
+            log_y = np.log(yy)
+            n_terms = 64
+            while True:
+                N = np.arange(1, n_terms + 1, dtype=float)
+                # the N-th compound term in log space:
+                # log Pois(N; lam) + log Gamma(y; N*alpha, scale=tau)
+                log_t = (
+                    -lam[pos][:, None]
+                    + N[None, :] * log_lam[:, None]
+                    - gammaln(N + 1.0)[None, :]
+                    + (alpha * N[None, :] - 1.0) * log_y[:, None]
+                    - yy[:, None] / tau[pos][:, None]
+                    - gammaln(alpha * N)[None, :]
+                    - alpha * N[None, :] * log_tau[:, None]
+                )
+                row_max = log_t.max(axis=1)
+                # the terms are log-concave in N: once the last terms
+                # of the window are negligible, the sum is complete
+                if np.all(log_t[:, -1] <= row_max - 39.0) or n_terms >= 8192:
+                    break
+                n_terms *= 2
+            if n_terms >= 8192 and np.any(log_t[:, -1] > row_max - 39.0):
+                warnings.warn(
+                    "Tweedie series truncated at 8192 terms; the density "
+                    "may be inaccurate for these parameter values",
+                    RuntimeWarning,
+                )
+            log_t = np.where(log_t >= row_max[:, None] - 39.0, log_t, -np.inf)
+            out[pos] = logsumexp(log_t, axis=1)
+        return out
+
+    @divide_weights
+    def V(self, mu):
+        """
+        GLM variance function: mu ** power.
+
+        Parameters
+        ----------
+        mu : array-like of length n
+            expected values
+
+        Returns
+        -------
+        variance : np.array of length n
+        """
+        return mu ** self.power
+
+    @multiply_weights
+    def deviance(self, y, mu, scaled=True):
+        """
+        Model deviance: the closed-form Tweedie unit deviance
+
+            2 * [ y**(2-p) / ((1-p)(2-p))
+                  - y * mu**(1-p) / (1-p)
+                  + mu**(2-p) / (2-p) ]
+
+        (the y = 0 limit keeps the mu term: a zero observation is a
+        genuine deviation from mu > 0).
+
+        Parameters
+        ----------
+        y : array-like of length n
+            target values
+        mu : array-like of length n
+            expected values
+        scaled : boolean, default: True
+            whether to divide the deviance by the dispersion (the
+            scale squared, the house convention)
+
+        Returns
+        -------
+        deviances : np.array of length n
+        """
+        p = self.power
+        mu = np.asarray(mu, dtype=float)
+        dev = 2.0 * (
+            y ** (2.0 - p) / ((1.0 - p) * (2.0 - p))
+            - y * mu ** (1.0 - p) / (1.0 - p)
+            + mu ** (2.0 - p) / (2.0 - p)
+        )
+        if scaled:
+            dev /= (self.scale if self.scale else 1.0) ** 2
+        return dev
+
+    def sample(self, mu):
+        """
+        Return random samples from this Tweedie distribution: a
+        Poisson(lam) number of gamma jumps (exact: the sum of N iid
+        Gamma(alpha, scale=tau) variables is Gamma(N*alpha, scale=tau)).
+
+        Parameters
+        ----------
+        mu : array-like of shape n_samples or shape (n_simulations, n_samples)
+            expected values
+
+        Returns
+        -------
+        random_samples : np.array of same shape as mu
+        """
+        mu = np.atleast_1d(np.asarray(mu, dtype=float))
+        # the fit machinery stores the standard-deviation-style scale:
+        # scale**2 is the dispersion phi (the house convention)
+        phi = (self.scale if self.scale else 1.0) ** 2
+        p = self.power
+        lam = mu ** (2.0 - p) / (phi * (2.0 - p))
+        alpha = (2.0 - p) / (p - 1.0)
+        tau = phi * (p - 1.0) * mu ** (p - 1.0)
+        n = np.random.poisson(lam)
+        draws = np.zeros_like(mu)
+        active = n > 0
+        if np.any(active):
+            draws[active] = np.random.gamma(
+                shape=n[active] * alpha, scale=tau[active]
+            )
+        return draws
+
+
 DISTRIBUTIONS = {
     "normal": NormalDist,
     "t": TDist,
+    "tweedie": TweedieDist,
     "poisson": PoissonDist,
     "negative_binomial": NegativeBinomialDist,
     "binomial": BinomialDist,
