@@ -3696,6 +3696,66 @@ class LinearGAM(GAM):
 
         return self._get_quantiles(X, width, quantiles, prediction=True)
 
+    def tolerance_intervals(self, X, proportion=0.9, confidence=0.95):
+        """Statistical tolerance intervals for LinearGAM (#139).
+
+        The band ``mu_hat(x) +- k * sigma_hat`` with ``k`` the exact
+        normal-theory tolerance factor for a ``proportion``-content,
+        ``confidence``-confidence interval when the fitted mean is the
+        center and ``sigma_hat`` carries ``nu = n - edof`` residual
+        degrees of freedom:
+
+            k = z_{(1 + proportion) / 2} * sqrt(nu / chi2_{1 - confidence, nu})
+
+        Across repeated fits, the AVERAGE coverage of the observation
+        distribution across the covariate distribution is at least
+        ``proportion`` with ``confidence`` probability. The smooth's
+        own estimation error is not inflated into ``k`` (boundary
+        effects average out of the average-coverage semantics; a
+        simultaneous min-over-x band would need a larger factor): this
+        is the tolerance interval of the residual distribution around
+        the fitted mean (a presentation-grade band), not a confidence
+        band for the mean - use `confidence_intervals` for that.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+            input data matrix
+        proportion : float on (0, 1), optional (default=0.9)
+            the minimum population proportion the interval must contain
+        confidence : float on (0, 1), optional (default=0.95)
+            the probability that the interval contains at least
+            `proportion` of the population
+
+        Returns
+        -------
+        intervals : np.array of shape (n_samples, 2)
+        """
+        if not self._is_fitted:
+            raise AttributeError("GAM has not been fitted. Call fit first.")
+        if not 0 < proportion < 1 or not 0 < confidence < 1:
+            raise ValueError(
+                "proportion and confidence must be in (0, 1); found "
+                f"proportion={proportion}, confidence={confidence}"
+            )
+        X = check_X(
+            X,
+            n_feats=self.statistics_["m_features"],
+            edge_knots=self.edge_knots_,
+            dtypes=self.dtype,
+            features=self.feature,
+            verbose=self.verbose,
+        )
+
+        nu = max(
+            self.statistics_["n_samples"] - self.statistics_["edof"], 1.0
+        )
+        z = stats.norm.ppf((1 + proportion) / 2)
+        k = z * np.sqrt(nu / stats.chi2.ppf(1 - confidence, nu))
+        mu = self.predict_mu(X)
+        half = k * self.statistics_["scale"]
+        return np.column_stack([mu - half, mu + half])
+
 
 class LogisticGAM(GAM):
     """Logistic GAM.
