@@ -15,6 +15,7 @@ from pygam.pygam import (
     NegativeBinomialGAM,
     TGAM,
     TweedieGAM,
+    ZeroInflatedPoissonGAM,
 )
 from pygam.terms import f, intercept, l, s, te
 
@@ -29,6 +30,7 @@ __all__ = [
     "TDist",
     "TweedieDist",
     "TweedieGAM",
+    "ZeroInflatedPoissonGAM",
     "InvGaussGAM",
     "ExpectileGAM",
     "l",

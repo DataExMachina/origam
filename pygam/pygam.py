@@ -4532,6 +4532,285 @@ class PoissonGAM(GAM):
         )
 
 
+class ZeroInflatedPoissonGAM(PoissonGAM):
+    """Zero-inflated Poisson GAM (#264): a latent Poisson GAM with a
+    constant structural-zero probability, fitted by the EM alternation
+    of Lambert (1992, Technometrics 34(1):1-14).
+
+    The zero-inflated Poisson is a two-part mixture, not an
+    exponential dispersion family:
+
+        P(Y = 0) = pi + (1 - pi) exp(-mu)
+        P(Y = y) = (1 - pi) exp(-mu) mu^y / y!,   y > 0
+
+        E[Y] = (1 - pi) mu
+        Var[Y] = (1 - pi) mu (1 + pi mu)
+
+    with ``mu`` the latent count intensity (what the spline terms
+    model) and ``pi`` the structural-zero probability. Each EM pass
+    computes the posterior structural-zero responsibilities of the
+    exact zeros, re-estimates ``pi`` in closed form, and re-fits the
+    latent Poisson GAM weighted by ``(1 - responsibility)``.
+
+    ``predict_mu`` reports the latent intensity: the marginal mean of
+    the response is ``(1 - pi_) * predict_mu(X)``. The deviance and
+    scale statistics reflect the latent Poisson component; the public
+    ``loglikelihood()`` is the ZIP mixture likelihood, and the
+    likelihood-derived statistics (log-likelihood, AIC, AICc, pseudo
+    R2) are recomputed with unit weights after the EM; the AIC/AICc
+    parameter count adds one for ``pi`` when it is estimated.
+
+    Parameters
+    ----------
+    pi : float or None, optional (default=None)
+        the structural-zero probability. If None it is estimated by
+        the EM (initialized from the excess zeros); if a float in
+        [0, 1) it is user-fixed and only the latent intensity is
+        estimated. The fitted value is exposed as ``pi_``.
+
+    terms : expression specifying terms to model, optional.
+
+        By default a univariate spline term will be allocated for each feature.
+    """
+
+    def __init__(
+        self,
+        terms=None,
+        pi=None,
+        max_iter=100,
+        tol=0.0001,
+        callbacks=["deviance", "diffs"],
+        fit_intercept=True,
+        verbose=False,
+        **kwargs,
+    ):
+        super(ZeroInflatedPoissonGAM, self).__init__(
+            terms=terms,
+            max_iter=max_iter,
+            tol=tol,
+            callbacks=callbacks,
+            fit_intercept=fit_intercept,
+            verbose=verbose,
+            **kwargs,
+        )
+        self.pi = pi
+
+    def _validate_params(self):
+        """Validate the zero-inflation parameter as well as the base
+        parameters (set_params and direct attribute assignment bypass
+        __init__)."""
+        if self.pi is not None and not 0 <= self.pi < 1:
+            raise ValueError(
+                f"pi must be None or in [0, 1) for the zero-inflated "
+                f"Poisson model; found: {self.pi}"
+            )
+        return super(ZeroInflatedPoissonGAM, self)._validate_params()
+
+    @property
+    def pi_(self):
+        """The fitted structural-zero probability (the EM estimate, or
+        the user-specified ``pi``)."""
+        return self.pi
+
+    def _structural_responsibility(self, X, y):
+        """E-step (Lambert 1992): the posterior probability that an
+        exact zero is structural,
+        ``r_i = pi / (pi + (1 - pi) exp(-mu_i))``; zero for positive
+        observations."""
+        if not self.pi:
+            return np.zeros(len(y))
+        mu = self.predict_mu(X)
+        return np.where(
+            np.asarray(y) == 0,
+            self.pi / (self.pi + (1.0 - self.pi) * np.exp(-mu)),
+            0.0,
+        )
+
+    def fit(self, X, y, exposure=None, weights=None, *, _modelmat=None):
+        """Fit the latent Poisson GAM and the structural-zero
+        probability by EM alternation (Lambert 1992): each pass
+        re-estimates ``pi`` in closed form from the zero
+        responsibilities and re-fits the latent Poisson GAM weighted
+        by ``(1 - responsibility)``, until the ZIP log-likelihood of
+        the data improves by less than 1e-6 (relative), with a hard
+        cap of 50 passes (a warning is issued on exhaustion; the ZIP
+        EM is known to converge slowly when the zero fraction is
+        high). A user-fixed ``pi`` skips the pi updates.
+
+        exposure is not supported for the zero-inflated model (the ZIP
+        likelihood assumes integer counts): passing it raises
+        ``ValueError``.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+            containing the input dataset
+        y : array-like of shape (n_samples, )
+            containing target values
+        exposure : None
+            must be None: exposure is not supported for the
+            zero-inflated model
+        weights : array-like of shape (n_samples, ), optional
+            containing sample weights
+
+        Returns
+        -------
+        self : the fitted GAM
+        """
+        if exposure is not None:
+            raise ValueError(
+                "exposure is not supported for ZeroInflatedPoissonGAM: "
+                "the ZIP likelihood assumes integer counts"
+            )
+        fixed = self.pi is not None
+        if weights is None:
+            weights = np.ones(len(y))
+        # the initial latent fit: a plain (weighted) Poisson GAM
+        super(ZeroInflatedPoissonGAM, self).fit(
+            X, y, weights=weights, _modelmat=_modelmat
+        )
+        if not fixed:
+            # initialize pi from the excess zeros (Lambert 1992):
+            # observed zeros minus the Poisson-expected zeros
+            pi_init = (
+                float(np.sum(np.asarray(y) == 0))
+                - float(np.sum(np.exp(-self.predict_mu(X))))
+            ) / len(y)
+            self.pi = max(0.0, pi_init)
+        prev_ll = None
+        converged = False
+        for _ in range(50):
+            r = self._structural_responsibility(X, y)
+            super(ZeroInflatedPoissonGAM, self).fit(
+                X, y, weights=weights * (1.0 - r), _modelmat=_modelmat
+            )
+            self.pi = self.pi if fixed else float(np.mean(r))
+            # stop on the objective: the EM monotonically improves the
+            # ZIP log-likelihood of the data, and the parameter drift
+            # can be slow even when the likelihood has settled
+            ll = self._loglikelihood(y, self.predict_mu(X), weights=None)
+            if prev_ll is not None and (ll - prev_ll) <= 1e-6 * max(1.0, abs(ll)):
+                converged = True
+                break
+            prev_ll = ll
+        if not converged:
+            warnings.warn("ZeroInflatedPoissonGAM EM did not converge")
+        # the EM's (1 - r) weights are fitting machinery, not the
+        # likelihood of the data: recompute the likelihood-derived
+        # statistics with unit weights from the final state; pi counts
+        # as one estimated parameter unless the user fixed it
+        mu = self.predict_mu(X)
+        ll = self._loglikelihood(y, mu, weights=None)
+        self.statistics_["loglikelihood"] = ll
+        n_params = self.statistics_["edof"] + (0 if fixed else 1)
+        aic = -2 * ll + 2 * n_params
+        self.statistics_["AIC"] = aic
+        self.statistics_["AICc"] = aic + 2 * (n_params + 1) * (n_params + 2) / (
+            len(y) - n_params - 2
+        )
+        self._estimate_r2(X=X, y=y, mu=mu, weights=None)
+        return self
+
+    def loglikelihood(self, X, y, exposure=None, weights=None):
+        """
+        Compute the log-likelihood of the dataset under the
+        zero-inflated Poisson model. exposure is not supported (the
+        ZIP likelihood assumes integer counts): passing it raises
+        ``ValueError``.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+            containing the input dataset
+        y : array-like of shape (n_samples, )
+            containing target values
+        exposure : None
+            must be None: exposure is not supported for the
+            zero-inflated model
+        weights : array-like of shape (n_samples, ), optional
+            containing sample weights
+
+        Returns
+        -------
+        log-likelihood : float
+            containing the summed log-likelihood
+        """
+        if exposure is not None:
+            raise ValueError(
+                "exposure is not supported for ZeroInflatedPoissonGAM: "
+                "the ZIP likelihood assumes integer counts"
+            )
+        return super(ZeroInflatedPoissonGAM, self).loglikelihood(
+            X, y, weights=weights
+        )
+
+    def predict(self, X, exposure=None):
+        """Predict the latent intensity mu given X. exposure is not
+        supported for the zero-inflated model: passing it raises
+        ``ValueError``."""
+        if exposure is not None:
+            raise ValueError(
+                "exposure is not supported for ZeroInflatedPoissonGAM"
+            )
+        return super(ZeroInflatedPoissonGAM, self).predict(X)
+
+    def gridsearch(
+        self,
+        X,
+        y,
+        exposure=None,
+        weights=None,
+        return_scores=False,
+        keep_best=True,
+        objective="auto",
+        **param_grids,
+    ):
+        """Gridsearch over the hyperparameters. exposure is not
+        supported for the zero-inflated model (the ZIP likelihood
+        assumes integer counts): passing it raises ``ValueError``."""
+        if exposure is not None:
+            raise ValueError(
+                "exposure is not supported for ZeroInflatedPoissonGAM: "
+                "the ZIP likelihood assumes integer counts"
+            )
+        return super(ZeroInflatedPoissonGAM, self).gridsearch(
+            X,
+            y,
+            weights=weights,
+            return_scores=return_scores,
+            keep_best=keep_best,
+            objective=objective,
+            **param_grids,
+        )
+
+    def _loglikelihood(self, y, mu, weights=None, rescale_y=True):
+        """
+        The zero-inflated Poisson log-likelihood (Lambert 1992): the
+        structural-zero atom ``log(pi + (1 - pi) exp(-mu))`` at the
+        exact zeros and ``log(1 - pi) + Poisson logpmf`` at the counts.
+        Sample weights multiply the per-observation log-likelihood;
+        exposure rescaling is not supported for the zero-inflated
+        model (``rescale_y`` is accepted for signature compatibility
+        and ignored).
+
+        Returns
+        -------
+        log-likelihood : float
+            containing the summed log-likelihood
+        """
+        pi = 0.0 if self.pi is None else self.pi
+        y = np.asarray(y)
+        mu = np.asarray(mu, dtype=float)
+        if weights is None:
+            weights = np.ones_like(mu)
+        zero = y == 0
+        out = np.empty(np.shape(y), dtype=float)
+        log_pi = np.log(pi) if pi > 0 else -np.inf
+        out[zero] = np.logaddexp(log_pi, np.log1p(-pi) - mu[zero])
+        out[~zero] = np.log1p(-pi) + sp.stats.poisson.logpmf(y[~zero], mu[~zero])
+        return np.sum(weights * out)
+
+
 class NegativeBinomialGAM(GAM):
     """Negative Binomial GAM (#110).
 
