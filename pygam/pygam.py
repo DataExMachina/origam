@@ -34,6 +34,7 @@ from pygam.distributions import (
     PoissonDist,  # noqa: F401
     TDist,  # noqa: F401
     TweedieDist,  # noqa: F401
+    AsymmetricLaplaceDist,  # noqa: F401
 )
 from pygam.links import (
     LINKS,  # noqa: F401
@@ -4219,6 +4220,72 @@ class TweedieGAM(GAM):
         )
         # ignore any variables
         self._exclude += ["distribution", "link"]
+
+
+class QuantileGAM(GAM):
+    """Quantile regression GAM (#154): estimates the tau-th conditional
+    quantile via the asymmetric Laplace distribution.
+
+    The asymmetric Laplace likelihood's maximizer in mu is exactly the
+    tau-th quantile regression estimator (Yu & Moyeed 2001): the fit
+    minimizes the check loss ``rho_tau(u) = u (tau - 1{u < 0})``
+    through the residual-dependent IRLS working weights of the
+    `AsymmetricLaplaceDist`. Fitting several quantiles (e.g. 0.025,
+    0.5, 0.975) yields reference curves that bound the conditional
+    response distribution directly.
+
+    Parameters
+    ----------
+    quantile : float, optional (default=0.9)
+        the quantile tau to regress; must be in (0, 1).
+
+    terms : expression specifying terms to model, optional.
+
+        By default a univariate spline term will be allocated for each feature.
+    """
+
+    def __init__(
+        self,
+        terms=None,
+        quantile=0.9,
+        max_iter=100,
+        tol=0.0001,
+        callbacks=["deviance", "diffs"],
+        fit_intercept=True,
+        verbose=False,
+        **kwargs,
+    ):
+        if kwargs.get("link", "identity") != "identity":
+            # the check-loss working weights bypass the link-gradient
+            # factor: a non-identity link would get silently wrong
+            # weights
+            raise NotImplementedError(
+                "QuantileGAM supports the identity link only"
+            )
+        super(QuantileGAM, self).__init__(
+            terms=terms,
+            distribution=AsymmetricLaplaceDist(quantile),
+            link="identity",
+            max_iter=max_iter,
+            tol=tol,
+            callbacks=callbacks,
+            fit_intercept=fit_intercept,
+            verbose=verbose,
+            **kwargs,
+        )
+        # ignore any variables
+        self._exclude += ["distribution", "link"]
+
+    def _validate_params(self):
+        """Validate the quantile as well as the base parameters (the
+        set_params routing bypasses __init__)."""
+        q = self.distribution.quantile
+        if q is None or not 0 < q < 1:
+            raise ValueError(
+                f"quantile must be in (0, 1) for the asymmetric laplace "
+                f"distribution; found: {q}"
+            )
+        return super(QuantileGAM, self)._validate_params()
 
 
 class LogisticGAM(GAM):
