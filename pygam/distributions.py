@@ -1171,10 +1171,161 @@ class TweedieDist(Distribution):
         return draws
 
 
+class AsymmetricLaplaceDist(Distribution):
+    """
+    Asymmetric Laplace Distribution (#154): quantile regression.
+
+    The asymmetric Laplace distribution ALD(tau) with unit scale. Its
+    likelihood maximization in mu is exactly the tau-th quantile
+    regression estimator (Yu & Moyeed 2001; Koenker & Machado 1999):
+    the negative log-likelihood is the check loss
+    ``rho_tau(u) = u * (tau - 1{u < 0})`` up to constants. The fit is
+    IRLS on the check loss via the residual-dependent working weights
+    ``w_i = tau / |r_i|`` for positive residuals and
+    ``(1 - tau) / |r_i|`` for negative ones (with a small floor on
+    |r| keeping the weights finite at near-zero residuals), delivered
+    through the `irls_weights` hook; the converged curve estimates
+    the tau-th conditional quantile.
+
+    Parameters
+    ----------
+    quantile : float, optional (default=0.9)
+        the quantile tau to regress; must be in (0, 1).
+    """
+
+    def __init__(self, quantile=0.9):
+        if quantile is None or not 0 < quantile < 1:
+            raise ValueError(
+                f"quantile must be in (0, 1) for the asymmetric laplace "
+                f"distribution; found: {quantile}"
+            )
+        super(AsymmetricLaplaceDist, self).__init__(
+            name="asymmetric_laplace", scale=1.0
+        )
+        self._exclude.append("scale")
+        self.quantile = quantile
+        self._domain = (-np.inf, np.inf)
+        self._domain_open = (True, True)
+        self._domain_str = "(-inf, inf)"
+
+    def log_pdf(self, y, mu, weights=None):
+        """
+        Computes the log of the pdf of the values under the current
+        distribution: ``log(tau (1 - tau)) - rho_tau(y - mu)`` with
+        the check loss.
+
+        Parameters
+        ----------
+        y : array-like of length n
+            target values
+        mu : array-like of length n
+            expected values
+        weights : array-like shape (n,) or None, default: None
+            sample weights; multiply the log-density (the weighted
+            check-loss likelihood)
+
+        Returns
+        -------
+        pdf : np.array of length n
+        """
+        if weights is None:
+            weights = np.ones_like(np.asarray(mu, dtype=float))
+        tau = self.quantile
+        r = np.asarray(y, dtype=float) - mu
+        rho = np.where(r > 0, r * tau, r * (tau - 1.0))
+        return weights * (np.log(tau * (1.0 - tau)) - rho)
+
+    @divide_weights
+    def V(self, mu):
+        """
+        GLM variance function: unity (the check loss carries the
+        shape).
+
+        Parameters
+        ----------
+        mu : array-like of length n
+            expected values
+
+        Returns
+        -------
+        variance : np.array of length n
+        """
+        return np.ones_like(mu)
+
+    @multiply_weights
+    def deviance(self, y, mu, scaled=True):
+        """
+        Model deviance: twice the check loss - the ALD likelihood
+        ratio against the location-saturated fit is exactly
+        ``2 rho_tau(y - mu)``.
+
+        Parameters
+        ----------
+        y : array-like of length n
+            target values
+        mu : array-like of length n
+            expected values
+        scaled : boolean, default: True
+            whether to divide the deviance by the distribution scale
+
+        Returns
+        -------
+        deviances : np.array of length n
+        """
+        tau = self.quantile
+        r = np.asarray(y, dtype=float) - mu
+        dev = 2.0 * np.where(r > 0, r * tau, r * (tau - 1.0))
+        if scaled:
+            dev /= self.scale if self.scale else 1.0
+        return dev
+
+    def irls_weights(self, y, mu, weights=None):
+        """The check-loss IRLS working weights (the sqrt-weight hook
+        contract): ``sqrt(w_sample * tau / |r_i|)`` for positive
+        residuals and ``sqrt(w_sample * (1 - tau) / |r_i|)`` for
+        negative ones, with |r| floored at 1e-3 so the weights stay
+        finite at near-zero residuals."""
+        if weights is None:
+            weights = np.ones_like(np.asarray(mu, dtype=float))
+        tau = self.quantile
+        r = np.asarray(y, dtype=float) - mu
+        r_safe = np.maximum(np.abs(r), 1e-3)
+        w = np.where(r > 0, tau / r_safe, (1.0 - tau) / r_safe)
+        return np.sqrt(weights * w)
+
+    def sample(self, mu):
+        """
+        Return random samples from this asymmetric Laplace
+        distribution (the inverse CDF; the tau-quantile of the draws
+        is mu).
+
+        Parameters
+        ----------
+        mu : array-like of shape n_samples or shape (n_simulations, n_samples)
+            expected values
+
+        Returns
+        -------
+        random_samples : np.array of same shape as mu
+        """
+        mu = np.atleast_1d(np.asarray(mu, dtype=float))
+        u = np.random.random(np.shape(mu))
+        # np.random.random can return exactly 0.0; the inverse CDF's
+        # lower branch would log it to -inf
+        u = np.maximum(u, np.finfo(float).tiny)
+        tau = self.quantile
+        return np.where(
+            u < tau,
+            mu + np.log(u / tau) / (1.0 - tau),
+            mu - np.log((1.0 - u) / (1.0 - tau)) / tau,
+        )
+
+
 DISTRIBUTIONS = {
     "normal": NormalDist,
     "t": TDist,
     "tweedie": TweedieDist,
+    "asymmetric_laplace": AsymmetricLaplaceDist,
     "poisson": PoissonDist,
     "negative_binomial": NegativeBinomialDist,
     "binomial": BinomialDist,

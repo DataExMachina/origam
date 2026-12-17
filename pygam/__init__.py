@@ -10,12 +10,14 @@ from pygam.pygam import (
     LinearGAM,
     TDist,
     TweedieDist,
+    AsymmetricLaplaceDist,
     LogisticGAM,
     PoissonGAM,
     NegativeBinomialGAM,
     TGAM,
     TweedieGAM,
     ZeroInflatedPoissonGAM,
+    QuantileGAM,
 )
 from pygam.terms import f, intercept, l, s, te
 
@@ -31,6 +33,8 @@ __all__ = [
     "TweedieDist",
     "TweedieGAM",
     "ZeroInflatedPoissonGAM",
+    "QuantileGAM",
+    "AsymmetricLaplaceDist",
     "InvGaussGAM",
     "ExpectileGAM",
     "l",
