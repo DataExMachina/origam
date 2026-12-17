@@ -3452,6 +3452,113 @@ class GAM(Core, MetaTermMixin):
         return gam
 
 
+    def prediction_intervals(
+        self,
+        X,
+        y,
+        sample_at_X=None,
+        width=0.95,
+        quantiles=None,
+        n_draws=100,
+        n_bootstraps=5,
+        random_state=None,
+    ):
+        """Prediction intervals for non-Gaussian GAMs (#229).
+
+        Percentiles of posterior-predictive draws (Wood 2006 sections
+        4.9.3 and 5.4.2, via `sample`): `n_bootstraps` responses are
+        simulated from the fitted model, each is refit with lambda
+        re-selected by `sample`'s random gridsearch, `n_draws` responses
+        are drawn from the conditional distribution at `sample_at_X`,
+        and the empirical quantiles of those draws form the intervals.
+        Empirical percentiles interpolate between order statistics, so
+        endpoints need not lie on the distribution's support.
+
+        Requires the training response `y`: the bootstrap refits on it,
+        and the model does not store it after fit. LinearGAM overrides
+        this method with the Gaussian closed form, which needs no `y`.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_samples, m_features)
+            the training data the model was fitted on; the bootstrap
+            refits on it
+        y : array-like of shape (n_samples,)
+            the training response the model was fitted on
+        sample_at_X : array-like of shape (m_eval, m_features), optional
+            where to evaluate the intervals; defaults to `X`
+        width : float on (0, 1), optional (default=0.95)
+            nominal coverage; 1 - width is split evenly between the
+            tails unless `quantiles` is given
+        quantiles : array-like of floats in (0, 1), default: None
+            explicit quantiles instead of `width`, e.g. [.025, .975]
+        n_draws : int, optional (default=100)
+            posterior-predictive draws per bootstrap; see `sample`
+        n_bootstraps : int, optional (default=5)
+            bootstrap refits; see `sample` (cost: one gridsearch-grade
+            fit per bootstrap)
+        random_state : int, optional (default=None)
+            seeds the legacy global RNG for the duration of the call,
+            making the intervals reproducible; not thread-safe (the
+            codebase's RNG idiom is the legacy global stream)
+
+        Returns
+        -------
+        intervals : np.array of shape (rows of `sample_at_X` if given,
+            else of `X`, 2 or len(quantiles))
+        """
+        if not self._is_fitted:
+            raise AttributeError("GAM has not been fitted. Call fit first.")
+        X = check_X(
+            X,
+            n_feats=self.statistics_["m_features"],
+            edge_knots=self.edge_knots_,
+            dtypes=self.dtype,
+            features=self.feature,
+            verbose=self.verbose,
+        )
+        if quantiles is None:
+            if not 0 < width < 1:
+                raise ValueError(f"width must be in (0, 1); found {width}")
+            quantiles = [(1 - width) / 2, 1 - (1 - width) / 2]
+        quantiles = np.atleast_1d(np.asarray(quantiles, dtype=float))
+        if np.any(quantiles <= 0) or np.any(quantiles >= 1):
+            raise ValueError(f"quantiles must be in (0, 1); found {quantiles}")
+        y = np.asarray(y, dtype=float).ravel()
+        if len(y) != X.shape[0]:
+            raise ValueError(
+                f"y has {len(y)} rows but X has {X.shape[0]}; the bootstrap "
+                "refits on the training response"
+            )
+
+        state = None
+        if random_state is not None:
+            state = np.random.get_state()
+            np.random.seed(random_state)
+        try:
+            draws = self.sample(
+                X,
+                y,
+                quantity="y",
+                sample_at_X=sample_at_X,
+                n_draws=n_draws,
+                n_bootstraps=n_bootstraps,
+            )
+        finally:
+            if state is not None:
+                np.random.set_state(state)
+
+        intervals = np.column_stack(
+            [np.percentile(draws, 100 * q, axis=0) for q in quantiles]
+        )
+        if not np.all(np.isfinite(intervals)):
+            raise ValueError(
+                "prediction intervals are not finite: the draws contain "
+                "non-finite values"
+            )
+        return intervals
+
+
 class LinearGAM(GAM):
     """Linear GAM.
 
