@@ -2519,11 +2519,127 @@ def te(*args, **kwargs):
     return TensorTerm(*args, **kwargs)
 
 
+class TiTerm(TensorTerm):
+    """Pure tensor-product interaction: the tensor of the marginal
+    penalty RANGE spaces (mgcv's ``ti``).
+
+    For use alongside explicit main effects::
+
+        LinearGAM(s(0) + s(1) + ti(0, 1))
+
+    The ti's column space is the tensor product of the marginal
+    penalties' ranges: the main-effect directions (in particular the
+    constant) are annihilated, so the interaction cannot compete with
+    the main-effect terms for identifiability. The penalty is the te
+    penalty conjugated into that subspace - positive definite there,
+    so no sum-to-zero constraint is applied. The coefficient count is
+    the rank product of the marginal penalties (e.g. (k-2)**2 for two
+    default cubic k-spline marginals).
+
+    Caveats: sign constraints are not supported (they act on the raw
+    kron coefficients, which the range projection does not preserve);
+    the projector is (prod k_i) x (prod r_i) - practical for a handful
+    of marginals with modest k. Marginal penalties must have a
+    non-trivial range (a zero penalty has nothing to project onto).
+
+    See Also
+    --------
+    TensorTerm : for developer details
+    """
+
+    _name = "ti_term"
+    _minimal_name = "ti"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # the base classes set _name as instance attributes in their
+        # __init__ - re-assign after super() so archives dispatch ti
+        # terms back to this class
+        self._name = "ti_term"
+        self._minimal_name = "ti"
+
+    def compile(self, X, verbose=False):
+        super().compile(X, verbose=verbose)
+        if self.hasconstraint:
+            # the sign masks act on the raw kron coefficients; the
+            # range projection does not preserve them
+            raise NotImplementedError(
+                "constraints on ti() terms are not supported: the sign "
+                "masks act on the raw kron coefficients, which the "
+                "range projection does not preserve"
+            )
+        # the tensor-level sum-to-zero Z is sized for the raw kron
+        # space: drop it or the projection conjugation mismatches (the
+        # PD penalty needs no constraint anyway)
+        if getattr(self, "_sum_to_zero_Z_", None) is not None:
+            del self._sum_to_zero_Z_
+        self._compute_range_q()
+
+    def _compute_range_q(self):
+        """Per-marginal orthonormal range bases from the penalties.
+
+        Scale-invariant: the null space of (lam + floor) * S is the
+        null space of S, so lam and lam_bounds on the marginals do not
+        change the projection."""
+        self._range_Q_ = []
+        for t in self._terms:
+            S = np.asarray(t.build_penalties().todense())
+            S = (S + S.T) / 2.0
+            evals, evecs = np.linalg.eigh(S)
+            if evals.max() <= 0:
+                raise NotImplementedError(
+                    "ti() requires penalized marginals: a marginal "
+                    "penalty with no positive eigenvalues has no range "
+                    "to project onto"
+                )
+            tol = float(evals.max()) * 1e-12
+            self._range_Q_.append(sp.sparse.csc_array(evecs[:, evals > tol]))
+
+    def _ensure_range_q(self):
+        if getattr(self, "_range_Q_", None) is None:
+            self._compute_range_q()
+
+    @property
+    def n_coefs(self):
+        """The projected coefficient count: the rank product of the
+        marginal penalties."""
+        self._ensure_range_q()
+        return int(np.prod([Q.shape[1] for Q in self._range_Q_]))
+
+    def _kron_range_Q(self):
+        self._ensure_range_q()
+        K = self._range_Q_[0]
+        for Q in self._range_Q_[1:]:
+            K = sp.sparse.kron(K, Q, format="csc")
+        return K
+
+    def build_columns(self, X, verbose=False):
+        splines = super().build_columns(X, verbose=verbose)
+        return sp.sparse.csc_array(
+            sp.sparse.csc_array(splines).dot(self._kron_range_Q())
+        )
+
+    def build_penalties(self):
+        P = sp.sparse.csc_array(super().build_penalties())
+        K = self._kron_range_Q()
+        return sp.sparse.csc_array(K.T.dot(P).dot(K))
+
+
+def ti(*args, **kwargs):
+    """
+
+    See Also
+    --------
+    TiTerm : for developer details
+    """
+    return TiTerm(*args, **kwargs)
+
+
 intercept = Intercept()
 
 # copy docs
 for _minimal, _class in zip(
-    [l, s, f, te], [LinearTerm, SplineTerm, FactorTerm, TensorTerm]
+    [l, s, f, te, ti], [LinearTerm, SplineTerm, FactorTerm, TensorTerm, TiTerm]
 ):
     _minimal.__doc__ = _class.__doc__ + _minimal.__doc__
 
@@ -2538,6 +2654,7 @@ TERMS = {
     "spline_term": SplineTerm,
     "factor_term": FactorTerm,
     "tensor_term": TensorTerm,
+    "ti_term": TiTerm,
     "term_list": TermList,
 }
 

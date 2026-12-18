@@ -19,7 +19,7 @@ from pygam.pygam import (
     ZeroInflatedPoissonGAM,
     QuantileGAM,
 )
-from pygam.terms import f, intercept, l, s, te
+from pygam.terms import f, intercept, l, s, ti, te
 
 __all__ = [
     "GAM",
@@ -41,6 +41,7 @@ __all__ = [
     "s",
     "f",
     "te",
+    "ti",
     "intercept",
 ]
 
