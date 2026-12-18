@@ -2743,14 +2743,33 @@ class GAM(Core, MetaTermMixin):
         Parameters
         ----------
         term : int,
-            Which term to process.
+            Which term to process. Must be a non-intercept term: the
+            intercept has no features to span, so a ValueError is
+            raised for it.
 
         n : int, optional
-            number of data points to create
+            The number of equally-spaced points to generate per
+            feature in the term. The points span each feature's
+            training range (its ``edge_knots_``); they are NOT
+            randomly sampled. For a tensor (interaction) term the
+            per-feature grids combine into n^deg points, where deg is
+            the number of sub-terms.
 
         meshgrid : bool, optional
             Whether to return a meshgrid (useful for 3d plotting)
             or a feature matrix (useful for inference like partial predictions)
+
+        Notes
+        -----
+        In the returned feature matrix, the features NOT in the
+        requested term are held at zero; a by-variable's column is set
+        to 1.0 for non-tensor terms, while a tensor term's own by
+        column is left at zero (so that term's contribution renders as
+        zero on the grid - a known limitation). The zero-fill is
+        exactly what `partial_dependence` expects, since it only reads
+        the term's own columns - but do not feed this grid to
+        full-model predictions like `predict`, which would see the
+        other features as zeros.
 
         Returns
         -------

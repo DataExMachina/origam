@@ -25,6 +25,8 @@ The API is designed for users of `scikit-learn` or `scipy`.
 ## Documentation
 - [Official pyGAM Documentation: Read the Docs](https://pygam.readthedocs.io/en/latest/?badge=latest)
 - [Building interpretable models with Generalized additive models in Python](https://medium.com/just-another-data-scientist/building-interpretable-models-with-generalized-additive-models-in-python-c4404eaf5515)
+- A minimal end-to-end regression script lives in
+  [`examples/basic_gam_regression.py`](examples/basic_gam_regression.py).
 
 ## Installation
 ```pip install pygam```
@@ -109,27 +111,27 @@ BibTex:
 1. Simon N. Wood, 2006
 Generalized Additive Models: an introduction with R
 
-0. Hastie, Tibshirani, Friedman
+2. Hastie, Tibshirani, Friedman
 The Elements of Statistical Learning
 https://www.sas.upenn.edu/~fdiebold/NoHesitations/BookAdvanced.pdf
 
-0. James, Witten, Hastie, Tibshirani, and Taylor
+3. James, Witten, Hastie, Tibshirani, and Taylor
 An Introduction to Statistical Learning with Applications in Python
 https://hastie.su.domains/ISLP/ISLP_website.pdf.download.html
 
-0. Paul Eilers & Brian Marx, 1996
+4. Paul Eilers & Brian Marx, 1996
 Flexible Smoothing with B-splines and Penalties
 https://sites.stat.washington.edu/courses/stat527/s14/readings/EilersMarx_StatSci_1996.pdf
 
-0. Kim Larsen, 2015
+5. Kim Larsen, 2015
 GAM: The Predictive Modeling Silver Bullet
 http://multithreaded.stitchfix.com/assets/files/gam.pdf
 
-0. Paul Eilers, Brian Marx, and Maria Durbán, 2015
+6. Paul Eilers, Brian Marx, and Maria Durbán, 2015
 Twenty years of P-splines
 https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
 
-0. Keiding, Niels, 1991
+7. Keiding, Niels, 1991
 Age-specific incidence and prevalence: a statistical perspective
 https://academic.oup.com/jrsssa/article-abstract/154/3/371/7106499
 
