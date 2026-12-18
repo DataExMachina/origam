@@ -1,0 +1,91 @@
+# Changelog
+
+All notable changes in this fork relative to upstream pyGAM 0.12.0.
+Released as **1.0.0**: the codebase has been reworked end-to-end
+(solver, statistics, API), verified by regression tests and oracle
+fixtures.
+
+## [1.0.0]
+
+### Fixed
+
+- **macOS/Accelerate crash in the statistics pass**: the blocked-QR
+  accumulation triggered a layout-sensitive heap corruption under
+  repeated fits (gridsearch); one QR per fit removes it
+  deterministically. The test suite went from a hard crash at ~36% to
+  fully green.
+- **REML statistic** was a silently wrong number outside the Gaussian
+  + identity-link case; it is now gated to `None` there (and the
+  gate is exact — `NormalDist` only, by class).
+- gridsearch applied the exposure twice (#600).
+- UBRE score bitwise-not drift (#592); overflow-safe LogitLink
+  (#534, #367).
+- `NormalDist.log_pdf` weights scaling (#457); InvGauss log_pdf
+  parameter mapping (#536) and `sample` with `scale=None` (#505).
+- Per-family response-domain validation for zero-valued responses
+  (#597); read-only array inputs no longer mutated (#337).
+- `get_params`/`set_params` contracts: no state mutation, no live
+  dicts returned, nested parameters honored (#521, #522, #496, #580).
+- Callback validation flags (#596, #573); EDoF display for
+  overparameterized models (#545, #535, #303, #298).
+- `LogisticGAM.sample` output shape (#257); `partial_dependence` with
+  categorical label sets not containing 0 (#285, #301).
+- `eval()` removed from parameter validation — replaced with explicit
+  type/consistency checks (security hardening).
+- Datasets included in built artifacts (#423).
+- `terms='auto'` value comparison with non-interned strings (#290,
+  regression-gated).
+
+### Added
+
+- **scikit-learn compatibility**: `clone()`, sklearn tags,
+  `predict_proba` shape contract, `TransformedTargetRegressor`
+  support, persistence round-trips (#482, #477, #478, #479, #481,
+  #491).
+- **scipy.sparse X support** end-to-end (fit, predict, gridsearch;
+  #279).
+- **Sparse normal-equations PIRLS core** with a solve ladder and
+  equivalence gates against the legacy QR path — the fit's working
+  set drops from O(n·m) dense to sparse for the supported patterns;
+  the post-fit statistics run one QR on the (densified) weighted
+  design, with the memory trade-off documented.
+- **Statistical features** (each validated against the paper it
+  implements, with mgcv used strictly as a black-box oracle):
+  - per-term p-values on the estimable subspace, with a null
+    calibration harness (#589, #553, #163);
+  - sum-to-zero identifiability constraints by construction (#530);
+  - automatic per-term smoothing via the generalized
+    Fellner-Schall update (`fit_fs`, Wood & Fasiolo 2017) and the
+    Wood 2011 REML criterion;
+  - factor `by=` variables and by-term handling (#305, #289);
+  - `lpmatrix(X)` for building design matrices outside the model;
+  - prediction intervals alongside confidence intervals;
+  - NegativeBinomial, Student-t, Tweedie (#314) and zero-inflated
+    Poisson families;
+  - random-effect terms (`f()` ≡ mgcv `bs='re'`);
+  - a bam-style chunk-accumulated fit for n ≫ m (#304, #187);
+  - quantile regression (`QuantileGAM`, asymmetric-Laplace IWLS);
+  - term selection via the non-negative garrote
+    (`select_terms`, Marra & Wood 2011);
+  - the GLM offset on `fit`/`predict` (#351), value-sign constraints
+    `positive_only`/`negative_only` (#368), partial-dependence
+    `exposure`/`probability` options (#493, #323, #426).
+- **Small API**: `sample(random_state=...)` for reproducible posterior
+  draws with the global RNG state restored (#255); a filterable
+  `UserWarning` for non-convergence instead of a bare print (#270);
+  `summary(file=..., return_dict=...)` for table export and
+  machine-readable statistics (#316, #315).
+- **Docs & DX**: corrected references and formulas, new-tab source
+  links in the built docs, a cleaned Quick Start notebook, an
+  end-to-end example (`examples/basic_gam_regression.py`),
+  `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` (#262, #212, #551,
+  #552, #541, #240, #434), and a pinned dependency lockfile
+  (`uv.lock`).
+
+### Testing
+
+- The suite stands at 446 passed / 1 skipped, split into a fast
+  subset and memory-heavy files run individually; a golden-file
+  harness pins solver behavior; statistical features carry
+  property/oracle gates (null calibration, mgcv fixtures, review
+  reproductions).
