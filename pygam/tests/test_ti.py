@@ -1,0 +1,110 @@
+"""ti() tests: the pure tensor-product interaction (#307).
+
+Contract: ti's column space is the tensor of the marginal penalty
+RANGE spaces - main-effect directions (constant, linear, and every
+function whose other-factor component is constant or linear) are
+excluded, so the interaction cannot compete with explicit main-effect
+terms; the penalty is the te penalty conjugated into that subspace
+(positive definite there, no identifiability constraint); n_coefs is
+the rank product; the term survives the save/load archive round-trip
+under its own registry name.
+"""
+
+import numpy as np
+import pytest
+
+from pygam import LinearGAM, s, te, ti
+
+
+def _fixture(n=1200, seed=7):
+    rng = np.random.default_rng(seed)
+    x1 = rng.uniform(0, 1, n)
+    x2 = rng.uniform(0, 1, n)
+    f1 = np.sin(2 * np.pi * x1)
+    f2 = 0.3 + 1.2 * x2  # linear: in s(1)'s null space, outside the ti span
+    g = 8.0 * (x1 - 0.5) * (x2 - 0.5)
+    y = f1 + f2 + g + rng.normal(0, 0.1, n)
+    return np.column_stack([x1, x2]), y, f1, f2, g
+
+
+def test_ti_excludes_main_effect_directions():
+    """Structural gates: a zero-mean pure main effect is representable
+    in the te span and excluded from the ti span; n_coefs pins the
+    removed null directions."""
+    X, _, _, _, _ = _fixture(200)
+    t_te = te(0, 1)
+    t_te.compile(X)
+    t_ti = ti(0, 1)
+    t_ti.compile(X)
+
+    k = 10  # the default marginal n_splines
+    assert t_te.n_coefs == k * k - 1  # the te span keeps the constant; its sum-to-zero removes one
+    assert t_ti.n_coefs == (k - 2) * (k - 2)  # the null directions (constant+linear per marginal) removed
+
+    B_te = t_te.build_columns(X).toarray()
+    B_ti = t_ti.build_columns(X).toarray()
+    # a pure main effect is representable in the te span (the additive
+    # structure te retains modulo its tensor sum-to-zero) and excluded
+    # from the ti span (the range projection annihilates every
+    # function whose "other-factor" component is constant or linear)
+    psi = np.sin(2 * np.pi * X[:, 0])
+    res_te = np.linalg.lstsq(B_te, psi, rcond=None)[1][-1] / np.linalg.norm(psi)
+    res_ti = np.linalg.lstsq(B_ti, psi, rcond=None)[1][-1] / np.linalg.norm(psi)
+    assert res_te < 0.005, res_te
+    assert res_ti > 0.05, res_ti
+
+
+def test_ti_separation_recovery():
+    """With explicit main effects, the ti model recovers f1, f2 and
+    the pure interaction separately (the component recovery the te
+    construction cannot guarantee)."""
+    X, y, f1, f2, g = _fixture()
+    gam = LinearGAM(s(0) + s(1) + ti(0, 1)).gridsearch(X, y, progress=False)
+
+    grid1 = np.linspace(0, 1, 200)
+    # evaluate the main effects at the interaction's zero-slice
+    # (x_other = 0.5, where g = 8*(x1-0.5)*(x2-0.5) vanishes)
+    X0 = np.column_stack([grid1, np.full(200, 0.5)])
+    X1s = np.column_stack([np.full(200, 0.5), grid1])
+    pd0 = gam.partial_dependence(0, X=X0).ravel()
+    pd1 = gam.partial_dependence(1, X=X1s).ravel()
+    corr0 = np.corrcoef(pd0, np.sin(2 * np.pi * grid1))[0, 1]
+    corr1 = np.corrcoef(pd1, 0.3 + 1.2 * grid1)[0, 1]
+    # measured under the selected smoothing: 0.997 / 0.975 - the
+    # penalized component split bounds the exact recovery (the space
+    # exclusion itself is pinned exactly by the structural test)
+    assert corr0 > 0.95, corr0
+    assert corr1 > 0.95, corr1
+
+    mg = gam.generate_X_grid(2, meshgrid=True)
+    pd_int = gam.partial_dependence(2, X=mg, meshgrid=True)
+    g_true = 8.0 * (mg[0] - 0.5) * (mg[1] - 0.5)
+    corr_int = np.corrcoef(np.ravel(pd_int), np.ravel(g_true))[0, 1]
+    # 0.975 measured: the smoothing bias on the saddle bounds the
+    # recovery under the selected smoothing parameters
+    assert corr_int > 0.95, corr_int
+
+
+def test_ti_save_load_roundtrip(tmp_path):
+    """A fitted ti model survives the archive round-trip: the term
+    dispatches back to TiTerm (its own registry name), the projectors
+    are recomputed lazily, and the predictions match."""
+    X, y, *_ = _fixture(400)
+    gam = LinearGAM(s(0) + s(1) + ti(0, 1)).gridsearch(X, y, progress=False)
+    path = tmp_path / "model.gam"
+    gam.save(path)
+
+    loaded = LinearGAM.load(path)
+    ti_terms = [t for t in loaded.terms if type(t).__name__ == "TiTerm"]
+    assert len(ti_terms) == 1
+    assert loaded.terms.n_coefs == gam.terms.n_coefs
+    assert np.allclose(loaded.predict(X), gam.predict(X))
+
+
+def test_ti_rejects_constraints():
+    """Sign constraints act on the raw kron coefficients, which the
+    range projection does not preserve - rejected, not silently
+    wrong."""
+    X, y, *_ = _fixture(200)
+    with pytest.raises(NotImplementedError):
+        LinearGAM(s(0) + s(1) + ti(0, 1, constraints="monotonic_inc")).fit(X, y)
