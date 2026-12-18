@@ -102,6 +102,7 @@ html_context = {
 }
 
 html_static_path = ["_static"]
+html_js_files = ["js/new_tab_external_links.js"]
 html_logo = "../imgs/pygam_tensor.png"
 html_favicon = "../imgs/pygam_tensor.png"
 htmlhelp_basename = "pyGAM Docs"
