@@ -13,6 +13,7 @@ from pygam import (
     f,
     l,
     s,
+    te,
 )
 
 
@@ -662,3 +663,71 @@ class TestRegressions:
             linear_fit.statistics_["loglikelihood"]
             > const_fit.statistics_["loglikelihood"]
         )
+
+
+def test_generate_X_grid_by_tensor_renders():
+    """A numeric by-term's grid must set the by column to 1: the grid
+    used to leave it at 0, and since a numeric by-term's contribution
+    is by(x) * f(x) (the by multiplies the term's basis at build
+    time), the term's partial dependence rendered as a flat zero
+    curve - through both the matrix path and the meshgrid
+    round-trip."""
+    rng = np.random.default_rng(3)
+    n = 600
+    x0 = rng.uniform(0, 1, n)
+    x1 = rng.uniform(0, 1, n)
+    by = rng.choice([0.5, 1.0, 2.0], n)
+    y = by * np.sin(2 * np.pi * x0) * (0.5 + x1) + rng.normal(0, 0.05, n)
+    X = np.column_stack([x0, x1, by])
+    gam = LinearGAM(te(0, 1, by=2)).fit(X, y)
+    # the grid's by column: unit-by effect
+    grid = gam.generate_X_grid(0, n=20)
+    assert np.allclose(grid[:, 2], 1.0)
+
+    # the term renders through the matrix path
+    pd = gam.partial_dependence(0, X=grid)
+    assert not np.allclose(pd, 0.0, atol=1e-6)
+
+    # ...and through the meshgrid round-trip
+    mg = gam.generate_X_grid(0, n=20, meshgrid=True)
+    pd_mg = gam.partial_dependence(0, X=mg, meshgrid=True)
+    assert not np.allclose(np.ravel(pd_mg), 0.0, atol=1e-6)
+
+
+def test_generate_X_grid_factor_by_renders_own_level():
+    """A factor-by term expands to one sub-term per level, each
+    carrying by_level; the grid's by column must equal that level
+    code (the build-time level indicator compares against it), so
+    every level renders its own smooth - a blanket 1.0 would zero
+    every level whose code is not 1."""
+    rng = np.random.default_rng(4)
+    n = 900
+    x = rng.uniform(0, 1, n)
+    g = rng.integers(0, 3, n)
+    y = (
+        2.0 * np.sin(2 * np.pi * x) * (g == 1)
+        + 1.5 * (g == 2) * (0.5 + x)
+        + rng.normal(0, 0.05, n)
+    )
+    gam = LinearGAM(s(0, by=1, by_dtype="factor")).fit(
+        np.column_stack([x, g]), y
+    )
+
+    j_by = [
+        (j, t.by, t.by_level)
+        for j, t in enumerate(gam.terms)
+        if getattr(t, "by", None) is not None and not t.isintercept
+    ]
+    assert sorted(lvl for _, _, lvl in j_by) == [0, 1, 2]
+    for j, by, lvl in j_by:
+        grid = gam.generate_X_grid(j, n=20)
+        assert np.allclose(grid[:, by], lvl), (j, lvl)
+
+    # each level renders its own truth through the grid
+    for lvl, floor in ((0, None), (1, 0.5), (2, 0.3)):
+        j = next(j for j, b, l in j_by if l == lvl)
+        pd = gam.partial_dependence(j, X=gam.generate_X_grid(j, n=20))
+        if floor is None:
+            assert np.max(np.abs(pd)) < 0.15  # level 0: no effect
+        else:
+            assert np.max(np.abs(pd)) > floor

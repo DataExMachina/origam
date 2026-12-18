@@ -2716,6 +2716,16 @@ class GAM(Core, MetaTermMixin):
             lines = self.link.mu(lines, self.distribution)
         return lines
 
+    @staticmethod
+    def _by_grid_value(term):
+        """The by-column value that renders a by-term's unit effect on
+        a generated grid: 1.0 for a numeric by (the term's
+        contribution is by(x) * f(x)), the sub-term's own level code
+        for a factor-by sub-term (the build-time level indicator
+        compares the by column against by_level)."""
+        by_level = getattr(term, "by_level", None)
+        return by_level if by_level is not None else 1.0
+
     def _flatten_mesh(self, Xs, term):
         """Flatten the mesh and distribute into a feature matrix."""
         n = Xs[0].size
@@ -2728,6 +2738,9 @@ class GAM(Core, MetaTermMixin):
         X = np.zeros((n, self.statistics_["m_features"]))
         for term_, x in zip(terms, Xs):
             X[:, term_.feature] = x.ravel()
+        by = getattr(self.terms[term], "by", None)
+        if by is not None:
+            X[:, by] = self._by_grid_value(self.terms[term])
         return X
 
     def generate_X_grid(self, term, n=100, meshgrid=False):
@@ -2763,9 +2776,9 @@ class GAM(Core, MetaTermMixin):
         -----
         In the returned feature matrix, the features NOT in the
         requested term are held at zero; a by-variable's column is set
-        to 1.0 for non-tensor terms, while a tensor term's own by
-        column is left at zero (so that term's contribution renders as
-        zero on the grid - a known limitation). The zero-fill is
+        to the term's unit-rendering value: 1.0 for a numeric by (the
+        unit-by effect), the sub-term's own level code for a factor-by
+        sub-term (rendering that level's smooth). The zero-fill is
         exactly what `partial_dependence` expects, since it only reads
         the term's own columns - but do not feed this grid to
         full-model predictions like `predict`, which would see the
@@ -2824,7 +2837,9 @@ class GAM(Core, MetaTermMixin):
             X = np.zeros((n, self.statistics_["m_features"]))
             X[:, self.terms[term].feature] = x
             if getattr(self.terms[term], "by", None) is not None:
-                X[:, self.terms[term].by] = 1.0
+                X[:, self.terms[term].by] = self._by_grid_value(
+                    self.terms[term]
+                )
 
             return X
 
