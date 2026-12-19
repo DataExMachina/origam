@@ -3912,8 +3912,13 @@ class GAM(Core, MetaTermMixin):
             raise AttributeError("GAM has not been fitted. Call fit first.")
 
         params = {}
+        # the dist ctor param persists via meta["distribution"]["params"]
+        # only; a copy here would fork persistence
+        dist_param = getattr(self, "_dist_param", None)
         for k, v in self.get_params(deep=False).items():
-            if k in ("terms", "callbacks", "distribution", "link"):
+            if k in ("terms", "callbacks", "distribution", "link") or (
+                k == dist_param
+            ):
                 continue
             params[k] = _jsonable(v)
 
@@ -4439,7 +4444,40 @@ class LinearGAM(GAM):
         return np.column_stack([mu - half, mu + half])
 
 
-class TGAM(GAM):
+class DistributionParamMixin:
+    """For the parametric GAM subclasses whose ctor param is carried by
+    ``self.distribution`` (TGAM: ``df``, TweedieGAM: ``power``,
+    QuantileGAM: ``quantile``, NegativeBinomialGAM: ``alpha``).
+
+    The param is a live get_params/set_params view over the distribution
+    object: sklearn's clone() (which rebuilds from get_params(deep=False))
+    round-trips it, and set_params(<param>=v) routes into
+    ``self.distribution`` with the same semantics as the nested
+    ``distribution__<param>`` route. When both spellings are passed in
+    one call, the nested route is applied last and wins. No mirror
+    attribute and no fit-time sync: the view cannot go stale, and a
+    tampered ``distribution__<param>`` is honored and preserved.
+    """
+
+    _dist_param = None
+
+    def get_params(self, deep=False):
+        params = super(DistributionParamMixin, self).get_params(deep=deep)
+        params[self._dist_param] = getattr(
+            self.distribution, self._dist_param
+        )
+        return params
+
+    def set_params(self, deep=False, force=False, **parameters):
+        if self._dist_param in parameters:
+            value = parameters.pop(self._dist_param)
+            self.distribution.set_params(**{self._dist_param: value})
+        return super(DistributionParamMixin, self).set_params(
+            deep=deep, force=force, **parameters
+        )
+
+
+class TGAM(DistributionParamMixin, GAM):
     """Student-t GAM (#137): robust regression via heavy tails.
 
     This is a GAM with a location-scale Student-t error distribution
@@ -4459,6 +4497,8 @@ class TGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
     """
+
+    _dist_param = "df"
 
     def __init__(
         self,
@@ -4526,7 +4566,7 @@ class TGAM(GAM):
         return self
 
 
-class TweedieGAM(GAM):
+class TweedieGAM(DistributionParamMixin, GAM):
     """Tweedie GAM (#314): the compound Poisson-Gamma family for
     1 < power < 2 with a log link.
 
@@ -4549,6 +4589,8 @@ class TweedieGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
     """
+
+    _dist_param = "power"
 
     def __init__(
         self,
@@ -4576,7 +4618,7 @@ class TweedieGAM(GAM):
         self._exclude += ["distribution", "link"]
 
 
-class QuantileGAM(GAM):
+class QuantileGAM(DistributionParamMixin, GAM):
     """Quantile regression GAM (#154): estimates the tau-th conditional
     quantile via the asymmetric Laplace distribution.
 
@@ -4597,6 +4639,8 @@ class QuantileGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
     """
+
+    _dist_param = "quantile"
 
     def __init__(
         self,
@@ -5500,7 +5544,7 @@ class ZeroInflatedPoissonGAM(PoissonGAM):
         return np.sum(weights * out)
 
 
-class NegativeBinomialGAM(GAM):
+class NegativeBinomialGAM(DistributionParamMixin, GAM):
     """Negative Binomial GAM (#110).
 
     This is a GAM with a negative binomial (NB2) error distribution and
@@ -5525,6 +5569,8 @@ class NegativeBinomialGAM(GAM):
         will fit a spline term on feature 0, a linear term on feature 1,
         a factor term on feature 2, and a tensor term on features 3 and 4.
     """
+
+    _dist_param = "alpha"
 
     def __init__(
         self,

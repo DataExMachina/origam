@@ -5,6 +5,22 @@ Released as **1.0.0**: the codebase has been reworked end-to-end
 (solver, statistics, API), verified by regression tests and oracle
 fixtures.
 
+## [Unreleased]
+
+### Fixed
+
+- **`clone()` silently reverted the distribution parameter of the
+  parametric GAMs**: `TGAM.df`, `TweedieGAM.power`,
+  `QuantileGAM.quantile` and `NegativeBinomialGAM.alpha` were consumed
+  into the distribution object at construction and excluded from
+  `get_params`, so `sklearn.base.clone` — and `cross_val_score`, which
+  clones per fold — rebuilt the model with the default. The parameter
+  is now a live `get_params`/`set_params` view over the distribution:
+  clone round-trips it (configured or tampered), the top-level
+  `set_params(df=…)` spelling routes into the distribution with the
+  same semantics as the nested `distribution__df=…` route, and
+  existing archives keep loading.
+
 ## [1.0.0]
 
 ### Fixed
