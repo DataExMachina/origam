@@ -56,9 +56,9 @@ in [CONTRIBUTING.md](CONTRIBUTING.md), which wins on any disagreement.
 ## Workflow
 
 - **One branch per change**, merged into `main` with `--no-ff` after
-  independent review. Do not commit directly to `main`, and never
-  certify your own work: correctness, security, and clarity findings
-  come from review, not self-assessment.
+  independent review and the maintainer's ok. Do not commit directly
+  to `main`, and never certify your own work: correctness, security,
+  and clarity findings come from review, not self-assessment.
 - **Conventional Commits** (`feat(scope): summary`, `fix:`, `docs:`,
   ...) with the issue reference in the body.
 - **Never force-push, rewrite history, or bypass hooks or signing.**
