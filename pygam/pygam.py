@@ -2722,7 +2722,8 @@ class GAM(Core, MetaTermMixin):
         a generated grid: 1.0 for a numeric by (the term's
         contribution is by(x) * f(x)), the sub-term's own level code
         for a factor-by sub-term (the build-time level indicator
-        compares the by column against by_level)."""
+        compares the by column against by_level).
+        """
         by_level = getattr(term, "by_level", None)
         return by_level if by_level is not None else 1.0
 

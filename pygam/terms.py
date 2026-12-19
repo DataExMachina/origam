@@ -2580,7 +2580,8 @@ class TiTerm(TensorTerm):
 
         Scale-invariant: the null space of (lam + floor) * S is the
         null space of S, so lam and lam_bounds on the marginals do not
-        change the projection."""
+        change the projection.
+        """
         self._range_Q_ = []
         for t in self._terms:
             S = np.asarray(t.build_penalties().todense())
@@ -2602,7 +2603,8 @@ class TiTerm(TensorTerm):
     @property
     def n_coefs(self):
         """The projected coefficient count: the rank product of the
-        marginal penalties."""
+        marginal penalties.
+        """
         self._ensure_range_q()
         return int(np.prod([Q.shape[1] for Q in self._range_Q_]))
 
