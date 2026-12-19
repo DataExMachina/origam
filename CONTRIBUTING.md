@@ -49,9 +49,9 @@ uvx ruff check pygam
 
 ## Conventions
 
-- **One branch per change**, merged with `--no-ff` after review. Keep
-  commits surgical: every changed line should trace to the change's
-  purpose.
+- **One branch per change**, merged with `--no-ff` after review and
+  the maintainer's ok. Keep commits surgical: every changed line
+  should trace to the change's purpose.
 - **Conventional Commits**: `feat(scope): summary`, `fix:`, `docs:`,
   `perf:`, `chore:`, with the issue number in the body.
 - **Tests first (TDD)** for anything with behavior: write the test
