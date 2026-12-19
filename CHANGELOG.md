@@ -17,6 +17,11 @@ fixtures.
 - **REML statistic** was a silently wrong number outside the Gaussian
   + identity-link case; it is now gated to `None` there (and the
   gate is exact — `NormalDist` only, by class).
+- **By-terms rendered as flat zero on generated grids**:
+  `generate_X_grid` / `partial_dependence` now set the by column to
+  its unit-rendering value (1.0 for a numeric by, the sub-term's own
+  level code for a factor-by sub-term) — `te(..., by=...)` and
+  factor-by terms were blind on generated grids.
 - gridsearch applied the exposure twice (#600).
 - UBRE score bitwise-not drift (#592); overflow-safe LogitLink
   (#534, #367).
@@ -67,6 +72,11 @@ fixtures.
   - quantile regression (`QuantileGAM`, asymmetric-Laplace IWLS);
   - term selection via the non-negative garrote
     (`select_terms`, Marra & Wood 2011);
+  - `ti(...)` — the pure tensor-product interaction (mgcv's `ti`):
+    the tensor of the marginal penalty range spaces with the
+    main-effect directions excluded, so
+    `s(x1) + s(x2) + ti(x1, x2)` identifies its components
+    separately (#307);
   - the GLM offset on `fit`/`predict` (#351), value-sign constraints
     `positive_only`/`negative_only` (#368), partial-dependence
     `exposure`/`probability` options (#493, #323, #426).
