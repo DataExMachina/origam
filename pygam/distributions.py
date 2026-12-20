@@ -1104,7 +1104,7 @@ class TweedieDist(Distribution):
     @multiply_weights
     def deviance(self, y, mu, scaled=True):
         """
-        Model deviance: the closed-form Tweedie unit deviance
+        Model deviance: the closed-form Tweedie unit deviance::
 
             2 * [ y**(2-p) / ((1-p)(2-p))
                   - y * mu**(1-p) / (1-p)

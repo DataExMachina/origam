@@ -1,4 +1,4 @@
-# Builds the Sphinx documentation and deploys it to GitHub Pages.
+# Builds the mkdocs documentation and deploys it to GitHub Pages.
 #
 # Requires the repository to have Pages enabled with Source:
 # "GitHub Actions" (Settings -> Pages). The deployment uses the
@@ -29,14 +29,14 @@ jobs:
         with:
           version: "0.8.18"
 
-      - name: Install pandoc (nbsphinx markdown conversion)
-        run: sudo apt-get update && sudo apt-get install -y pandoc
-
       - name: Install (locked to uv.lock)
         run: uv sync --locked --all-extras
 
       - name: Build
-        run: uv run sphinx-build -b html docs _site
+        # not --strict: the tour notebook's own HTML trips ~150
+        # nbconvert warnings (recorded follow-up); everything else is
+        # warning-clean
+        run: uv run mkdocs build --site-dir _site
 
       - uses: actions/upload-pages-artifact@v3
         with:

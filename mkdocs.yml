@@ -1,0 +1,59 @@
+site_name: origam
+site_description: Generalized Additive Models in Python — a fork of pyGAM.
+site_url: https://dataexmachina.github.io/origam/
+repo_url: https://github.com/DataExMachina/origam
+repo_name: DataExMachina/origam
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-sunny
+        name: switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-night
+        name: switch to light mode
+  features:
+    - content.code.copy
+    - navigation.sections
+
+plugins:
+  - search
+  - mkdocs-jupyter
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
+          options:
+            docstring_style: numpy
+            show_source: true
+
+nav:
+  - Home: index.md
+  - Usage: usage.md
+  - Quick start: notebooks/quick_start.ipynb
+  - Examples: examples.md
+  - Tour of pyGAM: notebooks/tour_of_pygam.ipynb
+  - API reference: api.md
+
+# Fail-closed allowlist: everything in docs/ is excluded unless listed.
+# docs/ also holds internal records (identity notes, session recaps, the
+# cookbook) that must never reach the public site.
+exclude_docs: |
+  /*
+  !index.md
+  !usage.md
+  !examples.md
+  !api.md
+  !notebooks/
+  !assets/
+  !figures/
+
+watch:
+  - pygam

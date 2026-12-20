@@ -22,9 +22,6 @@ class Link(Core):
 class IdentityLink(Link):
     """
     Identity Link
-
-    Parameters
-    ----------
     """
 
     def __init__(self):
@@ -81,9 +78,6 @@ class IdentityLink(Link):
 class LogitLink(Link):
     """
     Logit Link
-
-    Parameters
-    ----------
     """
 
     def __init__(self):
@@ -143,9 +137,6 @@ class LogitLink(Link):
 class LogLink(Link):
     """
     Log Link
-
-    Parameters
-    ----------
     """
 
     def __init__(self):
@@ -202,9 +193,6 @@ class LogLink(Link):
 class InverseLink(Link):
     """
     Inverse Link
-
-    Parameters
-    ----------
     """
 
     def __init__(self):
@@ -261,9 +249,6 @@ class InverseLink(Link):
 class InvSquaredLink(Link):
     """
     Inverse Squared Link
-
-    Parameters
-    ----------
     """
 
     def __init__(self):
