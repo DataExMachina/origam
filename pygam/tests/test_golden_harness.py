@@ -65,7 +65,7 @@ def test_tolerance_policy_staged_per_family():
             "predictions", 1e-10
         ), (scenario["name"], "predictions")
         assert per_key["edof"] == 1e-10, (scenario["name"], "edof")
-        assert per_key["edof_per_coef"] == 1e-11, (
+        assert per_key["edof_per_coef"] == 1e-10, (
             scenario["name"],
             "edof_per_coef",
         )

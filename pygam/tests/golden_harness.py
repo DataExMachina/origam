@@ -72,7 +72,13 @@ MAX_RTOR = 1e-3
 #   coef_  normal 2.0e-6 (linear_weights), glm 5.7e-5 (poisson_mixed)
 #   predictions 4.9e-7 and ci 4.5e-7 on linear_monotonic_inc only
 #   (constraint-activation endpoint - override below); se 2.5e-8,
-#   edof_per_coef 1.9e-12, scalars 3.5e-10
+#   edof_per_coef 1.9e-12 (Accelerate); scalars 3.5e-10.
+# Cross-BLAS (OpenBLAS/MKL on linux+windows, DataExMachina/origam PR#1
+# CI): edof_per_coef drifts 1.7e-11 on linear_monotonic_inc - above the
+# Accelerate-calibrated 1e-11 - so it is pinned at 1e-10 to match the
+# edof/predictions tier, which both held cross-BLAS. Every other tier
+# (predictions/edof 1e-10, scalars 1e-9, se/ci 1e-7, coef_ 1e-5/1e-4)
+# held on linux+windows too; only this one lacked cross-BLAS headroom.
 _TOLERANCE_POLICY = [
     (
         ("coef_",),
@@ -88,7 +94,7 @@ _TOLERANCE_POLICY = [
     ),
     (
         ("edof_per_coef",),
-        {"normal": 1e-11, "glm": 1e-11},
+        {"normal": 1e-10, "glm": 1e-10},
     ),
     (
         ("scale", "AIC", "AICc", "loglikelihood", "deviance", "gcv_ubre"),
