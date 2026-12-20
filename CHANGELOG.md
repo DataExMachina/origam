@@ -9,11 +9,17 @@ fixtures.
 
 ### Changed
 
+- The README gained a quick start, a highlights list, and pyGAM itself
+  in the references; the changelog's issue references now link to the
+  upstream repository (`[dswah/pyGAM#NNN](https://github.com/dswah/pyGAM/issues/NNN)`); a GitHub Pages workflow
+  builds and deploys the Sphinx documentation on push to `main`; the
+  documentation index states the fork and the repository install.
 - The README now documents the fork: the origam logo, installation from
   the repository (the package still installs and imports as `pygam`),
   the upstream pyGAM attribution and links, and the stale upstream-only
   content removed; the Sphinx docs use the new logo; two unreferenced
   images removed.
+
 ### Fixed
 
 - **Fit statistics were offset-blind**: with `fit(..., offset=...)`,
@@ -24,7 +30,7 @@ fixtures.
   intercept-only fit *with* the offset, `McFadden` is now the actual
   McFadden definition (`1 - full/null`; it previously reported
   `full/null`), and the offset is no longer silently cast to float32
-  at the fit boundary.
+  at the fit boundary. Refs [dswah/pyGAM#351](https://github.com/dswah/pyGAM/issues/351).
 - **`clone()` silently reverted the distribution parameter of the
   parametric GAMs**: `TGAM.df`, `TweedieGAM.power`,
   `QuantileGAM.quantile` and `NegativeBinomialGAM.alpha` were consumed
@@ -35,7 +41,8 @@ fixtures.
   clone round-trips it (configured or tampered), the top-level
   `set_params(df=…)` spelling routes into the distribution with the
   same semantics as the nested `distribution__df=…` route, and
-  existing archives keep loading.
+  existing archives keep loading. Refs [dswah/pyGAM#478](https://github.com/dswah/pyGAM/issues/478),
+  [dswah/pyGAM#340](https://github.com/dswah/pyGAM/issues/340).
 
 ## [1.0.0]
 
@@ -54,33 +61,33 @@ fixtures.
   its unit-rendering value (1.0 for a numeric by, the sub-term's own
   level code for a factor-by sub-term) — `te(..., by=...)` and
   factor-by terms were blind on generated grids.
-- gridsearch applied the exposure twice (#600).
-- UBRE score bitwise-not drift (#592); overflow-safe LogitLink
-  (#534, #367).
-- `NormalDist.log_pdf` weights scaling (#457); InvGauss log_pdf
-  parameter mapping (#536) and `sample` with `scale=None` (#505).
+- gridsearch applied the exposure twice ([dswah/pyGAM#600](https://github.com/dswah/pyGAM/issues/600)).
+- UBRE score bitwise-not drift ([dswah/pyGAM#592](https://github.com/dswah/pyGAM/issues/592)); overflow-safe LogitLink
+  ([dswah/pyGAM#534](https://github.com/dswah/pyGAM/issues/534), [dswah/pyGAM#367](https://github.com/dswah/pyGAM/issues/367)).
+- `NormalDist.log_pdf` weights scaling ([dswah/pyGAM#457](https://github.com/dswah/pyGAM/issues/457)); InvGauss log_pdf
+  parameter mapping ([dswah/pyGAM#536](https://github.com/dswah/pyGAM/issues/536)) and `sample` with `scale=None` ([dswah/pyGAM#505](https://github.com/dswah/pyGAM/issues/505)).
 - Per-family response-domain validation for zero-valued responses
-  (#597); read-only array inputs no longer mutated (#337).
+  ([dswah/pyGAM#597](https://github.com/dswah/pyGAM/issues/597)); read-only array inputs no longer mutated ([dswah/pyGAM#337](https://github.com/dswah/pyGAM/issues/337)).
 - `get_params`/`set_params` contracts: no state mutation, no live
-  dicts returned, nested parameters honored (#521, #522, #496, #580).
-- Callback validation flags (#596, #573); EDoF display for
-  overparameterized models (#545, #535, #303, #298).
-- `LogisticGAM.sample` output shape (#257); `partial_dependence` with
-  categorical label sets not containing 0 (#285, #301).
+  dicts returned, nested parameters honored ([dswah/pyGAM#521](https://github.com/dswah/pyGAM/issues/521), [dswah/pyGAM#522](https://github.com/dswah/pyGAM/issues/522), [dswah/pyGAM#496](https://github.com/dswah/pyGAM/issues/496), [dswah/pyGAM#580](https://github.com/dswah/pyGAM/issues/580)).
+- Callback validation flags ([dswah/pyGAM#596](https://github.com/dswah/pyGAM/issues/596), [dswah/pyGAM#573](https://github.com/dswah/pyGAM/issues/573)); EDoF display for
+  overparameterized models ([dswah/pyGAM#545](https://github.com/dswah/pyGAM/issues/545), [dswah/pyGAM#535](https://github.com/dswah/pyGAM/issues/535), [dswah/pyGAM#303](https://github.com/dswah/pyGAM/issues/303), [dswah/pyGAM#298](https://github.com/dswah/pyGAM/issues/298)).
+- `LogisticGAM.sample` output shape ([dswah/pyGAM#257](https://github.com/dswah/pyGAM/issues/257)); `partial_dependence` with
+  categorical label sets not containing 0 ([dswah/pyGAM#285](https://github.com/dswah/pyGAM/issues/285), [dswah/pyGAM#301](https://github.com/dswah/pyGAM/issues/301)).
 - `eval()` removed from parameter validation — replaced with explicit
   type/consistency checks (security hardening).
-- Datasets included in built artifacts (#423).
-- `terms='auto'` value comparison with non-interned strings (#290,
+- Datasets included in built artifacts ([dswah/pyGAM#423](https://github.com/dswah/pyGAM/issues/423)).
+- `terms='auto'` value comparison with non-interned strings ([dswah/pyGAM#290](https://github.com/dswah/pyGAM/issues/290),
   regression-gated).
 
 ### Added
 
 - **scikit-learn compatibility**: `clone()`, sklearn tags,
   `predict_proba` shape contract, `TransformedTargetRegressor`
-  support, persistence round-trips (#482, #477, #478, #479, #481,
-  #491).
+  support, persistence round-trips ([dswah/pyGAM#482](https://github.com/dswah/pyGAM/issues/482), [dswah/pyGAM#477](https://github.com/dswah/pyGAM/issues/477), [dswah/pyGAM#478](https://github.com/dswah/pyGAM/issues/478), [dswah/pyGAM#479](https://github.com/dswah/pyGAM/issues/479), [dswah/pyGAM#481](https://github.com/dswah/pyGAM/issues/481),
+  [dswah/pyGAM#491](https://github.com/dswah/pyGAM/issues/491)).
 - **scipy.sparse X support** end-to-end (fit, predict, gridsearch;
-  #279).
+  [dswah/pyGAM#279](https://github.com/dswah/pyGAM/issues/279)).
 - **Sparse normal-equations PIRLS core** with a solve ladder and
   equivalence gates against the legacy QR path — the fit's working
   set drops from O(n·m) dense to sparse for the supported patterns;
@@ -89,18 +96,18 @@ fixtures.
 - **Statistical features** (each validated against the paper it
   implements, with mgcv used strictly as a black-box oracle):
   - per-term p-values on the estimable subspace, with a null
-    calibration harness (#589, #553, #163);
-  - sum-to-zero identifiability constraints by construction (#530);
+    calibration harness ([dswah/pyGAM#589](https://github.com/dswah/pyGAM/issues/589), [dswah/pyGAM#553](https://github.com/dswah/pyGAM/issues/553), [dswah/pyGAM#163](https://github.com/dswah/pyGAM/issues/163));
+  - sum-to-zero identifiability constraints by construction ([dswah/pyGAM#530](https://github.com/dswah/pyGAM/issues/530));
   - automatic per-term smoothing via the generalized
     Fellner-Schall update (`fit_fs`, Wood & Fasiolo 2017) and the
     Wood 2011 REML criterion;
-  - factor `by=` variables and by-term handling (#305, #289);
+  - factor `by=` variables and by-term handling ([dswah/pyGAM#305](https://github.com/dswah/pyGAM/issues/305), [dswah/pyGAM#289](https://github.com/dswah/pyGAM/issues/289));
   - `lpmatrix(X)` for building design matrices outside the model;
   - prediction intervals alongside confidence intervals;
-  - NegativeBinomial, Student-t, Tweedie (#314) and zero-inflated
+  - NegativeBinomial, Student-t, Tweedie ([dswah/pyGAM#314](https://github.com/dswah/pyGAM/issues/314)) and zero-inflated
     Poisson families;
   - random-effect terms (`f()` ≡ mgcv `bs='re'`);
-  - a bam-style chunk-accumulated fit for n ≫ m (#304, #187);
+  - a bam-style chunk-accumulated fit for n ≫ m ([dswah/pyGAM#304](https://github.com/dswah/pyGAM/issues/304), [dswah/pyGAM#187](https://github.com/dswah/pyGAM/issues/187));
   - quantile regression (`QuantileGAM`, asymmetric-Laplace IWLS);
   - term selection via the non-negative garrote
     (`select_terms`, Marra & Wood 2011);
@@ -108,20 +115,20 @@ fixtures.
     the tensor of the marginal penalty range spaces with the
     main-effect directions excluded, so
     `s(x1) + s(x2) + ti(x1, x2)` identifies its components
-    separately (#307);
-  - the GLM offset on `fit`/`predict` (#351), value-sign constraints
-    `positive_only`/`negative_only` (#368), partial-dependence
-    `exposure`/`probability` options (#493, #323, #426).
+    separately ([dswah/pyGAM#307](https://github.com/dswah/pyGAM/issues/307));
+  - the GLM offset on `fit`/`predict` ([dswah/pyGAM#351](https://github.com/dswah/pyGAM/issues/351)), value-sign constraints
+    `positive_only`/`negative_only` ([dswah/pyGAM#368](https://github.com/dswah/pyGAM/issues/368)), partial-dependence
+    `exposure`/`probability` options ([dswah/pyGAM#493](https://github.com/dswah/pyGAM/issues/493), [dswah/pyGAM#323](https://github.com/dswah/pyGAM/issues/323), [dswah/pyGAM#426](https://github.com/dswah/pyGAM/issues/426)).
 - **Small API**: `sample(random_state=...)` for reproducible posterior
-  draws with the global RNG state restored (#255); a filterable
-  `UserWarning` for non-convergence instead of a bare print (#270);
+  draws with the global RNG state restored ([dswah/pyGAM#255](https://github.com/dswah/pyGAM/issues/255)); a filterable
+  `UserWarning` for non-convergence instead of a bare print ([dswah/pyGAM#270](https://github.com/dswah/pyGAM/issues/270));
   `summary(file=..., return_dict=...)` for table export and
-  machine-readable statistics (#316, #315).
+  machine-readable statistics ([dswah/pyGAM#316](https://github.com/dswah/pyGAM/issues/316), [dswah/pyGAM#315](https://github.com/dswah/pyGAM/issues/315)).
 - **Docs & DX**: corrected references and formulas, new-tab source
   links in the built docs, a cleaned Quick Start notebook, an
   end-to-end example (`examples/basic_gam_regression.py`),
-  `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` (#262, #212, #551,
-  #552, #541, #240, #434), and a pinned dependency lockfile
+  `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` ([dswah/pyGAM#262](https://github.com/dswah/pyGAM/issues/262), [dswah/pyGAM#212](https://github.com/dswah/pyGAM/issues/212), [dswah/pyGAM#551](https://github.com/dswah/pyGAM/issues/551),
+  [dswah/pyGAM#552](https://github.com/dswah/pyGAM/issues/552), [dswah/pyGAM#541](https://github.com/dswah/pyGAM/issues/541), [dswah/pyGAM#240](https://github.com/dswah/pyGAM/issues/240), [dswah/pyGAM#434](https://github.com/dswah/pyGAM/issues/434)), and a pinned dependency lockfile
   (`uv.lock`).
 
 ### Testing
