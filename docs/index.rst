@@ -4,23 +4,24 @@
    contain the root `toctree` directive.
 
 
-Welcome to pyGAM's documentation!
-=================================
+Welcome to origam's documentation!
+==================================
 
-.. image:: ../imgs/pygam_tensor.png
+.. image:: ../imgs/logo.svg
     :width: 450px
-    :alt: pyGAM logo
+    :alt: origam logo
     :align: center
 
-|Build Status| |Documentation Status| |Coverage| |PyPi Version| |Python Versions| |Zenodo| |Open Source|
+|Zenodo|
 
 |
 
 Getting Started
 ===============
 
-pyGAM is a package for building Generalized Additive Models in Python,
-with an emphasis on modularity and performance. The API will be immediately familiar to anyone with experience
+origam is a fork of `pyGAM <https://github.com/dswah/pyGAM>`_ — Generalized
+Additive Models in Python — carrying the upstream library forward with a
+reworked solver, statistics, and API. The API will be immediately familiar to anyone with experience
 of scikit-learn or scipy.
 
 If you're new to pyGAM, take a :ref:`Tour of pyGAM </notebooks/tour_of_pygam.ipynb>`
@@ -31,38 +32,15 @@ for an introduction to the package.
 Installation
 ============
 
-Pip
----
-pyGAM is on pypi, and can be installed using ``pip``: ::
+origam is not published to PyPI; install from the repository: ::
 
-  pip install pygam
+  pip install git+https://github.com/DataExMachina/origam.git
 
-Conda
------
-Or via ``conda-forge``, however this is typically less up-to-date: ::
+The package installs and imports as ``pygam``.
 
-  conda install -c conda-forge pyGAM
+For development (editable install with the developer dependencies): ::
 
-Bleeding Edge
--------------
-You can install the bleeding edge from github using ``pip``.
-First clone the repo, ``cd`` into the main directory and do: ::
-
-  pip install .  # for an unstable "latest" dev version
-  # or
-  pip install -e .  # for an editable developer/contributor version
-
-Acceleration
-------------
-Most of pyGAM's computations are linear algebra operations.
-
-To speed up optimization on large models with constraints, it helps to have `intel MKL <https://www.intel.com/content/www/us/en/developer/tools/oneapi/onemkl.html>`_ installed.
-
-It is currently a bit tricky to install both NumPy and SciPy linked to the MKL routines with Conda because you have to be careful with which channel you are using. Pip's NumPy-MKL is outdated.
-
-An alternative is to use a third-party build like https://urob.github.io/numpy-mkl: ::
-
-  pip install numpy scipy --extra-index-url https://urob.github.io/numpy-mkl
+  pip install -e ".[dev]"
 
 |
 
@@ -128,16 +106,5 @@ Indices and tables
 
 
 
-.. |Build Status| image:: https://img.shields.io/github/actions/workflow/status/dswah/pygam/pypi.yml?logo=github
-   :target: https://github.com/dswah/pygam/actions/workflows/pypi.yml
-.. |Documentation Status| image:: https://img.shields.io/readthedocs/pygam?logo=readthedocs
-   :target: https://pygam.readthedocs.io/en/latest/?badge=latest
-.. |Coverage| image:: https://codecov.io/gh/dswah/pygam/branch/master/graph/badge.svg
-   :target: https://codecov.io/gh/dswah/pygam
-.. |PyPi Version| image:: https://badge.fury.io/py/pygam.svg
-   :target: https://badge.fury.io/py/pygam
-.. |Python Versions| image:: https://shields.io/badge/python-3.10+-blue
 .. |Zenodo| image:: https://zenodo.org/badge/DOI/10.5281/zenodo.1208723.svg
    :target: https://doi.org/10.5281/zenodo.1208723
-.. |Open Source| image:: https://img.shields.io/badge/powered%20by-Open%20Source-orange.svg?style=flat&colorA=E1523D&colorB=007D8A
-   :target: https://github.com/dswah/pyGAM

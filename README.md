@@ -19,6 +19,35 @@ emphasis on modularity and performance.
 | **Open Source** | [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE) |
 | **CI** | [![github-actions](https://img.shields.io/github/actions/workflow/status/DataExMachina/origam/ci.yml?logo=github)](https://github.com/DataExMachina/origam/actions/workflows/ci.yml) |
 
+## Highlights
+
+- a reworked, crash-free solver: one QR per fit, safe under
+  macOS/Accelerate and repeated gridsearch fits
+- honest statistics: REML gated to the Gaussian case, offset-aware
+  GCV/UBRE and pseudo-R², no silently wrong numbers
+- mgcv-parity term machinery: pure tensor interactions (`ti`),
+  by-terms on generated grids, sum-to-zero identifiability
+- sklearn-contract compliance: `clone` and `GridSearchCV` round-trip
+  the full configuration, distribution parameters included
+
+## Quick start
+
+```python
+import numpy as np
+from pygam import LinearGAM, s
+
+rng = np.random.default_rng(0)
+X = np.linspace(0, 5, 100).reshape(-1, 1)
+y = np.sin(X[:, 0]) + rng.normal(scale=0.2, size=100)
+
+gam = LinearGAM(s(0, n_splines=20)).fit(X, y)
+
+y_pred = gam.predict(np.linspace(0, 5, 200).reshape(-1, 1))
+```
+
+The full walk-through lives in
+[`examples/basic_gam_regression.py`](examples/basic_gam_regression.py).
+
 ## Installation
 
 origam is not published to PyPI: install from the repository.
@@ -106,3 +135,8 @@ https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a
 7. Keiding, Niels, 1991
 Age-specific incidence and prevalence: a statistical perspective
 https://academic.oup.com/jrsssa/article-abstract/154/3/371/7106499
+
+8. pyGAM — the upstream library this fork builds on:
+Daniel Servén and Charlie Brummitt, 2018,
+pyGAM: Generalized Additive Models in Python
+https://github.com/dswah/pyGAM (DOI: 10.5281/zenodo.1208723)
