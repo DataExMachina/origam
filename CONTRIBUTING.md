@@ -67,7 +67,7 @@ uvx ruff check origam
 
 Include:
 
-- the pyGAM version (`python -c "import pygam; print(pygam.__version__)"`),
+- the origam version (`python -c "import origam; print(origam.__version__)"`),
 - the full traceback,
 - a minimal reproducing snippet (data generation + fit + the
   unexpected output).
