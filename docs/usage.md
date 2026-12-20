@@ -13,7 +13,7 @@ A model is specified as a sum of terms over the feature columns:
 | `ti(i, j)` | a pure tensor interaction (the main-effect directions excluded, mgcv semantics) |
 
 ```python
-from pygam import LinearGAM, s, f, l, te, ti
+from origam import LinearGAM, s, f, l, te, ti
 
 # a smooth of feature 0, a linear effect of feature 1,
 # a factor term on feature 2, and a pure interaction

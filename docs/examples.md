@@ -13,8 +13,8 @@ other terms fixed.
 
 ```python
 import matplotlib.pyplot as plt
-from pygam import LinearGAM, f, s
-from pygam.datasets import wage
+from origam import LinearGAM, f, s
+from origam.datasets import wage
 
 X, y = wage()
 gam = LinearGAM(s(0, n_splines=12) + s(1, n_splines=8) + f(2)).fit(X, y)
@@ -36,8 +36,8 @@ partial dependence in probability units instead of logit units.
 
 ```python
 import matplotlib.pyplot as plt
-from pygam import LogisticGAM, f, s
-from pygam.datasets import default
+from origam import LogisticGAM, f, s
+from origam.datasets import default
 
 X, y = default()
 gam = LogisticGAM(f(0) + s(1, n_splines=10) + s(2, n_splines=10)).fit(X, y)
@@ -58,8 +58,8 @@ time, temperature, PM10, and ozone with `PoissonGAM`.
 
 ```python
 import matplotlib.pyplot as plt
-from pygam import PoissonGAM, s
-from pygam.datasets import chicago
+from origam import PoissonGAM, s
+from origam.datasets import chicago
 
 X, y = chicago()
 gam = PoissonGAM(

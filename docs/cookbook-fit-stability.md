@@ -18,7 +18,7 @@ do).
 ```python
 import numpy as np
 from copy import deepcopy
-from pygam import LinearGAM, s
+from origam import LinearGAM, s
 
 rng = np.random.default_rng(7)
 x = np.linspace(0, 1, 200)

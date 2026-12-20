@@ -15,8 +15,8 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 
-from pygam import LogisticGAM, f, s
-from pygam.datasets import default
+from origam import LogisticGAM, f, s
+from origam.datasets import default
 
 X, y = default()
 gam = LogisticGAM(f(0) + s(1, n_splines=10) + s(2, n_splines=10)).fit(X, y)

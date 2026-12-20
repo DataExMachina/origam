@@ -70,7 +70,7 @@ steps.
 
 ```python
 import numpy as np
-from pygam import LinearGAM, s
+from origam import LinearGAM, s
 
 rng = np.random.default_rng(0)
 X = np.linspace(0, 5, 100).reshape(-1, 1)
@@ -115,7 +115,7 @@ origam is not published to PyPI: install from the repository.
 pip install git+https://github.com/DataExMachina/origam.git
 ```
 
-The package installs and imports as `pygam`.
+The package installs and imports as `origam`.
 
 ## Documentation
 

@@ -13,8 +13,8 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 
-from pygam import LinearGAM, f, s
-from pygam.datasets import wage
+from origam import LinearGAM, f, s
+from origam.datasets import wage
 
 X, y = wage()
 gam = LinearGAM(s(0, n_splines=12) + s(1, n_splines=8) + f(2)).fit(X, y)

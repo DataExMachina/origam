@@ -9,7 +9,7 @@ and plot the fit against the data. Run it with:
 import matplotlib.pyplot as plt
 import numpy as np
 
-from pygam import LinearGAM, s
+from origam import LinearGAM, s
 
 # 1. generate synthetic nonlinear data
 rng = np.random.default_rng(0)

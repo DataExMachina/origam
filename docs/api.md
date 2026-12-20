@@ -4,82 +4,82 @@ The docstrings are rendered from the source (numpydoc format).
 
 ## Models
 
-::: pygam.pygam.GAM
+::: origam.origam.GAM
     options:
       members: false
 
-::: pygam.pygam.LinearGAM
-::: pygam.pygam.LogisticGAM
-::: pygam.pygam.PoissonGAM
-::: pygam.pygam.GammaGAM
-::: pygam.pygam.InvGaussGAM
-::: pygam.pygam.TGAM
-::: pygam.pygam.TweedieGAM
-::: pygam.pygam.QuantileGAM
-::: pygam.pygam.NegativeBinomialGAM
-::: pygam.pygam.ExpectileGAM
-::: pygam.pygam.ZeroInflatedPoissonGAM
+::: origam.origam.LinearGAM
+::: origam.origam.LogisticGAM
+::: origam.origam.PoissonGAM
+::: origam.origam.GammaGAM
+::: origam.origam.InvGaussGAM
+::: origam.origam.TGAM
+::: origam.origam.TweedieGAM
+::: origam.origam.QuantileGAM
+::: origam.origam.NegativeBinomialGAM
+::: origam.origam.ExpectileGAM
+::: origam.origam.ZeroInflatedPoissonGAM
 
 ## Terms
 
-::: pygam.terms.Term
-::: pygam.terms.SplineTerm
-::: pygam.terms.LinearTerm
-::: pygam.terms.FactorTerm
-::: pygam.terms.TensorTerm
-::: pygam.terms.Intercept
-::: pygam.terms.TermList
+::: origam.terms.Term
+::: origam.terms.SplineTerm
+::: origam.terms.LinearTerm
+::: origam.terms.FactorTerm
+::: origam.terms.TensorTerm
+::: origam.terms.Intercept
+::: origam.terms.TermList
 
 The term-construction functions:
 
-::: pygam.terms.s
-::: pygam.terms.f
-::: pygam.terms.l
-::: pygam.terms.te
-::: pygam.terms.ti
-::: pygam.terms.intercept
+::: origam.terms.s
+::: origam.terms.f
+::: origam.terms.l
+::: origam.terms.te
+::: origam.terms.ti
+::: origam.terms.intercept
 
 ## Distributions
 
-::: pygam.distributions.Distribution
+::: origam.distributions.Distribution
     options:
       members: false
 
-::: pygam.distributions.NormalDist
-::: pygam.distributions.BinomialDist
-::: pygam.distributions.PoissonDist
-::: pygam.distributions.GammaDist
-::: pygam.distributions.InvGaussDist
-::: pygam.distributions.TDist
-::: pygam.distributions.TweedieDist
-::: pygam.distributions.AsymmetricLaplaceDist
-::: pygam.distributions.NegativeBinomialDist
+::: origam.distributions.NormalDist
+::: origam.distributions.BinomialDist
+::: origam.distributions.PoissonDist
+::: origam.distributions.GammaDist
+::: origam.distributions.InvGaussDist
+::: origam.distributions.TDist
+::: origam.distributions.TweedieDist
+::: origam.distributions.AsymmetricLaplaceDist
+::: origam.distributions.NegativeBinomialDist
 
 ## Links
 
-::: pygam.links.Link
+::: origam.links.Link
     options:
       members: false
 
-::: pygam.links.IdentityLink
-::: pygam.links.LogitLink
-::: pygam.links.LogLink
-::: pygam.links.InverseLink
-::: pygam.links.InvSquaredLink
+::: origam.links.IdentityLink
+::: origam.links.LogitLink
+::: origam.links.LogLink
+::: origam.links.InverseLink
+::: origam.links.InvSquaredLink
 
 ## Callbacks
 
-::: pygam.callbacks.CallBack
+::: origam.callbacks.CallBack
     options:
       members: false
 
-::: pygam.callbacks.Deviance
-::: pygam.callbacks.Diffs
-::: pygam.callbacks.Accuracy
-::: pygam.callbacks.Coef
+::: origam.callbacks.Deviance
+::: origam.callbacks.Diffs
+::: origam.callbacks.Accuracy
+::: origam.callbacks.Coef
 
 ## Utilities
 
-::: pygam.utils.check_X
-::: pygam.utils.check_y
-::: pygam.utils.check_array
+::: origam.utils.check_X
+::: origam.utils.check_y
+::: origam.utils.check_array

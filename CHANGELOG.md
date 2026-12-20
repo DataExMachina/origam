@@ -9,6 +9,11 @@ fixtures.
 
 ### Changed
 
+- **Breaking**: the distribution and the import name are now
+  **`origam`** (they were `pygam` — upstream's own name, so installing
+  the fork shadowed upstream's PyPI distribution). `import origam`
+  replaces `import pygam`; no `pygam` alias is kept. References to the
+  upstream pyGAM project are unchanged.
 - The documentation stack is now **mkdocs-material** (replacing
   Sphinx): a fresh home, a usage guide, an examples page, and the API
   reference rendered from the numpydoc docstrings by mkdocstrings; the
@@ -30,7 +35,7 @@ fixtures.
   builds and deploys the documentation site on push to `main`; the
   documentation index states the fork and the repository install.
 - The README now documents the fork: the origam logo, installation from
-  the repository (the package still installs and imports as `pygam`),
+  the repository (the package still installs and imports as `origam`),
   the upstream pyGAM attribution and links, and the stale upstream-only
   content removed; the documentation site uses the new logo; two unreferenced
   images removed.

@@ -56,4 +56,4 @@ exclude_docs: |
   !figures/
 
 watch:
-  - pygam
+  - origam

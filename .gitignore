@@ -20,7 +20,7 @@
 *.log
 .coverage
 coverage.xml
-pygam.egg-info/
+origam.egg-info/
 
 # OS generated files #
 ######################
