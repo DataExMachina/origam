@@ -52,6 +52,20 @@ memory: fits and gridsearches run 2–2.4× slower, peak memory drops
 and confidence intervals are faster at scale. The statistics-pass row
 above is the reason for the rework.
 
+**Why is origam slower?** Profiling the fit (cProfile, n=10⁵; the
+instrumented run totals 3.55 s against the 2.87 s clean run above —
+the profiler's own overhead) points at three reasons. First, the
+linear algebra runs on a sparse core by design — the same decision
+that delivers the ~40% smaller memory footprint — and sparse matrix
+products on dense data cost about twice their dense BLAS equivalents:
+63 sparse products take 2.0 s of the profiled fit, versus two dense
+QRs at 0.89 s in pyGAM. Second, origam computes statistics upstream
+never does: the REML criterion alone costs 0.81 s of the profiled fit.
+Third, the basis construction carries the constraint and sum-to-zero
+machinery (0.47 s vs 0.25 s in pyGAM). A density-aware fast path and
+reusing the solve's normal equations for REML are the natural next
+steps.
+
 ## Quick start
 
 ```python
