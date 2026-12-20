@@ -213,7 +213,8 @@ def default(return_X_y=True):
     X contains the category of student or not, credit card balance,
     and  income.
 
-    y contains the outcome of default (0) or not (1).
+    y contains the default outcome: 1 = defaulted (333 of 10000),
+    0 = otherwise.
 
     Source:
     https://vincentarelbundock.github.io/Rdatasets/doc/ISLR/Default.html

@@ -11,6 +11,24 @@ the full `origam` vs `pyGAM` comparison — including the measured performance
 table — and the [changelog](https://github.com/DataExMachina/origam/blob/main/CHANGELOG.md)
 for everything this fork changes and fixes.
 
+## What is a GAM?
+
+A generalized additive model is a generalized linear model whose
+response depends on additive smooth functions of the features:
+
+```
+y ~ ExponentialFamily(μ | X)
+
+g(μ | X) = β₀ + f₁(X₁) + f₂(X₂) + … + fₚ(Xₚ)
+```
+
+Three components define the model: a distribution from the exponential
+family, a link function `g(·)`, and the additive functional form.
+origam builds the feature functions fᵢ from **penalized B-splines**, so
+non-linear relationships are modeled without hand-picked
+transformations, each term's smoothness is estimated from the data, and
+terms can carry shape constraints (monotonicity, concavity).
+
 ## Quick start
 
 ```python
@@ -43,6 +61,21 @@ The package installs and imports as `origam`. For development, see
 - [Quick start](notebooks/quick_start.ipynb) — the end-to-end walkthrough
 - [Examples](examples.md) — wage, credit-default and pollution-mortality
   models with graphs
-- [Tour of pyGAM](notebooks/tour_of_pygam.ipynb) — the upstream tutorial
-  notebook
 - [API reference](api.md) — every public class and function
+
+## References
+
+1. Simon N. Wood, 2006. *Generalized Additive Models: An Introduction
+   with R*.
+2. Paul Eilers & Brian Marx, 1996. *Flexible Smoothing with B-splines
+   and Penalties*. Statistical Science.
+3. Gareth James, Daniela Witten, Trevor Hastie, Robert Tibshirani.
+   *An Introduction to Statistical Learning*.
+4. Trevor Hastie, Robert Tibshirani, Jerome Friedman. *The Elements of
+   Statistical Learning*.
+
+origam is a fork of [pyGAM](https://github.com/dswah/pyGAM): Daniel
+Servén, & Charlie Brummitt. (2018). *pyGAM: Generalized Additive Models
+in Python*. Zenodo. [DOI: 10.5281/zenodo.1208723](https://doi.org/10.5281/zenodo.1208723).
+The full citation list is in the
+[README](https://github.com/DataExMachina/origam#references).

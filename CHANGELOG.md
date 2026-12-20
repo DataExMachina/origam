@@ -17,11 +17,16 @@ fixtures.
 - The documentation stack is now **mkdocs-material** (replacing
   Sphinx): a fresh home, a usage guide, an examples page, and the API
   reference rendered from the numpydoc docstrings by mkdocstrings; the
-  tour notebook renders via mkdocs-jupyter; the site deploys to GitHub
-  Pages on push to `main`. The examples are rebuilt from the bundled
+  quick-start notebook renders via mkdocs-jupyter; the site deploys to
+  GitHub Pages on push to `main`. The examples are rebuilt from the bundled
   datasets (wage, credit default, Chicago pollution-mortality)
   with matplotlib graphs; all previous-package images, the gen_imgs
-  generator and its tests are removed.
+  generator and its tests are removed. The tour notebook is retired:
+  its maths and references moved to the home page, its
+  term/constraint/custom-model recipes to the usage guide, and its
+  family walk-throughs are superseded by the worked examples.
+- The dataset docstrings now state the verified column codings (the
+  `default` label coding was documented backwards: 1 = defaulted).
 - The supported Python range is now `>=3.11,<3.16` (Python 3.10
   reached EOL in October 2026; 3.15 is added).
 - The README gained an origam-vs-pyGAM comparison: a feature table

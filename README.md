@@ -89,8 +89,8 @@ The full walk-through lives in
 Three worked examples live in [`examples/`](examples/) — each writes its
 figure with matplotlib (regenerate with `python examples/<name>.py`):
 
-**Wage regression** — the 1988 CPS survey: `year` and `age` as smooth terms,
-`education` as a factor term.
+**Wage regression** — ISLR's `Wage` survey (2003–2009): `year` and `age`
+as smooth terms, `education` as a factor term.
 
 ![Wage partial dependence](docs/figures/wage_pdep.png)
 
@@ -120,7 +120,7 @@ The package installs and imports as `origam`.
 ## Documentation
 
 - The documentation site: <https://dataexmachina.github.io/origam/>
-  (usage, examples, the tour notebook, the full API reference).
+  (usage, examples, the quick-start notebook, the full API reference).
 - The [upstream pyGAM documentation](https://pygam.readthedocs.io/en/latest/?badge=latest)
   documents the shared API surface; see the [changelog](CHANGELOG.md).
 - A minimal end-to-end regression script lives in

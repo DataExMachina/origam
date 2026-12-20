@@ -20,6 +20,25 @@ from origam import LinearGAM, s, f, l, te, ti
 gam = LinearGAM(s(0) + l(1) + f(2) + ti(3, 4))
 ```
 
+## Shape constraints
+
+Any smooth term accepts a `constraints` argument — for example, a
+non-decreasing effect of feature 0:
+
+```python
+gam = LinearGAM(s(0, n_splines=10, constraints="monotonic_inc"))
+```
+
+## Factor `by=` variables
+
+A smooth can be estimated per level of another variable (mgcv-style
+`by=` semantics):
+
+```python
+# a separate smooth of feature 0 per level of the factor feature 1
+gam = LinearGAM(s(0, n_splines=8, by=1, by_dtype="factor"))
+```
+
 ## Families and links
 
 | GAM class | Distribution | Default link |
@@ -34,6 +53,17 @@ gam = LinearGAM(s(0) + l(1) + f(2) + ti(3, 4))
 | `QuantileGAM` | asymmetric Laplace | identity |
 | `NegativeBinomialGAM` | negative binomial | log |
 | `ExpectileGAM` | — (expectile regression) | identity |
+
+## Custom models
+
+The family classes above are shorthands for the base `GAM` with a
+distribution/link pair:
+
+```python
+from origam import GAM
+
+gam = GAM(distribution="gamma", link="log")
+```
 
 ## Fitting
 
