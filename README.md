@@ -19,16 +19,38 @@ emphasis on modularity and performance.
 | **Open Source** | [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE) |
 | **CI** | [![github-actions](https://img.shields.io/github/actions/workflow/status/DataExMachina/origam/ci.yml?logo=github)](https://github.com/DataExMachina/origam/actions/workflows/ci.yml) |
 
-## Highlights
+## origam vs pyGAM
 
-- a reworked, crash-free solver: one QR per fit, safe under
-  macOS/Accelerate and repeated gridsearch fits
-- honest statistics: REML gated to the Gaussian case, offset-aware
-  GCV/UBRE and pseudo-R², no silently wrong numbers
-- mgcv-parity term machinery: pure tensor interactions (`ti`),
-  by-terms on generated grids, sum-to-zero identifiability
-- sklearn-contract compliance: `clone` and `GridSearchCV` round-trip
-  the full configuration, distribution parameters included
+origam 1.0.0 is a ground-up rework of pyGAM 0.12.0. What the fork changes:
+
+| | pyGAM 0.12.0 | origam 1.0.0 |
+|---|---|---|
+| Statistics pass (macOS/Accelerate) | blocked-QR accumulation segfaults under repeated fits — the upstream test suite hard-crashed at ~36% | one QR per fit — the crash class removed |
+| Fit statistics | REML silently wrong outside Gaussian + identity; GCV/UBRE and the pseudo-R² null ignore offsets | REML gated to the valid case; statistics are offset-aware; McFadden is the actual McFadden definition |
+| Tensor interactions | `te()` only | `te()` plus `ti()`, a pure tensor interaction, with by-term rendering and sum-to-zero identifiability |
+| sklearn contract | `clone()` reverts distribution parameters to defaults | `clone` and `GridSearchCV` round-trip the full configuration, distribution parameters included |
+| Offsets | not supported | the standard GLM offset on `fit`/`predict`, with offset-aware statistics |
+| Save/load | pickle-based | `npz` archives with a metadata block stamping the producing version |
+
+**Performance** (measured 2026-12-20; macOS, Python 3.13.7, numpy 2.5.5,
+scipy 1.16.3; `LinearGAM`, 8 features × 20 splines; best-of-3 wall time,
+tracemalloc peak; reproduce with `benchmarks/bench.py` and
+`pygam==0.12.0` in a separate venv):
+
+| Scenario | pyGAM 0.12.0 | origam 1.0.0 |
+|---|---|---|
+| fit, n=10⁴ | 0.11 s / 100 MB | 0.24 s / 61 MB |
+| gridsearch, n=10⁴ | 0.79 s / 104 MB | 1.61 s / 62 MB |
+| confidence intervals, n=10⁴ | 0.043 s / 30 MB | 0.044 s / 30 MB |
+| fit, n=10⁵ | 1.19 s / 988 MB | 2.87 s / 598 MB |
+| gridsearch, n=10⁵ | 8.16 s / 993 MB | 19.1 s / 601 MB |
+| confidence intervals, n=10⁵ | 0.57 s / 298 MB | 0.45 s / 300 MB |
+
+The rewrite trades raw fit speed for stability, correctness, and
+memory: fits and gridsearches run 2–2.4× slower, peak memory drops
+~40% on fits and gridsearches (confidence-interval memory is flat),
+and confidence intervals are faster at scale. The statistics-pass row
+above is the reason for the rework.
 
 ## Quick start
 
@@ -91,7 +113,8 @@ Since GAMs are additive, it is easy to examine the effect of each $X_i$ on $y$ i
 As a result, GAMs are a class of very flexible and interpretable models, which also makes it easy to incorporate prior knowledge and control overfitting.
 
 ## Citing pyGAM
-Please consider citing pyGAM if it has helped you in your research or work:
+origam builds on pyGAM — please consider citing pyGAM if it has helped
+you in your research or work:
 
 Daniel Servén, & Charlie Brummitt. (2018, March 27). pyGAM: Generalized Additive Models in Python. Zenodo. [DOI: 10.5281/zenodo.1208723](http://doi.org/10.5281/zenodo.1208723)
 
@@ -109,34 +132,34 @@ BibTex:
 ```
 
 ## References
-1. Simon N. Wood, 2006
+1. pyGAM — the upstream library this fork builds on:
+   Daniel Servén and Charlie Brummitt, 2018,
+   pyGAM: Generalized Additive Models in Python
+   https://github.com/dswah/pyGAM (DOI: 10.5281/zenodo.1208723)
+
+2. Simon N. Wood, 2006
 Generalized Additive Models: an introduction with R
 
-2. Hastie, Tibshirani, Friedman
+3. Hastie, Tibshirani, Friedman
 The Elements of Statistical Learning
 https://www.sas.upenn.edu/~fdiebold/NoHesitations/BookAdvanced.pdf
 
-3. James, Witten, Hastie, Tibshirani, and Taylor
+4. James, Witten, Hastie, Tibshirani, and Taylor
 An Introduction to Statistical Learning with Applications in Python
 https://hastie.su.domains/ISLP/ISLP_website.pdf.download.html
 
-4. Paul Eilers & Brian Marx, 1996
+5. Paul Eilers & Brian Marx, 1996
 Flexible Smoothing with B-splines and Penalties
 https://sites.stat.washington.edu/courses/stat527/s14/readings/EilersMarx_StatSci_1996.pdf
 
-5. Kim Larsen, 2015
+6. Kim Larsen, 2015
 GAM: The Predictive Modeling Silver Bullet
 http://multithreaded.stitchfix.com/assets/files/gam.pdf
 
-6. Paul Eilers, Brian Marx, and Maria Durbán, 2015
+7. Paul Eilers, Brian Marx, and Maria Durbán, 2015
 Twenty years of P-splines
 https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
 
-7. Keiding, Niels, 1991
+8. Keiding, Niels, 1991
 Age-specific incidence and prevalence: a statistical perspective
 https://academic.oup.com/jrsssa/article-abstract/154/3/371/7106499
-
-8. pyGAM — the upstream library this fork builds on:
-Daniel Servén and Charlie Brummitt, 2018,
-pyGAM: Generalized Additive Models in Python
-https://github.com/dswah/pyGAM (DOI: 10.5281/zenodo.1208723)

@@ -9,8 +9,13 @@ fixtures.
 
 ### Changed
 
-- The README gained a quick start, a highlights list, and pyGAM itself
-  in the references; the changelog's issue references now link to the
+- The README gained an origam-vs-pyGAM comparison: a feature table
+  (solver, statistics, terms, the sklearn contract, offsets, save/load)
+  and a measured performance table (upstream 0.12.0 vs origam 1.0.0 on
+  identical workloads — the rewrite trades raw fit speed for ~40% less
+  peak memory on fits and gridsearches and crash-free statistics); pyGAM moved to
+  reference 1. The README gained a quick start; the changelog's issue
+  references now link to the
   upstream repository (`[dswah/pyGAM#NNN](https://github.com/dswah/pyGAM/issues/NNN)`); a GitHub Pages workflow
   builds and deploys the Sphinx documentation on push to `main`; the
   documentation index states the fork and the repository install.
@@ -82,6 +87,10 @@ fixtures.
 
 ### Added
 
+- **Pickle-free persistence**: `save()`/`load()` as `npz` archives with
+  a plain-JSON metadata block (the producing version, class, params,
+  terms, statistics); loads with `np.load(..., allow_pickle=False)`
+  ([dswah/pyGAM#491](https://github.com/dswah/pyGAM/issues/491), [dswah/pyGAM#344](https://github.com/dswah/pyGAM/issues/344)).
 - **scikit-learn compatibility**: `clone()`, sklearn tags,
   `predict_proba` shape contract, `TransformedTargetRegressor`
   support, persistence round-trips ([dswah/pyGAM#482](https://github.com/dswah/pyGAM/issues/482), [dswah/pyGAM#477](https://github.com/dswah/pyGAM/issues/477), [dswah/pyGAM#478](https://github.com/dswah/pyGAM/issues/478), [dswah/pyGAM#479](https://github.com/dswah/pyGAM/issues/479), [dswah/pyGAM#481](https://github.com/dswah/pyGAM/issues/481),
