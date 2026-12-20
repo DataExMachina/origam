@@ -71,11 +71,11 @@ jobs:
       # Set wheel filename differently for Unix vs Windows
       - name: Get wheel filename (Unix)
         if: runner.os != 'Windows'
-        run: echo "WHEELNAME=$(ls ./wheelhouse/pygam-*none-any.whl)" >> $GITHUB_ENV
+        run: echo "WHEELNAME=$(ls ./wheelhouse/origam-*none-any.whl)" >> $GITHUB_ENV
 
       - name: Get wheel filename (Windows)
         if: runner.os == 'Windows'
-        run: echo "WHEELNAME=$(ls ./wheelhouse/pygam-*none-any.whl)" >> $env:GITHUB_ENV
+        run: echo "WHEELNAME=$(ls ./wheelhouse/origam-*none-any.whl)" >> $env:GITHUB_ENV
       - name: Install wheel and extras
         run: uv pip install "${{ env.WHEELNAME }}[dev]"
         env:

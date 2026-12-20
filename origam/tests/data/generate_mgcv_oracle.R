@@ -9,7 +9,7 @@
 # into its own directory (or the directory given as the first argument).
 #
 # Run once from the repository root:
-#   Rscript pygam/tests/data/generate_mgcv_oracle.R
+#   Rscript origam/tests/data/generate_mgcv_oracle.R
 #
 # Nothing from mgcv's source is read; mgcv is used strictly as a
 # numerical black box (license discipline, X1 design brief).

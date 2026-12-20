@@ -17,7 +17,7 @@ A generalized additive model is a generalized linear model whose
 response depends on additive smooth functions of the features:
 
 ```
-y ~ ExponentialFamily(μ | X)
+y | X ~ ExponentialFamily(μ)
 
 g(μ | X) = β₀ + f₁(X₁) + f₂(X₂) + … + fₚ(Xₚ)
 ```
@@ -26,8 +26,9 @@ Three components define the model: a distribution from the exponential
 family, a link function `g(·)`, and the additive functional form.
 origam builds the feature functions fᵢ from **penalized B-splines**, so
 non-linear relationships are modeled without hand-picked
-transformations, each term's smoothness is estimated from the data, and
-terms can carry shape constraints (monotonicity, concavity).
+transformations; each term's smoothness can be estimated from the data
+via GCV/UBRE gridsearch, and terms can carry shape constraints
+(monotonicity, concavity).
 
 ## Quick start
 

@@ -13,5 +13,5 @@ def test_imports_as_origam():
     assert origam.__version__
 
 
-def test_pygam_import_name_is_released():
+def test_pygam_is_not_importable():
     assert importlib.util.find_spec("pygam") is None
