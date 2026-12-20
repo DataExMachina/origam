@@ -9,6 +9,15 @@ fixtures.
 
 ### Fixed
 
+- **Fit statistics were offset-blind**: with `fit(..., offset=...)`,
+  GCV/UBRE scored the offset-free linear predictor, and the pseudo-R²
+  null model ignored the offset, crediting its explanatory power to
+  the smooths. GCV/UBRE now use the
+  offset-inclusive linear predictor, the null model is the
+  intercept-only fit *with* the offset, `McFadden` is now the actual
+  McFadden definition (`1 - full/null`; it previously reported
+  `full/null`), and the offset is no longer silently cast to float32
+  at the fit boundary.
 - **`clone()` silently reverted the distribution parameter of the
   parametric GAMs**: `TGAM.df`, `TweedieGAM.power`,
   `QuantileGAM.quantile` and `NegativeBinomialGAM.alpha` were consumed

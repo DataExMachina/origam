@@ -11,6 +11,7 @@ from copy import deepcopy
 import numpy as np
 import scipy as sp
 from progressbar import ProgressBar
+from scipy import optimize
 from scipy import stats  # noqa: F401
 
 from pygam.callbacks import (
@@ -2013,8 +2014,8 @@ class GAM(Core, MetaTermMixin):
             an offset added to the linear predictor during fitting
             (the standard GLM offset: g(mu) = f(X) + offset). At
             prediction time pass the new offset to `predict` /
-            `predict_mu`. GCV/UBRE and the pseudo-R2 null model
-            exclude the offset; the REML criterion is computed on the
+            `predict_mu`. GCV/UBRE and the pseudo-R2 null model include
+            the offset; the REML criterion is computed on the
             offset-inclusive deviance.
 
         Returns
@@ -2060,7 +2061,7 @@ class GAM(Core, MetaTermMixin):
         self.statistics_["m_features"] = X.shape[1]
 
         if offset is not None:
-            offset = np.array(offset).astype("f").ravel()
+            offset = np.asarray(offset, dtype=float).ravel()
             offset = check_array(
                 offset, name="offset", ndim=1, verbose=self.verbose
             )
@@ -2220,9 +2221,11 @@ class GAM(Core, MetaTermMixin):
         )
         self.statistics_["AIC"] = self._estimate_AIC(y=y, mu=mu, weights=weights)
         self.statistics_["AICc"] = self._estimate_AICc(y=y, mu=mu, weights=weights)
-        self.statistics_["pseudo_r2"] = self._estimate_r2(y=y, mu=mu, weights=weights)
+        self.statistics_["pseudo_r2"] = self._estimate_r2(
+            y=y, mu=mu, weights=weights, offset=offset
+        )
         self.statistics_["GCV"], self.statistics_["UBRE"] = self._estimate_GCV_UBRE(
-            modelmat=modelmat, y=y, weights=weights, gamma=self.gamma
+            modelmat=modelmat, y=y, weights=weights, gamma=self.gamma, offset=offset
         )
         self.statistics_["loglikelihood"] = self._loglikelihood(y, mu, weights=weights)
         self.statistics_["deviance"] = self.distribution.deviance(
@@ -2291,7 +2294,7 @@ class GAM(Core, MetaTermMixin):
             y.shape[0] - edof - 2
         )
 
-    def _estimate_r2(self, X=None, y=None, mu=None, weights=None):
+    def _estimate_r2(self, X=None, y=None, mu=None, weights=None, offset=None):
         """
         Estimate some pseudo R^2 values.
 
@@ -2307,10 +2310,13 @@ class GAM(Core, MetaTermMixin):
         weights : array-like shape (n_samples, ) or None, optional
             containing sample weights
             if None, defaults to array of ones
+        offset : array-like shape (n_samples, ) or None, optional
+            the fitted offset; when given, the null model is the
+            intercept-only fit with the offset in its linear predictor
 
         Returns
         -------
-        None
+        dict of pseudo R^2 metrics
         """
         if mu is None:
             mu = self.predict_mu(X=X)
@@ -2318,7 +2324,11 @@ class GAM(Core, MetaTermMixin):
         if weights is None:
             weights = np.ones_like(y).astype("float64")
 
-        null_mu = y.mean() * np.ones_like(y).astype("float64")
+        # an all-zero offset is the no-offset fit: the null stays y.mean()
+        if offset is None or not np.any(offset):
+            null_mu = y.mean() * np.ones_like(y).astype("float64")
+        else:
+            null_mu = self._offset_null_mu(y, offset, weights)
 
         null_d = self.distribution.deviance(y=y, mu=null_mu, weights=weights)
         full_d = self.distribution.deviance(y=y, mu=mu, weights=weights)
@@ -2328,10 +2338,51 @@ class GAM(Core, MetaTermMixin):
 
         r2 = OrderedDict()
         r2["explained_deviance"] = 1.0 - full_d.sum() / null_d.sum()
-        r2["McFadden"] = full_ll / null_ll
+        r2["McFadden"] = 1.0 - full_ll / null_ll
         r2["McFadden_adj"] = 1.0 - (full_ll - self.statistics_["edof"]) / null_ll
 
         return r2
+
+    def _offset_null_mu(self, y, offset, weights=None):
+        """The offset-inclusive null model's mu: the intercept-only GLM
+        with the offset in its linear predictor, ``mu = link^-1(a + o)``
+        at the log-likelihood-maximizing ``a`` (the standard GLM null
+        with an offset). Family-agnostic bounded 1D solve; if the
+        bounded solve fails to beat the best grid point, the best
+        evaluated point is returned.
+        """
+
+        def neg_ll(a):
+            with np.errstate(all="ignore"):
+                mu = self.link.mu(a + offset, self.distribution)
+                ll = self._loglikelihood(y=y, mu=mu, weights=weights)
+            return -ll if np.isfinite(ll) else np.inf
+
+        with np.errstate(all="ignore"):
+            a0 = float(self.link.link(np.mean(y), self.distribution)) - float(
+                np.mean(offset)
+            )
+        if not np.isfinite(a0):
+            a0 = 0.0
+        lo, hi = a0 - 1.0, a0 + 1.0
+        best_a, best_f = a0, neg_ll(a0)
+        for _ in range(60):
+            grid = np.linspace(lo, hi, 41)
+            vals = np.array([neg_ll(g) for g in grid])
+            k = int(np.argmin(vals))
+            if vals[k] < best_f:
+                best_a, best_f = float(grid[k]), float(vals[k])
+            if 0 < k < len(grid) - 1:
+                lo, hi = float(grid[k - 1]), float(grid[k + 1])
+                break
+            width = hi - lo
+            lo, hi = lo - width, hi + width
+        res = optimize.minimize_scalar(
+            neg_ll, bounds=(lo, hi), method="bounded", options={"xatol": 1e-10}
+        )
+        if np.isfinite(res.fun) and res.fun <= best_f:
+            best_a = float(res.x)
+        return self.link.mu(best_a + offset, self.distribution)
 
     def _estimate_REML(self, modelmat, weights, deviance, scale):
         """Wood (2011) REML criterion for the penalized likelihood.
@@ -2419,7 +2470,14 @@ class GAM(Core, MetaTermMixin):
         return reml
 
     def _estimate_GCV_UBRE(
-        self, X=None, y=None, modelmat=None, gamma=1.4, add_scale=True, weights=None
+        self,
+        X=None,
+        y=None,
+        modelmat=None,
+        gamma=1.4,
+        add_scale=True,
+        weights=None,
+        offset=None,
     ):
         """
         Generalized Cross Validation and Un-Biased Risk Estimator.
@@ -2442,6 +2500,9 @@ class GAM(Core, MetaTermMixin):
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
             if None, defaults to array of ones
+        offset : array-like shape (n_samples, ) or None, optional
+            the fitted offset added to the linear predictor before
+            scoring
 
         Returns
         -------
@@ -2469,6 +2530,8 @@ class GAM(Core, MetaTermMixin):
             weights = np.ones_like(y).astype("float64")
 
         lp = self._linear_predictor(modelmat=modelmat)
+        if offset is not None:
+            lp = lp + offset
         mu = self.link.mu(lp, self.distribution)
         n = y.shape[0]
         edof = self.statistics_["edof"]
