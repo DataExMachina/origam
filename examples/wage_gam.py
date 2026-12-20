@@ -1,4 +1,5 @@
-"""The wage dataset (the 1988 CPS survey): a GAM for log-wage.
+"""The ISLR `Wage` dataset (the 2003-2009 Mid-Atlantic survey): a GAM
+for wage.
 
 year and age enter as smooth terms, education as a factor term. The
 figure shows each smooth's partial dependence.
@@ -13,10 +14,11 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 
-from pygam import LinearGAM, f, s
-from pygam.datasets import wage
+from origam import LinearGAM, f, s
+from origam.datasets import wage
 
 X, y = wage()
+
 gam = LinearGAM(s(0, n_splines=12) + s(1, n_splines=8) + f(2)).fit(X, y)
 
 fig, axes = plt.subplots(1, 2, figsize=(10, 4))

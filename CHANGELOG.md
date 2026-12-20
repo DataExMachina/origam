@@ -9,14 +9,24 @@ fixtures.
 
 ### Changed
 
+- **Breaking**: the distribution and the import name are now
+  **`origam`** (they were `pygam` — upstream's own name, so installing
+  the fork shadowed upstream's PyPI distribution). `import origam`
+  replaces `import pygam`; no `pygam` alias is kept. References to the
+  upstream pyGAM project are unchanged.
 - The documentation stack is now **mkdocs-material** (replacing
   Sphinx): a fresh home, a usage guide, an examples page, and the API
   reference rendered from the numpydoc docstrings by mkdocstrings; the
-  tour notebook renders via mkdocs-jupyter; the site deploys to GitHub
-  Pages on push to `main`. The examples are rebuilt from the bundled
+  quick-start notebook renders via mkdocs-jupyter; the site deploys to
+  GitHub Pages on push to `main`. The examples are rebuilt from the bundled
   datasets (wage, credit default, Chicago pollution-mortality)
   with matplotlib graphs; all previous-package images, the gen_imgs
-  generator and its tests are removed.
+  generator and its tests are removed. The tour notebook is retired:
+  its maths and references moved to the home page, its
+  term/constraint/custom-model recipes to the usage guide, and its
+  family walk-throughs are superseded by the worked examples.
+- The dataset docstrings now state the verified column codings (the
+  `default` label coding was documented backwards: 1 = defaulted).
 - The supported Python range is now `>=3.11,<3.16` (Python 3.10
   reached EOL in October 2026; 3.15 is added).
 - The README gained an origam-vs-pyGAM comparison: a feature table
@@ -30,7 +40,7 @@ fixtures.
   builds and deploys the documentation site on push to `main`; the
   documentation index states the fork and the repository install.
 - The README now documents the fork: the origam logo, installation from
-  the repository (the package still installs and imports as `pygam`),
+  the repository (the package still installs and imports as `origam`),
   the upstream pyGAM attribution and links, and the stale upstream-only
   content removed; the documentation site uses the new logo; two unreferenced
   images removed.

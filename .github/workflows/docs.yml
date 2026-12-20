@@ -33,8 +33,9 @@ jobs:
         run: uv sync --locked --all-extras
 
       - name: Build
-        # not --strict: the tour notebook's own HTML trips ~150
-        # nbconvert warnings (recorded follow-up); everything else is
+        # not --strict: the quick-start notebook's own rendered HTML
+        # trips ~150 nbconvert div warnings, and terms.py carries ~30
+        # numpydoc nits (both recorded follow-ups); everything else is
         # warning-clean
         run: uv run mkdocs build --site-dir _site
 

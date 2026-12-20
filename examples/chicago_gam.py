@@ -15,8 +15,8 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 
-from pygam import PoissonGAM, s
-from pygam.datasets import chicago
+from origam import PoissonGAM, s
+from origam.datasets import chicago
 
 X, y = chicago()
 gam = PoissonGAM(

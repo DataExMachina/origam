@@ -15,7 +15,7 @@ import tracemalloc
 
 import numpy as np
 
-from pygam import LinearGAM, s
+from origam import LinearGAM, s
 
 N_SPLINES = 20
 N_FEATURES = 8

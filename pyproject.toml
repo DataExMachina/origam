@@ -1,5 +1,5 @@
 [project]
-name = "pygam"
+name = "origam"
 version = "1.0.0"
 description = "Generalized Additive Models in Python."
 authors = [
@@ -60,10 +60,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["pygam*"]     # Only find 'pygam' packages, ignore 'imgs'
+include = ["origam*"]    # Only find 'origam' packages
 
 [tool.setuptools.package-data]
-pygam = [
+origam = [
   "**/*.csv",
   "**/*.csv.gz",
   "**/*.txt",

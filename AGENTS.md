@@ -12,23 +12,23 @@ in [CONTRIBUTING.md](CONTRIBUTING.md), which wins on any disagreement.
   then the heavy files individually:
 
   ```
-  uv run --no-sync pytest pygam/tests -q \
-      --ignore=pygam/tests/test_perf_m3.py \
-      --ignore=pygam/tests/test_sparse_core.py \
-      --ignore=pygam/tests/test_gridsearch_memory.py \
-      --ignore=pygam/tests/test_benchmarks.py
+  uv run --no-sync pytest origam/tests -q \
+      --ignore=origam/tests/test_perf_m3.py \
+      --ignore=origam/tests/test_sparse_core.py \
+      --ignore=origam/tests/test_gridsearch_memory.py \
+      --ignore=origam/tests/test_benchmarks.py
 
   # then, one at a time:
-  uv run --no-sync pytest pygam/tests/test_sparse_core.py
-  uv run --no-sync pytest pygam/tests/test_perf_m3.py
-  uv run --no-sync pytest pygam/tests/test_benchmarks.py
-  uv run --no-sync pytest pygam/tests/test_gridsearch_memory.py
+  uv run --no-sync pytest origam/tests/test_sparse_core.py
+  uv run --no-sync pytest origam/tests/test_perf_m3.py
+  uv run --no-sync pytest origam/tests/test_benchmarks.py
+  uv run --no-sync pytest origam/tests/test_gridsearch_memory.py
   ```
 
   `test_gridsearch_memory.py` may be killed by the OS under memory
   pressure (SIGKILL): retry it on a quiet machine before treating a
   failure as real.
-- Lint: `uvx ruff check pygam`. Fix findings on the lines you touched;
+- Lint: `uvx ruff check origam`. Fix findings on the lines you touched;
   leave the pre-existing baseline alone.
 - Never report success without fresh command output from the current
   session.

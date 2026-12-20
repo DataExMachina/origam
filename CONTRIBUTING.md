@@ -15,7 +15,7 @@ diff.
 git clone <your fork>
 cd pyGAM2
 uv sync --all-extras
-uv run --no-sync pytest pygam/tests -q
+uv run --no-sync pytest origam/tests -q
 ```
 
 ## Running the test suite
@@ -24,17 +24,17 @@ The suite is memory-sensitive. Run the main subset first, then the
 heavy files individually:
 
 ```
-uv run --no-sync pytest pygam/tests -q \
-    --ignore=pygam/tests/test_perf_m3.py \
-    --ignore=pygam/tests/test_sparse_core.py \
-    --ignore=pygam/tests/test_gridsearch_memory.py \
-    --ignore=pygam/tests/test_benchmarks.py
+uv run --no-sync pytest origam/tests -q \
+    --ignore=origam/tests/test_perf_m3.py \
+    --ignore=origam/tests/test_sparse_core.py \
+    --ignore=origam/tests/test_gridsearch_memory.py \
+    --ignore=origam/tests/test_benchmarks.py
 
 # then, one at a time:
-uv run --no-sync pytest pygam/tests/test_sparse_core.py
-uv run --no-sync pytest pygam/tests/test_perf_m3.py
-uv run --no-sync pytest pygam/tests/test_benchmarks.py
-uv run --no-sync pytest pygam/tests/test_gridsearch_memory.py
+uv run --no-sync pytest origam/tests/test_sparse_core.py
+uv run --no-sync pytest origam/tests/test_perf_m3.py
+uv run --no-sync pytest origam/tests/test_benchmarks.py
+uv run --no-sync pytest origam/tests/test_gridsearch_memory.py
 ```
 
 `test_gridsearch_memory.py` is memory-hungry by design: under memory
@@ -44,7 +44,7 @@ before treating a failure as real.
 Lint before submitting:
 
 ```
-uvx ruff check pygam
+uvx ruff check origam
 ```
 
 ## Conventions
@@ -67,7 +67,7 @@ uvx ruff check pygam
 
 Include:
 
-- the pyGAM version (`python -c "import pygam; print(pygam.__version__)"`),
+- the origam version (`python -c "import origam; print(origam.__version__)"`),
 - the full traceback,
 - a minimal reproducing snippet (data generation + fit + the
   unexpected output).

@@ -39,7 +39,6 @@ nav:
   - Usage: usage.md
   - Quick start: notebooks/quick_start.ipynb
   - Examples: examples.md
-  - Tour of pyGAM: notebooks/tour_of_pygam.ipynb
   - API reference: api.md
 
 # Fail-closed allowlist: everything in docs/ is excluded unless listed.
@@ -56,4 +55,4 @@ exclude_docs: |
   !figures/
 
 watch:
-  - pygam
+  - origam
