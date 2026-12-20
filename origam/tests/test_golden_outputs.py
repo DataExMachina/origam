@@ -28,6 +28,13 @@ def test_manifest_is_complete():
         assert set(scenario["outputs"]) == set(gh.OUTPUT_KEYS)
         # the tolerance semantics must be stated for M5's policy
         assert scenario["tolerance"]["kind"] == "global_relative_max_abs"
+        # verify() enforces the manifest's tolerances, not the in-code
+        # policy - the two must agree or CI silently runs a different
+        # contract than the suite records
+        policy = gh._tolerance_for(
+            scenario["family"], scenario["link"], scenario["name"]
+        )
+        assert scenario["tolerance"] == policy, scenario["name"]
 
 
 def test_recorded_fit_times_within_ci_budget():

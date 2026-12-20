@@ -76,9 +76,9 @@ MAX_RTOR = 1e-3
 # Cross-BLAS (OpenBLAS/MKL on linux+windows CI): edof_per_coef drifts
 # 1.7e-11 on linear_monotonic_inc - above the Accelerate-calibrated
 # 1e-11 - so it is pinned at 1e-10 to match the edof/predictions tier,
-# which both held cross-BLAS. Every other tier (predictions/edof 1e-10,
-# scalars 1e-9, se/ci 1e-7, coef_ 1e-5/1e-4) held on linux+windows too;
-# only this one lacked cross-BLAS headroom.
+# which both held cross-BLAS. Every other tier held on linux+windows
+# CI too. The committed manifest carries the verifying tolerances; the
+# reconciliation test pins it to this policy.
 _TOLERANCE_POLICY = [
     (
         ("coef_",),

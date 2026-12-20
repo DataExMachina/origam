@@ -43,6 +43,7 @@ Thumbs.db
 # Directories
 #############
 dist
+build/
 .cache
 .pytest_cache
 
@@ -54,4 +55,3 @@ _build/
 # PyCharm
 #########
 .idea/
-build/
