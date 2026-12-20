@@ -27,10 +27,10 @@ fixtures.
   family walk-throughs are superseded by the worked examples.
 - The dataset docstrings now state the verified column codings (the
   `default` label coding was documented backwards: 1 = defaulted).
-- The supported Python range is now `>=3.11,<3.15` (Python 3.10
-  reached EOL in October 2026; 3.15 is not installable — the fork's
-  `scipy<1.17` constraint has no cp315 builds — and returns via a
-  dependency decision).
+- The supported Python range is now `>=3.11,<3.16` (Python 3.10
+  reached EOL in October 2026). 3.15 is supported on scipy 1.17+ via a
+  python-version marker split; 3.11–3.14 stay on the tested
+  scipy 1.16.x.
 - The README gained an origam-vs-pyGAM comparison: a feature table
   (solver, statistics, terms, the sklearn contract, offsets, save/load)
   and a measured performance table (upstream 0.12.0 vs origam 1.0.0 on
