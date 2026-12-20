@@ -103,8 +103,8 @@ html_context = {
 
 html_static_path = ["_static"]
 html_js_files = ["js/new_tab_external_links.js"]
-html_logo = "../imgs/pygam_tensor.png"
-html_favicon = "../imgs/pygam_tensor.png"
+html_logo = "../imgs/logo.svg"
+html_favicon = "../imgs/logo.svg"
 htmlhelp_basename = "pyGAM Docs"
 napoleon_use_admonition_for_notes = True
 

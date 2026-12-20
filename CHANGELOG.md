@@ -7,6 +7,13 @@ fixtures.
 
 ## [Unreleased]
 
+### Changed
+
+- The README now documents the fork: the origam logo, installation from
+  the repository (the package still installs and imports as `pygam`),
+  the upstream pyGAM attribution and links, and the stale upstream-only
+  content removed; the Sphinx docs use the new logo; two unreferenced
+  images removed.
 ### Fixed
 
 - **Fit statistics were offset-blind**: with `fit(..., offset=...)`,
