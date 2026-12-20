@@ -73,12 +73,14 @@ MAX_RTOR = 1e-3
 #   predictions 4.9e-7 and ci 4.5e-7 on linear_monotonic_inc only
 #   (constraint-activation endpoint - override below); se 2.5e-8,
 #   edof_per_coef 1.9e-12 (Accelerate); scalars 3.5e-10.
-# Cross-BLAS (OpenBLAS/MKL on linux+windows CI): edof_per_coef drifts
-# 1.7e-11 on linear_monotonic_inc - above the Accelerate-calibrated
-# 1e-11 - so it is pinned at 1e-10 to match the edof/predictions tier,
-# which both held cross-BLAS. Every other tier held on linux+windows
-# CI too. The committed manifest carries the verifying tolerances; the
-# reconciliation test pins it to this policy.
+# Cross-BLAS (OpenBLAS/MKL on linux+windows CI): two keys needed
+# overrides. edof_per_coef drifts 1.7e-11 on linear_monotonic_inc -
+# above the Accelerate-calibrated 1e-11 - so it is pinned at 1e-10 to
+# match the edof/predictions tier. se drifts 1.096e-7 on the same
+# scenario (the constraint-activation endpoint that already carries
+# predictions/ci overrides) - pinned at 1e-6. The committed manifest
+# carries the verifying tolerances; the reconciliation test pins it to
+# this policy.
 _TOLERANCE_POLICY = [
     (
         ("coef_",),
@@ -108,10 +110,10 @@ _TOLERANCE_POLICY = [
 
 # per-scenario overrides on top of the family tiers (measured): the
 # constraint-activation endpoint of linear_monotonic_inc moves coef_,
-# predictions and ci at the PIRLS tolerance scale while every other
+# predictions, ci and se at the PIRLS tolerance scale while every other
 # scenario stays at the solver-noise floor
 _SCENARIO_TOLERANCE_OVERRIDES = {
-    "linear_monotonic_inc": {"coef_": 1e-3, "predictions": 1e-6, "ci": 1e-6},
+    "linear_monotonic_inc": {"coef_": 1e-3, "predictions": 1e-6, "ci": 1e-6, "se": 1e-6},
 }
 
 

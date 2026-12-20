@@ -639,7 +639,7 @@
           "loglikelihood": 1e-09,
           "deviance": 1e-09,
           "gcv_ubre": 1e-09,
-          "se": 1e-07,
+          "se": 1e-06,
           "ci": 1e-06
         }
       },

@@ -71,7 +71,7 @@ def test_tolerance_policy_staged_per_family():
         )
         for key in ("scale", "AIC", "AICc", "loglikelihood", "deviance", "gcv_ubre"):
             assert per_key[key] == 1e-9, (scenario["name"], key)
-        assert per_key["se"] == 1e-7, (scenario["name"], "se")
+        assert per_key["se"] == overrides.get("se", 1e-7), (scenario["name"], "se")
         assert per_key["ci"] == overrides.get("ci", 1e-7), (scenario["name"], "ci")
 
 
