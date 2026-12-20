@@ -1,6 +1,6 @@
 # origam
 
-<a href="https://github.com/DataExMachina/origam"><img src="imgs/logo.svg" width="250" align="right" /></a>
+<a href="https://github.com/DataExMachina/origam"><img src="docs/assets/logo.svg" width="250" align="right" /></a>
 
 Generalized Additive Models in Python.
 
@@ -84,6 +84,29 @@ y_pred = gam.predict(np.linspace(0, 5, 200).reshape(-1, 1))
 The full walk-through lives in
 [`examples/basic_gam_regression.py`](examples/basic_gam_regression.py).
 
+## Examples
+
+Three worked examples live in [`examples/`](examples/) — each writes its
+figure with matplotlib (regenerate with `python examples/<name>.py`):
+
+**Wage regression** — the 1988 CPS survey: `year` and `age` as smooth terms,
+`education` as a factor term.
+
+![Wage partial dependence](docs/figures/wage_pdep.png)
+
+**Credit default** — `LogisticGAM` with the fork's `probability=True`
+partial dependence in probability units.
+
+![Default probability partial dependence](docs/figures/default_pdep.png)
+
+**Chicago pollution and mortality** — `PoissonGAM` on the classic NMMAPS
+data (daily deaths ~ time, temperature, PM10, ozone).
+
+![Chicago partial dependence](docs/figures/chicago_pdep.png)
+
+The rendered versions live in
+[the documentation](https://dataexmachina.github.io/origam/).
+
 ## Installation
 
 origam is not published to PyPI: install from the repository.
@@ -96,6 +119,8 @@ The package installs and imports as `pygam`.
 
 ## Documentation
 
+- The documentation site: <https://dataexmachina.github.io/origam/>
+  (usage, examples, the tour notebook, the full API reference).
 - The [upstream pyGAM documentation](https://pygam.readthedocs.io/en/latest/?badge=latest)
   documents the shared API surface; see the [changelog](CHANGELOG.md).
 - A minimal end-to-end regression script lives in
@@ -117,8 +142,6 @@ where $X = [X_1, X_2, ..., X_p]$ are independent variables, $y$ is the dependent
 
 
 The feature functions $f_i$ are built using **penalized B-splines**, which allow us to **automatically model non-linear relationships** without having to manually try out many different transformations on each variable.
-
-<img src="imgs/pygam_basis.png">
 
 GAMs extend generalized linear models by allowing non-linear functions of features while maintaining additivity.
 

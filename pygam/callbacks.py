@@ -105,9 +105,6 @@ def validate_callback(callback):
 class CallBack(Core):
     """
     Base CallBack
-
-    Parameters
-    ----------
     """
 
     def __init__(self, name=None):
@@ -121,9 +118,6 @@ class Deviance(CallBack):
 
     Useful for capturing the Deviance of a model on training data
     at each iteration
-
-    Parameters
-    ----------
     """
 
     def __init__(self):
@@ -155,9 +149,6 @@ class Accuracy(CallBack):
 
     Useful for capturing the accuracy of a model on training data
     at each iteration
-
-    Parameters
-    ----------
     """
 
     def __init__(self):
@@ -188,9 +179,6 @@ class Diffs(CallBack):
 
     Useful for capturing the differences in model coefficient norms between
     iterations
-
-    Parameters
-    ----------
     """
 
     def __init__(self):

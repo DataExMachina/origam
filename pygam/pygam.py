@@ -1818,19 +1818,21 @@ class GAM(Core, MetaTermMixin):
 
         Returns
         -------
-        dict with keys:
-            budgets : the lasso penalty multipliers along the path
-                (descending; the smallest is t_max * 1e-3, the path's
-                effectively unpenalized end)
-            masks : one boolean per-term keep-mask per budget (nested
-                drops are expected but not guaranteed for correlated
-                designs)
-            gcv : a GCV-style criterion per budget (the kept-term
-                count as the effective dof)
-            selected_mask : the mask at the GCV-optimal budget
-            coef_ : the re-scaled coefficients (dropped terms zeroed,
-                the intercept at the garrote's implied value)
-            preds_unpenalized : the predictions at the smallest budget
+        dict
+            the selection path with the keys:
+            - ``budgets``: the lasso penalty multipliers along the path
+              (descending; the smallest is t_max * 1e-3, the path's
+              effectively unpenalized end)
+            - ``masks``: one boolean per-term keep-mask per budget
+              (nested drops are expected but not guaranteed for
+              correlated designs)
+            - ``gcv``: a GCV-style criterion per budget (the kept-term
+              count as the effective dof)
+            - ``selected_mask``: the mask at the GCV-optimal budget
+            - ``coef_``: the re-scaled coefficients (dropped terms
+              zeroed, the intercept at the garrote's implied value)
+            - ``preds_unpenalized``: the predictions at the smallest
+              budget
 
         The coordinate descent runs up to 200 sweeps per budget (the
         warm-started path converges in a few sweeps; a warning is

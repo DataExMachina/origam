@@ -167,16 +167,7 @@ class Term(Core):
         )
 
     def _validate_arguments(self):
-        """Method to sanitize model parameters.
-
-        Parameters
-        ----------
-        None
-
-        Returns
-        -------
-        None
-        """
+        """Method to sanitize model parameters."""
         # dtype
         if self.dtype not in ["numerical", "categorical"]:
             raise ValueError(
@@ -329,7 +320,8 @@ class Term(Core):
 
         Returns
         -------
-        None
+        self
+            the term, for call chaining
         """
         return self
 
@@ -364,11 +356,6 @@ class Term(Core):
 
         so for m features:
         P = block_diag[lam0 * P0, lam1 * P1, lam2 * P2, ... , lamm * Pm]
-
-
-        Parameters
-        ----------
-        None
 
         Returns
         -------
@@ -527,13 +514,10 @@ class MetaTermMixin:
     def _get_terms(self):
         """Get the terms in the instance.
 
-        Parameters
-        ----------
-        None
-
         Returns
         -------
-        list containing terms
+        list
+            the terms in the instance
         """
         if self._has_terms():
             return getattr(self, self._term_location)
@@ -682,7 +666,8 @@ class Intercept(Term):
 
         Returns
         -------
-        None
+        self
+            the term, for call chaining
         """
         return self
 
@@ -704,7 +689,8 @@ class Intercept(Term):
 
         Returns
         -------
-        None
+        self
+            the term, for call chaining
         """
         return self
 

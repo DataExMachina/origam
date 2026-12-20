@@ -9,6 +9,16 @@ fixtures.
 
 ### Changed
 
+- The documentation stack is now **mkdocs-material** (replacing
+  Sphinx): a fresh home, a usage guide, an examples page, and the API
+  reference rendered from the numpydoc docstrings by mkdocstrings; the
+  tour notebook renders via mkdocs-jupyter; the site deploys to GitHub
+  Pages on push to `main`. The examples are rebuilt from the bundled
+  datasets (wage, credit default, Chicago pollution-mortality)
+  with matplotlib graphs; all previous-package images, the gen_imgs
+  generator and its tests are removed.
+- The supported Python range is now `>=3.11,<3.16` (Python 3.10
+  reached EOL in October 2026; 3.15 is added).
 - The README gained an origam-vs-pyGAM comparison: a feature table
   (solver, statistics, terms, the sklearn contract, offsets, save/load)
   and a measured performance table (upstream 0.12.0 vs origam 1.0.0 on
@@ -17,12 +27,12 @@ fixtures.
   reference 1. The README gained a quick start; the changelog's issue
   references now link to the
   upstream repository (`[dswah/pyGAM#NNN](https://github.com/dswah/pyGAM/issues/NNN)`); a GitHub Pages workflow
-  builds and deploys the Sphinx documentation on push to `main`; the
+  builds and deploys the documentation site on push to `main`; the
   documentation index states the fork and the repository install.
 - The README now documents the fork: the origam logo, installation from
   the repository (the package still installs and imports as `pygam`),
   the upstream pyGAM attribution and links, and the stale upstream-only
-  content removed; the Sphinx docs use the new logo; two unreferenced
+  content removed; the documentation site uses the new logo; two unreferenced
   images removed.
 
 ### Fixed
