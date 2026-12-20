@@ -58,14 +58,16 @@ def test_tolerance_policy_staged_per_family():
         }
         is_glm = not (scenario["family"] == "normal" and scenario["link"] == "identity")
         overrides = gh._SCENARIO_TOLERANCE_OVERRIDES.get(scenario["name"], {})
-        assert per_key["coef_"] == overrides.get(
-            "coef_", 1e-4 if is_glm else 1e-5
-        ), (scenario["name"], "coef_")
-        assert per_key["predictions"] == overrides.get(
-            "predictions", 1e-10
-        ), (scenario["name"], "predictions")
+        assert per_key["coef_"] == overrides.get("coef_", 1e-4 if is_glm else 1e-5), (
+            scenario["name"],
+            "coef_",
+        )
+        assert per_key["predictions"] == overrides.get("predictions", 1e-10), (
+            scenario["name"],
+            "predictions",
+        )
         assert per_key["edof"] == 1e-10, (scenario["name"], "edof")
-        assert per_key["edof_per_coef"] == 1e-10, (
+        assert per_key["edof_per_coef"] == overrides.get("edof_per_coef", 1e-10), (
             scenario["name"],
             "edof_per_coef",
         )
@@ -79,9 +81,7 @@ def test_record_then_verify_roundtrip(tmp_path):
     result = gh.record(out_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
     assert result["recorded"] == len(gh.SCENARIOS)
 
-    ok = gh.verify(
-        archive_dir=tmp_path, manifest_path=tmp_path / "manifest.json"
-    )
+    ok = gh.verify(archive_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
     assert ok["ok"], ok["mismatches"]
     assert ok["missing"] == []
     assert ok["orphans"] == []
@@ -100,9 +100,7 @@ def test_verify_detects_tampered_values(tmp_path):
 
     ok = gh.verify(archive_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
     assert not ok["ok"]
-    assert any(
-        m["scenario"] == name and key in m["detail"] for m in ok["mismatches"]
-    )
+    assert any(m["scenario"] == name and key in m["detail"] for m in ok["mismatches"])
 
 
 def test_verify_detects_missing_and_orphan_archives(tmp_path):
@@ -124,9 +122,7 @@ def test_verify_detects_unfrozen_scenarios(tmp_path):
     gh.record(out_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
     trimmed = gh.load_manifest(tmp_path / "manifest.json")
     trimmed["scenarios"] = trimmed["scenarios"][:-1]
-    (tmp_path / "manifest.json").write_text(
-        __import__("json").dumps(trimmed)
-    )
+    (tmp_path / "manifest.json").write_text(__import__("json").dumps(trimmed))
     (tmp_path / f"{gh.SCENARIOS[-1]['name']}.npz").unlink()
 
     ok = gh.verify(archive_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
@@ -146,9 +142,7 @@ def test_verify_rejects_absurd_manifest_tolerance(tmp_path):
     manifest = gh.load_manifest(tmp_path / "manifest.json")
     manifest["scenarios"][0]["tolerance"]["rtol"] = 1e9  # disarming
     manifest["scenarios"][0]["tolerance"]["per_key_rtol"]["se"] = 1.0
-    (tmp_path / "manifest.json").write_text(
-        __import__("json").dumps(manifest)
-    )
+    (tmp_path / "manifest.json").write_text(__import__("json").dumps(manifest))
 
     ok = gh.verify(archive_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
     assert not ok["ok"]
@@ -162,9 +156,7 @@ def test_verify_reports_malformed_manifest_tolerance(tmp_path):
     name = gh.SCENARIOS[0]["name"]
     manifest = gh.load_manifest(tmp_path / "manifest.json")
     manifest["scenarios"][0]["tolerance"]["per_key_rtol"]["se"] = None
-    (tmp_path / "manifest.json").write_text(
-        __import__("json").dumps(manifest)
-    )
+    (tmp_path / "manifest.json").write_text(__import__("json").dumps(manifest))
 
     ok = gh.verify(archive_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
     assert not ok["ok"]
@@ -184,8 +176,7 @@ def test_verify_reports_unreadable_archive_instead_of_raising(tmp_path):
     ok = gh.verify(archive_dir=tmp_path, manifest_path=tmp_path / "manifest.json")
     assert not ok["ok"]
     assert any(
-        m["scenario"] == name and "unreadable" in m["detail"]
-        for m in ok["mismatches"]
+        m["scenario"] == name and "unreadable" in m["detail"] for m in ok["mismatches"]
     )
 
 

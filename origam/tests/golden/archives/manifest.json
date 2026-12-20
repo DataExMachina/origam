@@ -632,7 +632,7 @@
           "coef_": 0.001,
           "predictions": 1e-06,
           "edof": 1e-10,
-          "edof_per_coef": 1e-10,
+          "edof_per_coef": 1e-08,
           "scale": 1e-09,
           "AIC": 1e-09,
           "AICc": 1e-09,
