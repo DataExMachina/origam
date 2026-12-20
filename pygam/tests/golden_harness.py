@@ -72,7 +72,13 @@ MAX_RTOR = 1e-3
 #   coef_  normal 2.0e-6 (linear_weights), glm 5.7e-5 (poisson_mixed)
 #   predictions 4.9e-7 and ci 4.5e-7 on linear_monotonic_inc only
 #   (constraint-activation endpoint - override below); se 2.5e-8,
-#   edof_per_coef 1.9e-12, scalars 3.5e-10
+#   edof_per_coef 1.9e-12 (Accelerate); scalars 3.5e-10.
+# Cross-BLAS (OpenBLAS/MKL on linux+windows CI): edof_per_coef drifts
+# 1.7e-11 on linear_monotonic_inc - above the Accelerate-calibrated
+# 1e-11 - so it is pinned at 1e-10 to match the edof/predictions tier,
+# which both held cross-BLAS. Every other tier (predictions/edof 1e-10,
+# scalars 1e-9, se/ci 1e-7, coef_ 1e-5/1e-4) held on linux+windows too;
+# only this one lacked cross-BLAS headroom.
 _TOLERANCE_POLICY = [
     (
         ("coef_",),
@@ -88,7 +94,7 @@ _TOLERANCE_POLICY = [
     ),
     (
         ("edof_per_coef",),
-        {"normal": 1e-11, "glm": 1e-11},
+        {"normal": 1e-10, "glm": 1e-10},
     ),
     (
         ("scale", "AIC", "AICc", "loglikelihood", "deviance", "gcv_ubre"),
@@ -128,6 +134,7 @@ def _tolerance_for(family, link, name=None):
         "rtol": DEFAULT_RTOR,
         "per_key_rtol": per_key,
     }
+
 
 OUTPUT_KEYS = frozenset(
     {
@@ -387,7 +394,7 @@ def _capture(gam, X_grid):
 
 def _git_sha():
     try:
-        out = subprocess.run(
+        out = subprocess.run(  # noqa: S603  # hardcoded git argv, no user input
             ["git", "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
@@ -433,7 +440,7 @@ def record(out_dir=ARCHIVE_DIR, manifest_path=None):
         )
 
     manifest = {
-        "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "created": datetime.datetime.now(datetime.UTC).isoformat(),
         "git_sha": _git_sha(),
         "python": platform.python_version(),
         "numpy": np.__version__,
@@ -508,9 +515,10 @@ def verify(archive_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
                 }
             )
             continue
-        labeled = {"rtol(global)": rtol, **{
-            f"rtol({k})": v for k, v in per_key_rtol.items()
-        }}
+        labeled = {
+            "rtol(global)": rtol,
+            **{f"rtol({k})": v for k, v in per_key_rtol.items()},
+        }
         out_of_range = {k: v for k, v in labeled.items() if not 0 < v <= MAX_RTOR}
         if out_of_range:
             mismatches.append(
