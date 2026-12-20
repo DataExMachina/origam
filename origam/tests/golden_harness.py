@@ -404,7 +404,7 @@ def _capture(gam, X_grid):
 
 def _git_sha():
     try:
-        out = subprocess.run(
+        out = subprocess.run(  # noqa: S603 - fixed argv, no untrusted input
             ["git", "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
