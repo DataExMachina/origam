@@ -1325,7 +1325,7 @@ class GAM(Core, MetaTermMixin):
         -------
         edof_per_coef, cov_base, confound_bases
         """
-        WB = W.dot(mm)  # sparse n×m
+        WB = W.dot(mm)  # sparse nxm
         # One QR on the full weighted design, densified once. The
         # block-accumulated QR (one np.linalg.qr per row block) corrupts
         # the heap under macOS Accelerate when fits repeat (gridsearch):
@@ -1333,7 +1333,7 @@ class GAM(Core, MetaTermMixin):
         # segfault inside the Accelerate LAPACK QR, whereas a single
         # QR/fit stays under the threshold (verified by A/B against
         # test_gridsearch_memory: blocked 3/3 crash, one-shot 0/4). The
-        # n×m dense transient is the documented F1 memory trade-off
+        # nxm dense transient is the documented F1 memory trade-off
         # (docs/benchmarks-baseline.md) - stability over the chunked-QR
         # memory win. The bam path (_pirls_chunked) still streams blocks
         # by necessity and keeps the accumulation.
