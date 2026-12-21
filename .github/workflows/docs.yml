@@ -37,8 +37,9 @@ jobs:
           NO_MKDOCS_2_WARNING: "1"
         run: |
           uv run mkdocs build --site-dir _site 2> build_warnings.txt
-          echo "mkdocs warnings: $(grep -c WARNING build_warnings.txt) / budget 147 (the nbconvert-template divs emitted while converting the quick-start notebook - an upstream artifact, recorded follow-up)"
-          test "$(grep -c WARNING build_warnings.txt)" -le 147
+          BUDGET=147
+          echo "mkdocs warnings: $(grep -c WARNING build_warnings.txt) / budget ${BUDGET} (the nbconvert-template divs emitted while converting the quick-start notebook - an upstream artifact, recorded follow-up)"
+          test "$(grep -c WARNING build_warnings.txt)" -le "${BUDGET}"
 
       - uses: actions/upload-pages-artifact@v3
         with:

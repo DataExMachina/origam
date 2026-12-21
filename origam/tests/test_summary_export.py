@@ -53,6 +53,13 @@ def test_summary_text_default_unchanged(fitted_gam, capsys):
     assert "|" not in out.split("Feature Function")[0]
 
 
+def test_summary_format_and_return_dict_interaction(fitted_gam):
+    # return_dict applies to the text format only; markdown ignores it
+    md = fitted_gam.summary(format="markdown", return_dict=True)
+    assert isinstance(md, str)
+    assert not isinstance(md, dict)
+
+
 def test_summary_markdown_to_file(fitted_gam):
     buf = io.StringIO()
     result = fitted_gam.summary(file=buf, format="markdown")

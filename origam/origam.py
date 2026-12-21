@@ -62,12 +62,6 @@ from origam.penalties import (  # noqa: F401
     wrap_penalty,  # noqa: F401
 )
 from origam.sparse_core import solve_normal_equations
-
-_P_VALUE_CAVEAT = (
-    "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
-    "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
-    "         are typically lower than they should be, meaning that the tests reject the null too readily."
-)
 from origam.terms import (  # noqa: F401  # noqa: F401  # noqa: F401  # noqa: F401  # noqa: F401
     FactorTerm,
     Intercept,
@@ -105,6 +99,12 @@ from origam.utils import (
 )
 
 EPS = np.finfo(np.float64).eps  # machine epsilon
+
+_P_VALUE_CAVEAT = (
+    "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
+    "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
+    "         are typically lower than they should be, meaning that the tests reject the null too readily."
+)
 
 
 def _jsonable(value):
