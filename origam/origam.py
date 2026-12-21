@@ -1,5 +1,6 @@
 """pyGAM Model Clases"""
 
+import html
 import importlib.metadata
 import json
 import numbers
@@ -61,6 +62,12 @@ from origam.penalties import (  # noqa: F401
     wrap_penalty,  # noqa: F401
 )
 from origam.sparse_core import solve_normal_equations
+
+_P_VALUE_CAVEAT = (
+    "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
+    "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
+    "         are typically lower than they should be, meaning that the tests reject the null too readily."
+)
 from origam.terms import (  # noqa: F401  # noqa: F401  # noqa: F401  # noqa: F401  # noqa: F401
     FactorTerm,
     Intercept,
@@ -3069,7 +3076,7 @@ class GAM(Core, MetaTermMixin):
 
         return out[0]
 
-    def summary(self, file=None, return_dict=False):
+    def summary(self, file=None, return_dict=False, format="text"):
         """Produce a summary of the model statistics.
 
         Parameters
@@ -3084,14 +3091,26 @@ class GAM(Core, MetaTermMixin):
             dictionary (distribution, link, model-level edof / scale /
             loglikelihood / AIC / AICc / GCV-or-UBRE / REML, plus
             per-term ``lam``, ``edof`` and ``p_value``), for
-            programmatic use or export (#315).
+            programmatic use or export (#315). Applies to the 'text'
+            format.
+
+        format : {'text', 'markdown', 'html'}, optional (default='text')
+            the output format. 'text' prints the formatted summary to
+            stdout or ``file``; 'markdown' and 'html' render the same
+            statistics as a markdown or HTML document, returned as a
+            string (or written to ``file``).
 
         Returns
         -------
-        None, or the statistics dictionary when ``return_dict=True``
+        None for 'text' (or the statistics dictionary when
+        ``return_dict=True``); the markdown or HTML string for the
+        other formats (``None`` when written to ``file``).
         """
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
+
+        if format not in ("text", "markdown", "html"):
+            raise ValueError("format must be one of 'text', 'markdown' or 'html'")
 
         # high-level model summary
         width_details = 47
@@ -3223,6 +3242,74 @@ class GAM(Core, MetaTermMixin):
             ("Sig. Code", "sig_code", 12),
         ]
 
+        if format != "text":
+            model_rows = [
+                ("Distribution:", type(self.distribution).__name__),
+                ("Link Function:", type(self.link).__name__),
+                ("Number of Samples:", self.statistics_["n_samples"]),
+                ("Effective DoF:", np.round(self.statistics_["edof"], 4)),
+                ("Log Likelihood:", np.round(self.statistics_["loglikelihood"], 4)),
+                ("AIC:", np.round(self.statistics_["AIC"], 4)),
+                ("AICc:", np.round(self.statistics_["AICc"], 4)),
+                (objective + ":", np.round(self.statistics_[objective], 4)),
+                ("Scale:", np.round(self.statistics_["scale"], 4)),
+                (
+                    "Pseudo R-Squared:",
+                    np.round(self.statistics_["pseudo_r2"]["explained_deviance"], 4),
+                ),
+            ]
+            if format == "markdown":
+                lines = ["| Statistic | Value |", "|---|---|"]
+                lines += [f"| {label} | {value} |" for label, value in model_rows]
+                lines.append("")
+                lines.append("| " + " | ".join(title for title, _, _ in fmt) + " |")
+                lines.append("|" + "---|" * len(fmt))
+                lines += [
+                    "| " + " | ".join(str(row[key]) for _, key, _ in fmt) + " |"
+                    for row in data
+                ]
+                lines += [
+                    "",
+                    "Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1",
+                    "",
+                    _P_VALUE_CAVEAT,
+                ]
+                output = "\n".join(lines)
+            else:
+
+                def esc(cell):
+                    return html.escape(str(cell), quote=False)
+
+                parts = ["<table>", "<tr><th>Statistic</th><th>Value</th></tr>"]
+                parts += [
+                    f"<tr><td>{esc(label)}</td><td>{esc(value)}</td></tr>"
+                    for label, value in model_rows
+                ]
+                parts.append("</table>")
+                parts.append("<table>")
+                parts.append(
+                    "<tr>"
+                    + "".join(f"<th>{esc(title)}</th>" for title, _, _ in fmt)
+                    + "</tr>"
+                )
+                for row in data:
+                    parts.append(
+                        "<tr>"
+                        + "".join(f"<td>{esc(row[key])}</td>" for _, key, _ in fmt)
+                        + "</tr>"
+                    )
+                parts.append("</table>")
+                parts.append(
+                    "<p>Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</p>"
+                )
+                parts.append("")
+                parts.append(f"<p>{html.escape(_P_VALUE_CAVEAT)}</p>")
+                output = "\n".join(parts)
+            if file is not None:
+                file.write(output + "\n")
+                return None
+            return output
+
         if file is not None:
 
             def emit(line):
@@ -3236,11 +3323,7 @@ class GAM(Core, MetaTermMixin):
         emit("=" * 106)
         emit("Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
         emit("")
-        emit(
-            "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
-            "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
-            "         are typically lower than they should be, meaning that the tests reject the null too readily."
-        )
+        emit(_P_VALUE_CAVEAT)
 
         if not return_dict:
             return None

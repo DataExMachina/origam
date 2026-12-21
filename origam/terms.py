@@ -1933,14 +1933,16 @@ class TensorTerm(SplineTerm, MetaTermMixin):
 
         Parameters
         ----------
-        The constraint is built from the term's current state:
+        coef : array-like
+            the coefficients of the term
 
-        - ``coefs``: the coefficients of the term
-        - ``constraint_lam``: the penalty to impose on the constraint
-          (typically a very large number)
-        - ``constraint_l2``: the loading to improve the numerical
-          conditioning of the constraint matrix (typically a very small
-          number)
+        constraint_lam : float
+            the penalty to impose on the constraint (typically a very
+            large number)
+
+        constraint_l2 : float
+            the loading to improve the numerical conditioning of the
+            constraint matrix (typically a very small number)
 
         Returns
         -------
