@@ -33,11 +33,12 @@ jobs:
         run: uv sync --locked --all-extras
 
       - name: Build
-        # not --strict: the quick-start notebook's own rendered HTML
-        # trips ~150 nbconvert div warnings, and terms.py carries ~30
-        # numpydoc nits (both recorded follow-ups); everything else is
-        # warning-clean
-        run: uv run mkdocs build --site-dir _site
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+        run: |
+          uv run mkdocs build --site-dir _site 2> build_warnings.txt
+          echo "mkdocs warnings: $(grep -c WARNING build_warnings.txt) / budget 147 (the nbconvert-template divs emitted while converting the quick-start notebook - an upstream artifact, recorded follow-up)"
+          test "$(grep -c WARNING build_warnings.txt)" -le 147
 
       - uses: actions/upload-pages-artifact@v3
         with:

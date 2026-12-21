@@ -15,12 +15,10 @@ MAX_FACTOR_BY_LEVELS = 1000
 
 from origam.core import Core, nice_repr
 from origam.penalties import CONSTRAINTS, PENALTIES
-
-
 from origam.utils import (
-    dense_col,
     b_spline_basis,
     check_param,
+    dense_col,
     flatten,
     gen_edge_knots,
     isiterable,
@@ -250,12 +248,10 @@ class Term(Core):
     def info(self):
         """Get information about this term.
 
-        Parameters
-        ----------
-
         Returns
         -------
-        dict containing information to duplicate this term
+        dict
+            the information to duplicate this term
         """
         info = self.get_params()
         info.update({"term_type": self._name})
@@ -295,7 +291,8 @@ class Term(Core):
         """bool: any constraint other than the no-op 'none' (#530).
 
         'none' is an explicit no-constraint and must not suppress the
-        sum-to-zero reparametrization."""
+        sum-to-zero reparametrization.
+        """
         return any(
             c is not None and c != "none" for c in np.atleast_1d(self.constraints)
         )
@@ -419,20 +416,14 @@ class Term(Core):
 
         behaves like a penalty, but with a very large lambda value, ie 1e6.
 
-        Parameters
-        ----------
-        coefs : array-like containing the coefficients of a term
+        The constraint is built from the term's current state:
 
-        constraint_lam : float,
-            penalty to impose on the constraint.
-
-            typically this is a very large number.
-
-        constraint_l2 : float,
-            loading to improve the numerical conditioning of the constraint
-            matrix.
-
-            typically this is a very small number.
+        - ``coefs``: the coefficients of the term
+        - ``constraint_lam``: the penalty to impose on the constraint
+          (typically a very large number)
+        - ``constraint_l2``: the loading to improve the numerical
+          conditioning of the constraint matrix (typically a very small
+          number)
 
         Returns
         -------
@@ -607,9 +598,6 @@ class MetaTermMixin:
 class Intercept(Term):
     """Creates an instance of an Intercept term.
 
-    Parameters
-    ----------
-
     Attributes
     ----------
     n_coefs : int
@@ -767,7 +755,9 @@ class LinearTerm(Term):
         contains dict with the sufficient information to duplicate the term
     """
 
-    def __init__(self, feature, lam=0.6, lam_bounds=None, penalties="auto", verbose=False):
+    def __init__(
+        self, feature, lam=0.6, lam_bounds=None, penalties="auto", verbose=False
+    ):
         self._name = "linear_term"
         self._minimal_name = "l"
         super(LinearTerm, self).__init__(
@@ -1025,8 +1015,7 @@ class SplineTerm(Term):
             )
         if self.by_dtype not in ("numeric", "factor"):
             raise ValueError(
-                "by_dtype must be 'numeric' or 'factor', "
-                f"found: {self.by_dtype}"
+                f"by_dtype must be 'numeric' or 'factor', found: {self.by_dtype}"
             )
         if self.by_dtype == "factor" and self.by is None:
             raise ValueError("by_dtype='factor' requires a by variable")
@@ -1058,7 +1047,8 @@ class SplineTerm(Term):
         zero over its own active rows. Terms with inequality
         constraints also keep the full basis: those stay on the legacy
         big-lambda penalty hack, whose violation masks are defined on
-        the unreduced coefficients."""
+        the unreduced coefficients.
+        """
         if self._sum_to_zero_eligible():
             return self.n_splines - 1
         return self.n_splines
@@ -1073,7 +1063,8 @@ class SplineTerm(Term):
         constraint itself (per-marginal constraints would remove the
         main effects from the tensor span; sign-sensitive per-fiber
         violation masks break under the sign-mixed reduced
-        coefficients)."""
+        coefficients).
+        """
         return (
             (self.by is None or self.by_level is not None)
             and not self._has_effective_constraint()
@@ -1092,7 +1083,8 @@ class SplineTerm(Term):
         fitted level list. Levels are the sorted unique contiguous
         non-negative integer codes of the by-column, capped at
         MAX_FACTOR_BY_LEVELS (an ID-scale column would expand into
-        unbounded coefficients and dense statistics)."""
+        unbounded coefficients and dense statistics).
+        """
         if self.by >= X.shape[1]:
             raise ValueError(
                 f"by variable requires feature {self.by}, but X has only "
@@ -1195,7 +1187,8 @@ class SplineTerm(Term):
         transformed model matrix stays sparse (an OOM regression guard:
         a dense Householder basis materializes O(m^2) memory). The
         constraint direction is computed from the sparse column sums
-        (O(nnz), never densifying the raw basis)."""
+        (O(nnz), never densifying the raw basis).
+        """
         c = np.asarray(self._raw_columns(X, verbose=verbose).sum(axis=0)).ravel()
         c = c.astype(float)
         norm = np.linalg.norm(c)
@@ -1442,8 +1435,9 @@ class TensorTerm(SplineTerm, MetaTermMixin):
        although they are equivalent.
 
 
-    Parameters
-    ----------
+    The marginals combine into the tensor-product basis; each accepts the
+    per-term options listed below.
+
     *args : Terms or Indices of features to combine into a tensorm product.
 
         For example, we can create a tensor term from marginal spline terms on features 0 and 1:
@@ -1577,7 +1571,8 @@ class TensorTerm(SplineTerm, MetaTermMixin):
     by : int, optional
         Feature to use as an overall by-variable in the complete Tensor Term.
 
-        For example, if ``feature`` = [1, 2] ``by`` = 0, then the term will produce:
+        For example, with ``feature`` set to [1, 2] and ``by`` set to 0,
+        the term will produce:
 
         >>> x0 * te(x1, x2)
 
@@ -1713,12 +1708,10 @@ class TensorTerm(SplineTerm, MetaTermMixin):
     def info(self):
         """Get information about this term.
 
-        Parameters
-        ----------
-
         Returns
         -------
-        dict containing information to duplicate this term
+        dict
+            the information to duplicate this term
         """
         info = super(TensorTerm, self).info
         info.update({"terms": [term.info for term in self._terms]})
@@ -1757,7 +1750,8 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         """Number of coefficients contributed by the term to the model.
 
         With the tensor-level sum-to-zero constraint (#530) one
-        coefficient fewer than the raw kron product."""
+        coefficient fewer than the raw kron product.
+        """
         if getattr(self, "_sum_to_zero_Z_", None) is not None:
             return int(np.prod([t._raw_coef_size() for t in self._terms])) - 1
         return int(np.prod([term.n_coefs for term in self._terms]))
@@ -1803,9 +1797,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             if getattr(t, "_sum_to_zero_Z_", None) is not None:
                 del t._sum_to_zero_Z_
 
-        if self.by is None and all(
-            isinstance(t, SplineTerm) for t in self._terms
-        ):
+        if self.by is None and all(isinstance(t, SplineTerm) for t in self._terms):
             # every marginal is a partition-of-unity spline family: the
             # tensor has a constant direction to constrain. A linear
             # marginal has none (its column is not constant anywhere),
@@ -1823,7 +1815,8 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         pivot-absorption null basis of the tensor's constant direction
         - the kron of the marginal constant representations (each
         marginal's column-sum direction). O(prod(m_i)) memory via the
-        2-nonzero-per-column form."""
+        2-nonzero-per-column form.
+        """
         c_factors = []
         for term in self._terms:
             c_i = np.asarray(term._raw_columns(X, verbose=False).sum(axis=0)).ravel()
@@ -1886,7 +1879,8 @@ class TensorTerm(SplineTerm, MetaTermMixin):
 
     def _raw_coef_size(self):
         """The raw kron coefficient count (before the tensor's own
-        sum-to-zero reduction)."""
+        sum-to-zero reduction).
+        """
         return int(np.prod([t._raw_coef_size() for t in self._terms]))
 
     def build_penalties(self):
@@ -1898,10 +1892,6 @@ class TensorTerm(SplineTerm, MetaTermMixin):
 
         so for m features:
         P = block_diag[lam0 * P0, lam1 * P1, lam2 * P2, ... , lamm * Pm]
-
-        Parameters
-        ----------
-        None
 
         Returns
         -------
@@ -1943,18 +1933,14 @@ class TensorTerm(SplineTerm, MetaTermMixin):
 
         Parameters
         ----------
-        coefs : array-like containing the coefficients of a term
+        The constraint is built from the term's current state:
 
-        constraint_lam : float,
-            penalty to impose on the constraint.
-
-            typically this is a very large number.
-
-        constraint_l2 : float,
-            loading to improve the numerical conditioning of the constraint
-            matrix.
-
-            typically this is a very small number.
+        - ``coefs``: the coefficients of the term
+        - ``constraint_lam``: the penalty to impose on the constraint
+          (typically a very large number)
+        - ``constraint_l2``: the loading to improve the numerical
+          conditioning of the constraint matrix (typically a very small
+          number)
 
         Returns
         -------
@@ -2076,9 +2062,12 @@ class TermList(Core, MetaTermMixin):
 
     If duplicate terms are supplied, only the first instance will be kept.
 
-    Parameters
-    ----------
-    *terms : list of terms to
+    The inputs accepted by ``TermList`` (``verbose`` arrives via
+    ``**kwargs``):
+
+    *terms : list
+        the terms to include in the term list; if duplicates are
+        supplied, only the first instance will be kept
 
     verbose : bool
         whether to show warnings
@@ -2215,12 +2204,10 @@ class TermList(Core, MetaTermMixin):
     def info(self):
         """Get information about the terms in the term list.
 
-        Parameters
-        ----------
-
         Returns
         -------
-        dict containing information to duplicate the term list
+        dict
+            the information to duplicate the term list
         """
         info = {"term_type": "term_list", "verbose": self.verbose}
         info.update({"terms": [term.info for term in self._terms]})
@@ -2386,11 +2373,6 @@ class TermList(Core, MetaTermMixin):
 
         so for m features:
         P = block_diag[lam0 * P0, lam1 * P1, lam2 * P2, ... , lamm * Pm]
-
-
-        Parameters
-        ----------
-        None
 
         Returns
         -------

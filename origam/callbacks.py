@@ -205,9 +205,6 @@ class Coef(CallBack):
     Coefficients CallBack
 
     Useful for capturing the models coefficients at each iteration
-
-    Parameters
-    ----------
     """
 
     def __init__(self):
