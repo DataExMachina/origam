@@ -1,4 +1,4 @@
-# Contributing to pyGAM2
+# Contributing to origam
 
 Thanks for your interest in improving pyGAM2. This document covers the
 development setup, the test workflow, and the conventions the project
