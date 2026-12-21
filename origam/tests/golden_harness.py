@@ -73,12 +73,16 @@ MAX_RTOR = 1e-3
 #   predictions 4.9e-7 and ci 4.5e-7 on linear_monotonic_inc only
 #   (constraint-activation endpoint - override below); se 2.5e-8,
 #   edof_per_coef 1.9e-12 (Accelerate); scalars 3.5e-10.
-# Cross-BLAS (OpenBLAS/MKL on linux+windows CI): edof_per_coef drifts
-# 1.7e-11 on linear_monotonic_inc - above the Accelerate-calibrated
-# 1e-11 - so it is pinned at 1e-10 to match the edof/predictions tier,
-# which both held cross-BLAS. Every other tier held on linux+windows
-# CI too. The committed manifest carries the verifying tolerances; the
-# reconciliation test pins it to this policy.
+# Cross-BLAS (OpenBLAS/MKL on linux+windows CI) plus the runner-host
+# lottery (GitHub rotates hosts; OpenBLAS dispatches CPU-specific
+# kernels): two keys needed overrides. edof_per_coef on
+# linear_monotonic_inc measured 1.7e-11 on one host and 3.6e-9 on
+# others - above the Accelerate-calibrated 1e-11/1e-10 - so the
+# endpoint is pinned at 1e-8. se drifts 1.096e-7 on the same scenario
+# (the constraint-activation endpoint that already carries
+# predictions/ci overrides) - pinned at 1e-6. The committed manifest
+# carries the verifying tolerances; the reconciliation test pins it to
+# this policy.
 _TOLERANCE_POLICY = [
     (
         ("coef_",),
@@ -108,10 +112,16 @@ _TOLERANCE_POLICY = [
 
 # per-scenario overrides on top of the family tiers (measured): the
 # constraint-activation endpoint of linear_monotonic_inc moves coef_,
-# predictions and ci at the PIRLS tolerance scale while every other
-# scenario stays at the solver-noise floor
+# predictions, ci, se and edof_per_coef at the PIRLS tolerance scale
+# while every other scenario stays at the solver-noise floor
 _SCENARIO_TOLERANCE_OVERRIDES = {
-    "linear_monotonic_inc": {"coef_": 1e-3, "predictions": 1e-6, "ci": 1e-6},
+    "linear_monotonic_inc": {
+        "coef_": 1e-3,
+        "predictions": 1e-6,
+        "ci": 1e-6,
+        "se": 1e-6,
+        "edof_per_coef": 1e-8,
+    },
 }
 
 
@@ -134,6 +144,7 @@ def _tolerance_for(family, link, name=None):
         "rtol": DEFAULT_RTOR,
         "per_key_rtol": per_key,
     }
+
 
 OUTPUT_KEYS = frozenset(
     {
@@ -393,7 +404,7 @@ def _capture(gam, X_grid):
 
 def _git_sha():
     try:
-        out = subprocess.run(
+        out = subprocess.run(  # noqa: S603 - fixed argv, no untrusted input
             ["git", "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
@@ -439,7 +450,7 @@ def record(out_dir=ARCHIVE_DIR, manifest_path=None):
         )
 
     manifest = {
-        "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "created": datetime.datetime.now(datetime.UTC).isoformat(),
         "git_sha": _git_sha(),
         "python": platform.python_version(),
         "numpy": np.__version__,
@@ -514,9 +525,10 @@ def verify(archive_dir=ARCHIVE_DIR, manifest_path=MANIFEST_PATH):
                 }
             )
             continue
-        labeled = {"rtol(global)": rtol, **{
-            f"rtol({k})": v for k, v in per_key_rtol.items()
-        }}
+        labeled = {
+            "rtol(global)": rtol,
+            **{f"rtol({k})": v for k, v in per_key_rtol.items()},
+        }
         out_of_range = {k: v for k, v in labeled.items() if not 0 < v <= MAX_RTOR}
         if out_of_range:
             mismatches.append(
