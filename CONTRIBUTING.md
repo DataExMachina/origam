@@ -1,6 +1,6 @@
 # Contributing to origam
 
-Thanks for your interest in improving pyGAM2. This document covers the
+Thanks for your interest in improving origam. This document covers the
 development setup, the test workflow, and the conventions the project
 follows.
 
@@ -13,7 +13,7 @@ diff.
 
 ```
 git clone <your fork>
-cd pyGAM2
+cd origam
 uv sync --all-extras
 uv run --no-sync pytest origam/tests -q
 ```

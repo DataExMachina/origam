@@ -208,17 +208,23 @@ Age-specific incidence and prevalence: a statistical perspective
 https://academic.oup.com/jrsssa/article-abstract/154/3/371/7106499
 
 9. Simon N. Wood & Matteo Fasiolo, 2017
-A generalized Fellner-Schall smoothing parameter update
-Biostatistics 18(4) — the smoothing-parameter update behind origam's
-REML/autolambda statistics
+A generalized Fellner-Schall method for smoothing parameter optimization
+with application to Tweedie location, scale and shape models
+Biometrics 73 — the smoothing-parameter update `fit_fs` implements
 
 10. Giampiero Marra & Simon N. Wood, 2011
 Practical variable selection for generalized additive models
-Scandinavian Journal of Statistics 38(3) — the variable-selection
+Computational Statistics & Data Analysis 55 — the variable-selection
 method `select_terms` implements
 
 11. Leo Breiman, 1995
 Better subset regression using the nonnegative garrote
-Technometrics 37(4) — the original garrote `select_terms` follows
+Technometrics 37 — the original garrote `select_terms` follows
+
+12. Simon N. Wood, 2011
+Fast stable restricted maximum likelihood and marginal likelihood
+estimation of semiparametric generalized linear models
+Journal of the Royal Statistical Society, Series B 73(1), 3–36 — the
+REML criterion behind origam's statistics (DOI: 10.1111/j.1467-9868.2010.00749.x)
 
 </details>
