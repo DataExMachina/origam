@@ -109,6 +109,7 @@ def test_basis_is_defined_everywhere(kernels):
                     assert np.isnan(row(1)).all() and np.isnan(row(2)).all()
                 else:
                     assert (~np.isfinite(row(1))).any() or np.abs(row(1)).max() > 1e300
+                    assert (~np.isfinite(row(2))).any() or np.abs(row(2)).max() > 1e300
                 assert np.isfinite(row(5)).all()
 
 

@@ -67,7 +67,7 @@ def basis(x, lo, hi, cells, order, periodic, col0, start, val):
 
 def scatter(start, val, lens, n, a, b, sw, M, D):
     """Dense rows a..b of diag(sw) B. Runs never share a column: plain writes."""
-    if not D.flags.c_contiguous:
+    if D.dtype != np.float64 or not D.flags.c_contiguous:
         raise ValueError("D: expected a C-contiguous float64 array")
     D[:] = 0.0
     flat, row = D.reshape(-1), np.arange(b - a) * M
