@@ -189,6 +189,7 @@ def compare(ref, new, noise=None):
     a, b = np.load(ref), np.load(new)
     c = np.load(noise) if noise else {}
     failures, fixed, worst, unstable, judged = [], [], {}, {}, 0
+    agreed = 0
     for name in a.files:
         seed, key = name.split("/")
         if name not in b.files:
@@ -214,13 +215,30 @@ def compare(ref, new, noise=None):
         # new code is finite there; the jointly finite entries are still
         # judged - the REML None sentinel makes reference NaNs common, and a
         # regression hiding behind one would otherwise pass (review round 1)
+        # every position where the reference is non-finite lands in exactly
+        # one bucket: a detectable change (counted per kind, arbitrated) or
+        # agreement on a non-finite value (aggregated once in the summary)
+        changed = {
+            "NaN->finite": int((np.isnan(x) & np.isfinite(y)).sum()),
+            "NaN->inf": int((np.isnan(x) & np.isinf(y)).sum()),
+            "inf->finite": int((np.isinf(x) & np.isfinite(y)).sum()),
+            "inf->NaN": int((np.isinf(x) & np.isnan(y)).sum()),
+            "inf->inf sign flip": int(
+                (np.isinf(x) & np.isinf(y) & (np.signbit(x) != np.signbit(y))).sum()
+            ),
+        }
+        agreed += int((~np.isfinite(x) & ~np.isfinite(y)).sum())
+        moved = {k: v for k, v in changed.items() if v}
+        if moved:
+            fixed.append(
+                f"{name}: "
+                + ", ".join(f"{v} {k}" for k, v in moved.items())
+                + " (arbitrate)"
+            )
         regressed = int((np.isfinite(x) & ~np.isfinite(y)).sum())
         if regressed:
             failures.append(f"{name}: {regressed} finite -> non-finite")
             continue
-        filled = int((np.isnan(x) & np.isfinite(y)).sum())
-        flipped = int((np.isnan(x) & np.isinf(y)).sum())
-        cleared = int((np.isinf(x) & np.isfinite(y)).sum())
         both = np.isfinite(x) & np.isfinite(y)
         if both.any():
             diff = float(
@@ -231,18 +249,16 @@ def compare(ref, new, noise=None):
             if diff > allowed:
                 label = f"[{a[seed + '/family']}] {a[seed + '/terms']}"
                 failures.append(f"{name}: {diff:.1e} > {allowed:.0e} {label}")
-        if filled or flipped or cleared:
-            fixed.append(
-                f"{name}: {filled} NaN->finite, {cleared} inf->finite, "
-                f"{flipped} NaN->inf (arbitrate)"
-            )
     failures += [f"{name}: unexpected" for name in b.files if name not in a.files]
     for key, (diff, seed, allowed) in worst.items():
         print(f"{key:26s} worst {diff:.1e} (case {seed}), allowed {allowed:.0e}")
     for key, seeds in unstable.items():
         print(f"{key:26s} {len(seeds)} case(s) skipped: unstable in the reference")
     skipped = sum(len(seeds) for seeds in unstable.values())
-    print(f"{judged} outputs, {skipped} skipped, {len(fixed)} fixed: {fixed}")
+    print(
+        f"{judged} outputs, {skipped} skipped, {agreed} non-finite in both, "
+        f"{len(fixed)} fixed: {fixed}"
+    )
     print(f"{len(failures)} failure(s)")
     print("\n".join(failures[:40]))
     return bool(failures)
