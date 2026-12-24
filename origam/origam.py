@@ -1,5 +1,6 @@
 """pyGAM Model Clases"""
 
+import html
 import importlib.metadata
 import json
 import numbers
@@ -11,8 +12,10 @@ from copy import deepcopy
 import numpy as np
 import scipy as sp
 from progressbar import ProgressBar
-from scipy import optimize
-from scipy import stats  # noqa: F401
+from scipy import (
+    optimize,
+    stats,  # noqa: F401
+)
 
 from origam.callbacks import (
     CALLBACKS,  # noqa: F401
@@ -26,6 +29,7 @@ from origam.callbacks import (
 from origam.core import Core
 from origam.distributions import (
     DISTRIBUTIONS,  # noqa: F401
+    AsymmetricLaplaceDist,  # noqa: F401
     BinomialDist,  # noqa: F401
     Distribution,  # noqa: F401
     GammaDist,  # noqa: F401
@@ -35,7 +39,6 @@ from origam.distributions import (
     PoissonDist,  # noqa: F401
     TDist,  # noqa: F401
     TweedieDist,  # noqa: F401
-    AsymmetricLaplaceDist,  # noqa: F401
 )
 from origam.links import (
     LINKS,  # noqa: F401
@@ -58,6 +61,7 @@ from origam.penalties import (  # noqa: F401
     none,  # noqa: F401
     wrap_penalty,  # noqa: F401
 )
+from origam.sparse_core import solve_normal_equations
 from origam.terms import (  # noqa: F401  # noqa: F401  # noqa: F401  # noqa: F401  # noqa: F401
     FactorTerm,
     Intercept,
@@ -73,7 +77,6 @@ from origam.terms import (  # noqa: F401  # noqa: F401  # noqa: F401  # noqa: F4
     s,
     te,
 )
-from origam.sparse_core import solve_normal_equations
 from origam.utils import (
     NotPositiveDefiniteError,
     OptimizationError,
@@ -97,6 +100,12 @@ from origam.utils import (
 
 EPS = np.finfo(np.float64).eps  # machine epsilon
 
+_P_VALUE_CAVEAT = (
+    "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
+    "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
+    "         are typically lower than they should be, meaning that the tests reject the null too readily."
+)
+
 
 def _jsonable(value):
     """Convert numpy containers/scalars into json-serializable python types."""
@@ -117,7 +126,8 @@ def _collect_knots(terms):
 
     n_splines is data-derived for factor terms (the level count) and
     must be restored for the coefficient layout to match the saved
-    coefficients."""
+    coefficients.
+    """
     state = []
     for term in terms:
         if hasattr(term, "_terms"):
@@ -145,7 +155,8 @@ def _collect_sum_to_zero(terms):
     persisting the dense m x (m-1) matrix would materialize O(m^2)
     memory in save()/load() (measured-class: 50k levels -> ~20 GB);
     the triplets are O(nnz) = O(m). Tensor terms persist their OWN
-    transform alongside their marginals'."""
+    transform alongside their marginals'.
+    """
     state = []
     for term in terms:
         if hasattr(term, "_terms"):
@@ -188,7 +199,8 @@ def _restore_sum_to_zero(terms, state):
     Tensor transforms re-suppress their marginals (compile-time flag);
     marginal transforms under a tensor transform are rejected - fit-time
     compile guarantees that state unreachable, and honoring it would
-    misalign the coefficient layout."""
+    misalign the coefficient layout.
+    """
     for term, Z in zip(terms, state, strict=True):
         if hasattr(term, "_terms"):
             if Z is None:
@@ -210,7 +222,8 @@ def _restore_sum_to_zero(terms, state):
 def _restore_marginal_sum_to_zero(tensor_term, marginal_states):
     """Restore the marginals' own transforms of a tensor, rejecting any
     marginal transform (fit-time compile guarantees marginals of a
-    transformed tensor are suppressed and Z-free)."""
+    transformed tensor are suppressed and Z-free).
+    """
     for t, ms in zip(tensor_term._terms, marginal_states, strict=True):
         if ms is not None:
             raise ValueError(
@@ -239,7 +252,8 @@ def _triplets_to_csc(state, expected_shape):
 def _restore_knots(terms, state):
     """Assign saved compiled edge knots and data-derived n_splines back
     onto (reconstructed) terms. Legacy archives carrying bare knot
-    lists are handled for backwards compatibility."""
+    lists are handled for backwards compatibility.
+    """
     for term, knots in zip(terms, state, strict=True):
         if hasattr(term, "_terms"):
             _restore_knots(term._terms, knots)
@@ -1060,9 +1074,7 @@ class GAM(Core, MetaTermMixin):
                     P_j = term.build_penalties()
                 finally:
                     term.lam = saved
-                S_j = (
-                    P_j.toarray() if sp.sparse.issparse(P_j) else np.asarray(P_j)
-                )
+                S_j = P_j.toarray() if sp.sparse.issparse(P_j) else np.asarray(P_j)
                 eigvals = np.linalg.eigvalsh(S_j)
                 pmax = eigvals.max()
                 rank_j = int((eigvals > 1e-10 * max(pmax, 1e-30)).sum())
@@ -1269,14 +1281,13 @@ class GAM(Core, MetaTermMixin):
 
     def _legacy_coef(self, E, W, mm, z, mask, m, n):
         """Legacy dense QR+SVD coefficient draw - the fallback rung's
-        solve, verbatim pre-M5 computation."""
+        solve, verbatim pre-M5 computation.
+        """
         WB = W.dot(mm)  # common matrix product
         Q, R = np.linalg.qr(WB.toarray())
 
         if not np.isfinite(Q).all() or not np.isfinite(R).all():
-            raise ValueError(
-                "QR decomposition produced NaN or Inf. Check X data."
-            )
+            raise ValueError("QR decomposition produced NaN or Inf. Check X data.")
 
         # need to recompute the number of singular values
         min_n_m = np.min([m, n, mask.sum()])
@@ -1321,7 +1332,7 @@ class GAM(Core, MetaTermMixin):
         -------
         edof_per_coef, cov_base, confound_bases
         """
-        WB = W.dot(mm)  # sparse n×m
+        WB = W.dot(mm)  # sparse nxm
         # One QR on the full weighted design, densified once. The
         # block-accumulated QR (one np.linalg.qr per row block) corrupts
         # the heap under macOS Accelerate when fits repeat (gridsearch):
@@ -1329,7 +1340,7 @@ class GAM(Core, MetaTermMixin):
         # segfault inside the Accelerate LAPACK QR, whereas a single
         # QR/fit stays under the threshold (verified by A/B against
         # test_gridsearch_memory: blocked 3/3 crash, one-shot 0/4). The
-        # n×m dense transient is the documented F1 memory trade-off
+        # nxm dense transient is the documented F1 memory trade-off
         # (docs/benchmarks-baseline.md) - stability over the chunked-QR
         # memory win. The bam path (_pirls_chunked) still streams blocks
         # by necessity and keeps the accumulation.
@@ -1373,9 +1384,7 @@ class GAM(Core, MetaTermMixin):
             # coefficients (fail-closed either way)
             raise ValueError("design matrix has no rows after masking")
         if not np.isfinite(R).all():
-            raise ValueError(
-                "QR decomposition produced NaN or Inf. Check X data."
-            )
+            raise ValueError("QR decomposition produced NaN or Inf. Check X data.")
         n_effective = int(min(m, n_rows))
 
         # SVD
@@ -1650,7 +1659,8 @@ class GAM(Core, MetaTermMixin):
             """Re-stream the chunks at the current coefficients,
             yielding the masked weighted design blocks for the
             accumulated-QR statistics (the same rows the direct path's
-            global mask keeps) and counting them."""
+            global mask keeps) and counting them.
+            """
             for start in range(0, n, chunk_size):
                 stop = min(start + chunk_size, n)
                 mm = self.terms.build_columns(X[start:stop], verbose=self.verbose)
@@ -1676,9 +1686,7 @@ class GAM(Core, MetaTermMixin):
                 stop = min(start + chunk_size, n)
                 yc = Y[start:stop]
                 wc = weights[start:stop]
-                mm = self.terms.build_columns(
-                    X[start:stop], verbose=self.verbose
-                )
+                mm = self.terms.build_columns(X[start:stop], verbose=self.verbose)
                 lp0 = mm @ self.coef_
                 lp = lp0 + offset[start:stop]
                 mu = self.link.mu(lp, self.distribution)
@@ -1695,9 +1703,7 @@ class GAM(Core, MetaTermMixin):
                 w2 = w_diag[mask_c] ** 2
                 # the pseudo-data regression target is offset-free: the
                 # offset enters only through mu
-                z = self._pseudo_data(
-                    yc[mask_c], lp0[mask_c], mu[mask_c]
-                )
+                z = self._pseudo_data(yc[mask_c], lp0[mask_c], mu[mask_c])
                 N += np.asarray((mmc.T @ sp.sparse.diags(w2) @ mmc).todense())
                 rhs += np.asarray(mmc.T @ (w2 * z)).ravel()
                 n_unmasked += int(mask_c.sum())
@@ -1850,9 +1856,7 @@ class GAM(Core, MetaTermMixin):
             or isinstance(n_budgets, bool)
             or n_budgets < 2
         ):
-            raise ValueError(
-                f"n_budgets must be an integer >= 2; found: {n_budgets}"
-            )
+            raise ValueError(f"n_budgets must be an integer >= 2; found: {n_budgets}")
         X = np.asarray(X, dtype=float)
         y = np.asarray(y, dtype=float).ravel()
         if not (np.isfinite(y).all() and np.isfinite(X).all()):
@@ -2064,9 +2068,7 @@ class GAM(Core, MetaTermMixin):
 
         if offset is not None:
             offset = np.asarray(offset, dtype=float).ravel()
-            offset = check_array(
-                offset, name="offset", ndim=1, verbose=self.verbose
-            )
+            offset = check_array(offset, name="offset", ndim=1, verbose=self.verbose)
             check_lengths(y, offset)
         else:
             offset = np.zeros_like(y).astype("float64")
@@ -2158,8 +2160,14 @@ class GAM(Core, MetaTermMixin):
         )
 
     def _estimate_model_statistics(
-        self, y, modelmat, cov_base=None, weights=None, edof_per_coef=None,
-        confound_bases=None, offset=None
+        self,
+        y,
+        modelmat,
+        cov_base=None,
+        weights=None,
+        edof_per_coef=None,
+        confound_bases=None,
+        offset=None,
     ):
         """
         Method to compute all of the model statistics.
@@ -2429,12 +2437,9 @@ class GAM(Core, MetaTermMixin):
         # "REML" is not a gridsearch objective, so nothing downstream
         # consumes it; correct GLM REML needs the mgcv GLM oracle.
         link_name = (
-            self.link if isinstance(self.link, str)
-            else getattr(self.link, "_name", "")
+            self.link if isinstance(self.link, str) else getattr(self.link, "_name", "")
         )
-        if not (
-            isinstance(self.distribution, NormalDist) and link_name == "identity"
-        ):
+        if not (isinstance(self.distribution, NormalDist) and link_name == "identity"):
             return None
         n = modelmat.shape[0]
         if weights is None:
@@ -2903,9 +2908,7 @@ class GAM(Core, MetaTermMixin):
             X = np.zeros((n, self.statistics_["m_features"]))
             X[:, self.terms[term].feature] = x
             if getattr(self.terms[term], "by", None) is not None:
-                X[:, self.terms[term].by] = self._by_grid_value(
-                    self.terms[term]
-                )
+                X[:, self.terms[term].by] = self._by_grid_value(self.terms[term])
 
             return X
 
@@ -2914,8 +2917,14 @@ class GAM(Core, MetaTermMixin):
             raise TypeError(f"Unexpected term type: {self.terms[term]}")
 
     def partial_dependence(
-        self, term, X=None, width=None, quantiles=None, meshgrid=False,
-        exposure=None, probability=False
+        self,
+        term,
+        X=None,
+        width=None,
+        quantiles=None,
+        meshgrid=False,
+        exposure=None,
+        probability=False,
     ):
         """
         Computes the term functions for the GAM
@@ -3030,7 +3039,9 @@ class GAM(Core, MetaTermMixin):
             pdep = self.link.mu(pdep, self.distribution)
         if exposure is not None:
             pdep = pdep * np.asarray(exposure, dtype=float).ravel()
-        if (probability or exposure is not None) and (width is not None or quantiles is not None):
+        if (probability or exposure is not None) and (
+            width is not None or quantiles is not None
+        ):
             raise NotImplementedError(
                 "confidence intervals are computed on the link scale "
                 "only; drop width/quantiles when using "
@@ -3065,7 +3076,7 @@ class GAM(Core, MetaTermMixin):
 
         return out[0]
 
-    def summary(self, file=None, return_dict=False):
+    def summary(self, file=None, return_dict=False, format="text"):
         """Produce a summary of the model statistics.
 
         Parameters
@@ -3080,14 +3091,26 @@ class GAM(Core, MetaTermMixin):
             dictionary (distribution, link, model-level edof / scale /
             loglikelihood / AIC / AICc / GCV-or-UBRE / REML, plus
             per-term ``lam``, ``edof`` and ``p_value``), for
-            programmatic use or export (#315).
+            programmatic use or export (#315). Applies to the 'text'
+            format.
+
+        format : {'text', 'markdown', 'html'}, optional (default='text')
+            the output format. 'text' prints the formatted summary to
+            stdout or ``file``; 'markdown' and 'html' render the same
+            statistics as a markdown or HTML document, returned as a
+            string (or written to ``file``).
 
         Returns
         -------
-        None, or the statistics dictionary when ``return_dict=True``
+        None for 'text' (or the statistics dictionary when
+        ``return_dict=True``); the markdown or HTML string for the
+        other formats (``None`` when written to ``file``).
         """
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
+
+        if format not in ("text", "markdown", "html"):
+            raise ValueError("format must be one of 'text', 'markdown' or 'html'")
 
         # high-level model summary
         width_details = 47
@@ -3204,8 +3227,7 @@ class GAM(Core, MetaTermMixin):
             terms_summary.append(
                 {
                     "feature_func": repr(term),
-                    "lam": None if term.isintercept
-                    else np.round(flatten(term.lam), 4),
+                    "lam": None if term.isintercept else np.round(flatten(term.lam), 4),
                     "edof": float(edof),
                     "p_value": float(self.statistics_["p_values"][i]),
                 }
@@ -3220,7 +3242,76 @@ class GAM(Core, MetaTermMixin):
             ("Sig. Code", "sig_code", 12),
         ]
 
+        if format != "text":
+            model_rows = [
+                ("Distribution:", type(self.distribution).__name__),
+                ("Link Function:", type(self.link).__name__),
+                ("Number of Samples:", self.statistics_["n_samples"]),
+                ("Effective DoF:", np.round(self.statistics_["edof"], 4)),
+                ("Log Likelihood:", np.round(self.statistics_["loglikelihood"], 4)),
+                ("AIC:", np.round(self.statistics_["AIC"], 4)),
+                ("AICc:", np.round(self.statistics_["AICc"], 4)),
+                (objective + ":", np.round(self.statistics_[objective], 4)),
+                ("Scale:", np.round(self.statistics_["scale"], 4)),
+                (
+                    "Pseudo R-Squared:",
+                    np.round(self.statistics_["pseudo_r2"]["explained_deviance"], 4),
+                ),
+            ]
+            if format == "markdown":
+                lines = ["| Statistic | Value |", "|---|---|"]
+                lines += [f"| {label} | {value} |" for label, value in model_rows]
+                lines.append("")
+                lines.append("| " + " | ".join(title for title, _, _ in fmt) + " |")
+                lines.append("|" + "---|" * len(fmt))
+                lines += [
+                    "| " + " | ".join(str(row[key]) for _, key, _ in fmt) + " |"
+                    for row in data
+                ]
+                lines += [
+                    "",
+                    "Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1",
+                    "",
+                    _P_VALUE_CAVEAT,
+                ]
+                output = "\n".join(lines)
+            else:
+
+                def esc(cell):
+                    return html.escape(str(cell), quote=False)
+
+                parts = ["<table>", "<tr><th>Statistic</th><th>Value</th></tr>"]
+                parts += [
+                    f"<tr><td>{esc(label)}</td><td>{esc(value)}</td></tr>"
+                    for label, value in model_rows
+                ]
+                parts.append("</table>")
+                parts.append("<table>")
+                parts.append(
+                    "<tr>"
+                    + "".join(f"<th>{esc(title)}</th>" for title, _, _ in fmt)
+                    + "</tr>"
+                )
+                for row in data:
+                    parts.append(
+                        "<tr>"
+                        + "".join(f"<td>{esc(row[key])}</td>" for _, key, _ in fmt)
+                        + "</tr>"
+                    )
+                parts.append("</table>")
+                parts.append(
+                    "<p>Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</p>"
+                )
+                parts.append("")
+                parts.append(f"<p>{html.escape(_P_VALUE_CAVEAT)}</p>")
+                output = "\n".join(parts)
+            if file is not None:
+                file.write(output + "\n")
+                return None
+            return output
+
         if file is not None:
+
             def emit(line):
                 file.write(line + "\n")
         else:
@@ -3232,11 +3323,7 @@ class GAM(Core, MetaTermMixin):
         emit("=" * 106)
         emit("Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
         emit("")
-        emit(
-            "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
-            "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
-            "         are typically lower than they should be, meaning that the tests reject the null too readily."
-        )
+        emit(_P_VALUE_CAVEAT)
 
         if not return_dict:
             return None
@@ -3507,7 +3594,9 @@ class GAM(Core, MetaTermMixin):
                 raise ValueError(f"n_iter must be >= 1, but found n_iter = {n_iter}")
             if len(param_grid_list) > n_iter:
                 rng = np.random.default_rng(random_state)
-                keep = np.sort(rng.choice(len(param_grid_list), size=n_iter, replace=False))
+                keep = np.sort(
+                    rng.choice(len(param_grid_list), size=n_iter, replace=False)
+                )
                 param_grid_list = [param_grid_list[i] for i in keep]
 
         # set up data collection
@@ -3981,9 +4070,7 @@ class GAM(Core, MetaTermMixin):
         # only; a copy here would fork persistence
         dist_param = getattr(self, "_dist_param", None)
         for k, v in self.get_params(deep=False).items():
-            if k in ("terms", "callbacks", "distribution", "link") or (
-                k == dist_param
-            ):
+            if k in ("terms", "callbacks", "distribution", "link") or (k == dist_param):
                 continue
             params[k] = _jsonable(v)
 
@@ -4022,9 +4109,7 @@ class GAM(Core, MetaTermMixin):
             "distribution": {
                 "name": self.distribution._name,
                 "scale": _jsonable(self.distribution.scale),
-                "params": _jsonable(
-                    self.distribution.get_params(deep=False)
-                ),
+                "params": _jsonable(self.distribution.get_params(deep=False)),
             },
             "link": self.link._name,
             "classes_": (
@@ -4095,8 +4180,7 @@ class GAM(Core, MetaTermMixin):
         if cls is not GAM:
             if class_name != cls.__name__:
                 raise ValueError(
-                    f"archive holds a {class_name}, "
-                    f"but {cls.__name__}.load was called"
+                    f"archive holds a {class_name}, but {cls.__name__}.load was called"
                 )
         elif class_name != cls.__name__:
             # GAM.load dispatches to the saved model's class (#491)
@@ -4148,7 +4232,6 @@ class GAM(Core, MetaTermMixin):
         gam.statistics_ = {**statistics_meta, **stats_arrays}
         gam.logs_ = defaultdict(list)
         return gam
-
 
     def _exposure_to_weights(self, y, exposure=None, weights=None):
         """Simple tool to create a common API.
@@ -4499,9 +4582,7 @@ class LinearGAM(GAM):
             verbose=self.verbose,
         )
 
-        nu = max(
-            self.statistics_["n_samples"] - self.statistics_["edof"], 1.0
-        )
+        nu = max(self.statistics_["n_samples"] - self.statistics_["edof"], 1.0)
         z = stats.norm.ppf((1 + proportion) / 2)
         k = z * np.sqrt(nu / stats.chi2.ppf(1 - confidence, nu))
         mu = self.predict_mu(X)
@@ -4528,9 +4609,7 @@ class DistributionParamMixin:
 
     def get_params(self, deep=False):
         params = super(DistributionParamMixin, self).get_params(deep=deep)
-        params[self._dist_param] = getattr(
-            self.distribution, self._dist_param
-        )
+        params[self._dist_param] = getattr(self.distribution, self._dist_param)
         return params
 
     def set_params(self, deep=False, force=False, **parameters):
@@ -4579,9 +4658,7 @@ class TGAM(DistributionParamMixin, GAM):
         if kwargs.get("link", "identity") != "identity":
             # the robust weights bypass the link-gradient factor: a
             # non-identity link would get silently wrong weights
-            raise NotImplementedError(
-                "TGAM supports the identity link only"
-            )
+            raise NotImplementedError("TGAM supports the identity link only")
         super(TGAM, self).__init__(
             terms=terms,
             distribution=TDist(df),
@@ -4722,9 +4799,7 @@ class QuantileGAM(DistributionParamMixin, GAM):
             # the check-loss working weights bypass the link-gradient
             # factor: a non-identity link would get silently wrong
             # weights
-            raise NotImplementedError(
-                "QuantileGAM supports the identity link only"
-            )
+            raise NotImplementedError("QuantileGAM supports the identity link only")
         super(QuantileGAM, self).__init__(
             terms=terms,
             distribution=AsymmetricLaplaceDist(quantile),
@@ -4741,7 +4816,8 @@ class QuantileGAM(DistributionParamMixin, GAM):
 
     def _validate_params(self):
         """Validate the quantile as well as the base parameters (the
-        set_params routing bypasses __init__)."""
+        set_params routing bypasses __init__).
+        """
         q = self.distribution.quantile
         if q is None or not 0 < q < 1:
             raise ValueError(
@@ -5163,7 +5239,17 @@ class PoissonGAM(GAM):
         y, weights = self._exposure_to_weights(y, exposure, weights)
         return self._loglikelihood(y, mu, weights=weights, rescale_y=True)
 
-    def fit(self, X, y, exposure=None, weights=None, *, _modelmat=None, chunk_size=None, offset=None):
+    def fit(
+        self,
+        X,
+        y,
+        exposure=None,
+        weights=None,
+        *,
+        _modelmat=None,
+        chunk_size=None,
+        offset=None,
+    ):
         """Fit the generalized additive model.
 
         Parameters
@@ -5272,10 +5358,10 @@ class PoissonGAM(GAM):
         Parameters
         ----------
         X : array
-          input data of shape (n_samples, m_features)
+            input data of shape (n_samples, m_features)
 
         y : array
-          label data of shape (n_samples, )
+            label data of shape (n_samples, )
 
         exposure : array-like shape (n_samples, ) or None, default: None
             containing exposures
@@ -5286,27 +5372,27 @@ class PoissonGAM(GAM):
             if None, defaults to array of ones
 
         return_scores : boolean, default False
-          whether to return the hyperparameters
-          and score for each element in the grid
+            whether to return the hyperparameters
+            and score for each element in the grid
 
         keep_best : boolean
-          whether to keep the best GAM as self.
-          default: True
+            whether to keep the best GAM as self.
+            default: True
 
         objective : string, default: 'auto'
-          metric to optimize. must be in ['AIC', 'AICc', 'GCV', 'UBRE', 'auto']
-          if 'auto', then grid search will optimize GCV for models with unknown
-          scale and UBRE for models with known scale.
+            metric to optimize. must be in ['AIC', 'AICc', 'GCV', 'UBRE', 'auto']
+            if 'auto', then grid search will optimize GCV for models with unknown
+            scale and UBRE for models with known scale.
 
-        **kwargs : dict, default {'lam': np.logspace(-3, 3, 11)}
-          pairs of parameters and iterables of floats, or
-          parameters and iterables of iterables of floats.
+        **param_grids : dict, default {'lam': np.logspace(-3, 3, 11)}
+            pairs of parameters and iterables of floats, or
+            parameters and iterables of iterables of floats.
 
-          if iterable of iterables of floats, the outer iterable must have
-          length m_features.
+            if iterable of iterables of floats, the outer iterable must have
+            length m_features.
 
-          the method will make a grid of all the combinations of the parameters
-          and fit a GAM to each combination.
+            the method will make a grid of all the combinations of the parameters
+            and fit a GAM to each combination.
 
 
         Returns
@@ -5396,7 +5482,8 @@ class ZeroInflatedPoissonGAM(PoissonGAM):
     def _validate_params(self):
         """Validate the zero-inflation parameter as well as the base
         parameters (set_params and direct attribute assignment bypass
-        __init__)."""
+        __init__).
+        """
         if self.pi is not None and not 0 <= self.pi < 1:
             raise ValueError(
                 f"pi must be None or in [0, 1) for the zero-inflated "
@@ -5407,14 +5494,16 @@ class ZeroInflatedPoissonGAM(PoissonGAM):
     @property
     def pi_(self):
         """The fitted structural-zero probability (the EM estimate, or
-        the user-specified ``pi``)."""
+        the user-specified ``pi``).
+        """
         return self.pi
 
     def _structural_responsibility(self, X, y):
         """E-step (Lambert 1992): the posterior probability that an
         exact zero is structural,
         ``r_i = pi / (pi + (1 - pi) exp(-mu_i))``; zero for positive
-        observations."""
+        observations.
+        """
         if not self.pi:
             return np.zeros(len(y))
         mu = self.predict_mu(X)
@@ -5538,18 +5627,15 @@ class ZeroInflatedPoissonGAM(PoissonGAM):
                 "exposure is not supported for ZeroInflatedPoissonGAM: "
                 "the ZIP likelihood assumes integer counts"
             )
-        return super(ZeroInflatedPoissonGAM, self).loglikelihood(
-            X, y, weights=weights
-        )
+        return super(ZeroInflatedPoissonGAM, self).loglikelihood(X, y, weights=weights)
 
     def predict(self, X, exposure=None):
         """Predict the latent intensity mu given X. exposure is not
         supported for the zero-inflated model: passing it raises
-        ``ValueError``."""
+        ``ValueError``.
+        """
         if exposure is not None:
-            raise ValueError(
-                "exposure is not supported for ZeroInflatedPoissonGAM"
-            )
+            raise ValueError("exposure is not supported for ZeroInflatedPoissonGAM")
         return super(ZeroInflatedPoissonGAM, self).predict(X)
 
     def gridsearch(
@@ -5565,7 +5651,8 @@ class ZeroInflatedPoissonGAM(PoissonGAM):
     ):
         """Gridsearch over the hyperparameters. exposure is not
         supported for the zero-inflated model (the ZIP likelihood
-        assumes integer counts): passing it raises ``ValueError``."""
+        assumes integer counts): passing it raises ``ValueError``.
+        """
         if exposure is not None:
             raise ValueError(
                 "exposure is not supported for ZeroInflatedPoissonGAM: "

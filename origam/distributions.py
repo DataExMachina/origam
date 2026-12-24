@@ -259,7 +259,7 @@ class BinomialDist(Distribution):
         self._exclude.append("scale")
         self._domain = (0.0, self.levels)
         self._domain_open = (False, False)
-        self._domain_str = "[0, {}]".format(self.levels)
+        self._domain_str = f"[0, {self.levels}]"
 
     def log_pdf(self, y, mu, weights=None):
         """
@@ -350,9 +350,6 @@ class BinomialDist(Distribution):
 class PoissonDist(Distribution):
     """
     Poisson Distribution
-
-    Parameters
-    ----------
     """
 
     def __init__(self):
@@ -474,9 +471,7 @@ class NegativeBinomialDist(Distribution):
                 f"alpha must be > 0 for the negative binomial distribution; "
                 f"found: {alpha}"
             )
-        super(NegativeBinomialDist, self).__init__(
-            name="negative_binomial", scale=1.0
-        )
+        super(NegativeBinomialDist, self).__init__(name="negative_binomial", scale=1.0)
         self.alpha = alpha
         self._exclude.append("scale")
         self._domain = (0.0, np.inf)
@@ -508,9 +503,7 @@ class NegativeBinomialDist(Distribution):
         # scipy's nbinom(n, p) matches NB2 with n = alpha and
         # p = 1 / (1 + mu / alpha): mean n(1-p)/p = mu, variance
         # n(1-p)/p^2 = mu + mu^2 / alpha
-        return sp.stats.nbinom.logpmf(
-            y, n=self.alpha, p=1.0 / (1.0 + mu / self.alpha)
-        )
+        return sp.stats.nbinom.logpmf(y, n=self.alpha, p=1.0 / (1.0 + mu / self.alpha))
 
     @divide_weights
     def V(self, mu):
@@ -548,10 +541,7 @@ class NegativeBinomialDist(Distribution):
         deviances : np.array of length n
         """
         size = self.alpha
-        dev = 2 * (
-            ylogydu(y, mu)
-            - (y + size) * np.log((y + size) / (mu + size))
-        )
+        dev = 2 * (ylogydu(y, mu) - (y + size) * np.log((y + size) / (mu + size)))
 
         if scaled:
             dev /= self.scale
@@ -887,15 +877,14 @@ class TDist(Distribution):
         w = (self.df + 1.0) / (self.df + ((y - mu) / sigma) ** 2)
         # the precision-weighted EM update: the sample weights are
         # precisions, so the weighted mean of the squared residuals
-        return float(
-            np.sum(weights * w * (y - mu) ** 2) / np.sum(weights)
-        )
+        return float(np.sum(weights * w * (y - mu) ** 2) / np.sum(weights))
 
     def _sigma_hat(self, y, mu):
         """The current sigma estimate: the fitted scale, falling back
         to the unweighted residual RMS before the first estimate
         exists, floored at 1.0 when the residuals are exactly zero
-        (constant targets) so the robust weights stay finite."""
+        (constant targets) so the robust weights stay finite.
+        """
         if self.scale:
             return self.scale
         sigma = np.sqrt(np.mean((y - mu) ** 2))
@@ -907,7 +896,8 @@ class TDist(Distribution):
         """The robust PIRLS weights (Lange, Little and Taylor 1989):
         ``sqrt(w_sample * (df + 1) / (df + d_i^2))`` with
         ``d_i = (y_i - mu_i) / sigma`` - outliers are downweighted. The
-        scale is the current estimate (see `_sigma_hat`)."""
+        scale is the current estimate (see `_sigma_hat`).
+        """
         if weights is None:
             weights = np.ones_like(mu)
         sigma = self._sigma_hat(y, mu)
@@ -928,9 +918,10 @@ class TDist(Distribution):
         random_samples : np.array of same shape as mu
         """
         standard_deviation = self.scale if self.scale else 1.0
-        return np.random.standard_t(
-            df=self.df, size=np.shape(mu)
-        ) * standard_deviation + mu
+        return (
+            np.random.standard_t(df=self.df, size=np.shape(mu)) * standard_deviation
+            + mu
+        )
 
     @multiply_weights
     def deviance(self, y, mu, scaled=True):
@@ -1000,8 +991,7 @@ class TweedieDist(Distribution):
     def __init__(self, power=1.5):
         if power is None or not 1 < power < 2:
             raise ValueError(
-                f"power must be in (1, 2) for the Tweedie distribution; "
-                f"found: {power}"
+                f"power must be in (1, 2) for the Tweedie distribution; found: {power}"
             )
         super(TweedieDist, self).__init__(name="tweedie", scale=None)
         self.power = power
@@ -1099,7 +1089,7 @@ class TweedieDist(Distribution):
         -------
         variance : np.array of length n
         """
-        return mu ** self.power
+        return mu**self.power
 
     @multiply_weights
     def deviance(self, y, mu, scaled=True):
@@ -1165,9 +1155,7 @@ class TweedieDist(Distribution):
         draws = np.zeros_like(mu)
         active = n > 0
         if np.any(active):
-            draws[active] = np.random.gamma(
-                shape=n[active] * alpha, scale=tau[active]
-            )
+            draws[active] = np.random.gamma(shape=n[active] * alpha, scale=tau[active])
         return draws
 
 
@@ -1284,7 +1272,8 @@ class AsymmetricLaplaceDist(Distribution):
         contract): ``sqrt(w_sample * tau / |r_i|)`` for positive
         residuals and ``sqrt(w_sample * (1 - tau) / |r_i|)`` for
         negative ones, with |r| floored at 1e-3 so the weights stay
-        finite at near-zero residuals."""
+        finite at near-zero residuals.
+        """
         if weights is None:
             weights = np.ones_like(np.asarray(mu, dtype=float))
         tau = self.quantile

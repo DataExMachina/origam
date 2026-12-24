@@ -9,6 +9,13 @@ fixtures.
 
 ### Changed
 
+- The documentation build is now **warning-budget-gated**: the numpydoc
+  corrections across `terms`, `origam`, `distributions` and `callbacks`
+  (the empty/`None` parameter sections, the stale `**kwargs` name in
+  `gridsearch`, the 2-space continuations, the mis-documented parameter
+  lists) took the content warnings to zero; the remaining 147 are
+  nbconvert-template divs emitted while converting the quick-start
+  notebook (an upstream artifact), and the CI fails on any new warning.
 - **Breaking**: the distribution and the import name are now
   **`origam`** (they were `pygam` — upstream's own name, so installing
   the fork shadowed upstream's PyPI distribution). `import origam`

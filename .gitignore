@@ -50,6 +50,8 @@ build/
 # Documentation
 ###############
 _build/
+_site/
+site/
 .ipynb_checkpoints/
 
 # PyCharm
