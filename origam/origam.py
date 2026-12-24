@@ -2221,19 +2221,24 @@ class GAM(Core, MetaTermMixin):
             )
         self.statistics_["scale"] = self.distribution.scale
         self.statistics_["cov"] = cov_base * self.distribution.scale**2
-        self.statistics_["se"] = self.statistics_["cov"].diagonal() ** 0.5
+        # exactly confounded coefficients have a zero variance, up to a
+        # rounding error of either sign
+        self.statistics_["se"] = self.statistics_["cov"].diagonal().clip(min=0) ** 0.5
         self.statistics_["confound_bases"] = (
             confound_bases if confound_bases is not None else [None] * len(self.terms)
         )
-        self.statistics_["AIC"] = self._estimate_AIC(y=y, mu=mu, weights=weights)
+        loglik = self._loglikelihood(y, mu, weights=weights)
+        self.statistics_["AIC"] = self._estimate_AIC(
+            y=y, mu=mu, weights=weights, loglik=loglik
+        )
         self.statistics_["AICc"] = self._estimate_AICc(y=y, mu=mu, weights=weights)
         self.statistics_["pseudo_r2"] = self._estimate_r2(
-            y=y, mu=mu, weights=weights, offset=offset
+            y=y, mu=mu, weights=weights, offset=offset, loglik=loglik
         )
         self.statistics_["GCV"], self.statistics_["UBRE"] = self._estimate_GCV_UBRE(
-            modelmat=modelmat, y=y, weights=weights, gamma=self.gamma, offset=offset
+            y=y, weights=weights, gamma=self.gamma, mu=mu
         )
-        self.statistics_["loglikelihood"] = self._loglikelihood(y, mu, weights=weights)
+        self.statistics_["loglikelihood"] = loglik
         self.statistics_["deviance"] = self.distribution.deviance(
             y=y, mu=mu, weights=weights
         ).sum()
@@ -2245,7 +2250,7 @@ class GAM(Core, MetaTermMixin):
         )
         self.statistics_["p_values"] = self._estimate_p_values()
 
-    def _estimate_AIC(self, y, mu, weights=None):
+    def _estimate_AIC(self, y, mu, weights=None, loglik=None):
         """
         Estimate the Akaike Information Criterion.
 
@@ -2258,6 +2263,9 @@ class GAM(Core, MetaTermMixin):
         weights : array-like shape (n_samples, ) or None, optional
             containing sample weights
             if None, defaults to array of ones
+        loglik : float or None, optional (default=None)
+            the model log-likelihood, computed by the caller and shared
+            with the other statistics; recomputed when None
 
         Returns
         -------
@@ -2266,11 +2274,9 @@ class GAM(Core, MetaTermMixin):
         estimated_scale = not (
             self.distribution._known_scale
         )  # if we estimate the scale, that adds 2 dof
-        return (
-            -2 * self._loglikelihood(y=y, mu=mu, weights=weights)
-            + 2 * self.statistics_["edof"]
-            + 2 * estimated_scale
-        )
+        if loglik is None:
+            loglik = self._loglikelihood(y=y, mu=mu, weights=weights)
+        return -2 * loglik + 2 * self.statistics_["edof"] + 2 * estimated_scale
 
     def _estimate_AICc(self, y, mu, weights=None):
         """
@@ -2300,7 +2306,9 @@ class GAM(Core, MetaTermMixin):
             y.shape[0] - edof - 2
         )
 
-    def _estimate_r2(self, X=None, y=None, mu=None, weights=None, offset=None):
+    def _estimate_r2(
+        self, X=None, y=None, mu=None, weights=None, offset=None, loglik=None
+    ):
         """
         Estimate some pseudo R^2 values.
 
@@ -2319,6 +2327,9 @@ class GAM(Core, MetaTermMixin):
         offset : array-like shape (n_samples, ) or None, optional
             the fitted offset; when given, the null model is the
             intercept-only fit with the offset in its linear predictor
+        loglik : float or None, optional (default=None)
+            the model log-likelihood, computed by the caller and shared
+            with the other statistics; recomputed when None
 
         Returns
         -------
@@ -2340,7 +2351,9 @@ class GAM(Core, MetaTermMixin):
         full_d = self.distribution.deviance(y=y, mu=mu, weights=weights)
 
         null_ll = self._loglikelihood(y=y, mu=null_mu, weights=weights)
-        full_ll = self._loglikelihood(y=y, mu=mu, weights=weights)
+        full_ll = loglik
+        if full_ll is None:
+            full_ll = self._loglikelihood(y=y, mu=mu, weights=weights)
 
         r2 = OrderedDict()
         r2["explained_deviance"] = 1.0 - full_d.sum() / null_d.sum()
@@ -2459,13 +2472,20 @@ class GAM(Core, MetaTermMixin):
         else:
             Lam = p_vals[:0]  # exactly unpenalized: no Occam term
 
-        sign, logdet_A = np.linalg.slogdet(A)
+        # a singular A has no determinant, only rounding noise of either sign:
+        # decide on the condition number of the unit-diagonal matrix
+        d = np.sqrt(np.diag(A).clip(min=np.finfo(float).tiny))
+        A = A / d / d[:, None]
+        spectrum = np.linalg.eigvalsh(A)
+        if spectrum[0] <= 1e-13 * spectrum[-1]:
+            return np.inf
+        logdet_A = np.log(spectrum).sum() + 2.0 * np.log(d).sum()
         # pyGAM's statistics deviance is scaled by the estimated phi
         # (= scale**2 for Gaussian); the criterion uses the phi = 1
         # convention, for which the determinant terms are derived
         data_part = deviance * scale**2
         reml = data_part + beta_P_beta + logdet_A - np.log(Lam).sum()
-        if sign <= 0 or not np.isfinite(reml):
+        if not np.isfinite(reml):
             # fail closed for a minimization criterion without killing
             # the fit: rank-deficient designs keep finite statistics
             # elsewhere (svd-mask convention)
@@ -2481,6 +2501,7 @@ class GAM(Core, MetaTermMixin):
         add_scale=True,
         weights=None,
         offset=None,
+        mu=None,
     ):
         """
         Generalized Cross Validation and Un-Biased Risk Estimator.
@@ -2506,6 +2527,11 @@ class GAM(Core, MetaTermMixin):
         offset : array-like shape (n_samples, ) or None, optional
             the fitted offset added to the linear predictor before
             scoring
+        mu : array-like of shape (n_samples, ) or None, optional (default=None)
+            the expected value of the targets, computed by the caller and
+            shared with the other statistics; when given it already
+            contains the offset and ``offset``/``modelmat``/``X`` are
+            unused; recomputed when None
 
         Returns
         -------
@@ -2526,16 +2552,16 @@ class GAM(Core, MetaTermMixin):
                 f"gamma scaling should be greater than 1, but found gamma = {gamma}"
             )
 
-        if modelmat is None:
-            modelmat = self._modelmat(X)
-
         if weights is None:
             weights = np.ones_like(y).astype("float64")
 
-        lp = self._linear_predictor(modelmat=modelmat)
-        if offset is not None:
-            lp = lp + offset
-        mu = self.link.mu(lp, self.distribution)
+        if mu is None:
+            if modelmat is None:
+                modelmat = self._modelmat(X)
+            lp = self._linear_predictor(modelmat=modelmat)
+            if offset is not None:
+                lp = lp + offset
+            mu = self.link.mu(lp, self.distribution)
         n = y.shape[0]
         edof = self.statistics_["edof"]
 
