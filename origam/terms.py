@@ -13,6 +13,7 @@ import scipy as sp
 # coefficient count
 MAX_FACTOR_BY_LEVELS = 1000
 
+from origam import _design
 from origam.core import Core, nice_repr
 from origam.penalties import CONSTRAINTS, PENALTIES
 from origam.utils import (
@@ -1195,23 +1196,16 @@ class SplineTerm(Term):
         constraint direction is computed from the sparse column sums
         (O(nnz), never densifying the raw basis).
         """
-        c = np.asarray(self._raw_columns(X, verbose=verbose).sum(axis=0)).ravel()
-        c = c.astype(float)
-        norm = np.linalg.norm(c)
-        if not np.isfinite(norm) or norm == 0.0:
-            raise ValueError(
-                "degenerate sum-to-zero constraint direction: the basis "
-                "columns sum to zero"
-            )
-        c /= norm
-        m = len(c)
-        p = int(np.argmax(np.abs(c)))
-        Z = sp.sparse.lil_array((m, m - 1))
-        cols = [j for j in range(m) if j != p]
-        for out_j, j in enumerate(cols):
-            Z[j, out_j] = 1.0
-            Z[p, out_j] = -c[j] / c[p]
-        return sp.sparse.csc_array(Z)
+        return _design.sum_to_zero(self._column_sums(X))
+
+    def _column_sums(self, X):
+        """Column sums of the plain basis over the term's own rows."""
+        x = dense_col(X[:, self.feature])
+        if self.by_level is not None:  # factor level: its rows only
+            x = x[dense_col(X[:, self.by]) == self.by_level]
+        return _design.column_sums(
+            x, self.edge_knots_, self.n_splines, self.spline_order, self.basis == "cp"
+        )
 
     def _raw_columns(self, X, verbose=False):
         """The term's basis before the sum-to-zero transform."""
@@ -1823,29 +1817,11 @@ class TensorTerm(SplineTerm, MetaTermMixin):
         marginal's column-sum direction). O(prod(m_i)) memory via the
         2-nonzero-per-column form.
         """
-        c_factors = []
+        c = np.ones(1)
         for term in self._terms:
-            c_i = np.asarray(term._raw_columns(X, verbose=False).sum(axis=0)).ravel()
-            c_i = c_i.astype(float)
-            norm = np.linalg.norm(c_i)
-            if not np.isfinite(norm) or norm == 0.0:
-                raise ValueError(
-                    "degenerate sum-to-zero constraint direction: the "
-                    "basis columns sum to zero"
-                )
-            c_i /= norm
-            c_factors.append(c_i)
-        c = c_factors[0]
-        for c_i in c_factors[1:]:
-            c = np.kron(c, c_i)
-        m = len(c)
-        p = int(np.argmax(np.abs(c)))
-        Z = sp.sparse.lil_array((m, m - 1))
-        cols = [j for j in range(m) if j != p]
-        for out_j, j in enumerate(cols):
-            Z[j, out_j] = 1.0
-            Z[p, out_j] = -c[j] / c[p]
-        return sp.sparse.csc_array(Z)
+            c_i = term._column_sums(X)
+            c = np.kron(c, c_i / np.linalg.norm(c_i))
+        return _design.sum_to_zero(c)
 
     def build_columns(self, X, verbose=False):
         """Construct the model matrix columns for the term.

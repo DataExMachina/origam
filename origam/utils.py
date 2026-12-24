@@ -182,7 +182,7 @@ def check_array(
     array : validated array
     """
     # sparse input (#279): keep it sparse, validate the stored data -
-    # densifying to n×m is exactly what the caller is avoiding
+    # densifying to n x m is exactly what the caller is avoiding
     if sp.sparse.issparse(array):
         if array.ndim < 2:
             msg = (
@@ -208,9 +208,7 @@ def check_array(
         if n_feats is not None:
             m = array.shape[1]
             if m != n_feats:
-                raise ValueError(
-                    f"{name} must have {n_feats} features, but found {m}"
-                )
+                raise ValueError(f"{name} must have {n_feats} features, but found {m}")
         if array.shape[0] < min_samples:
             raise ValueError(
                 f"{name} should have at least {min_samples} samples, "
@@ -442,8 +440,7 @@ def check_lengths(*arrays):
     None
     """
     lengths = [
-        array.shape[0] if sp.sparse.issparse(array) else len(array)
-        for array in arrays
+        array.shape[0] if sp.sparse.issparse(array) else len(array) for array in arrays
     ]
     if len(np.unique(lengths)) > 1:
         raise ValueError(f"Inconsistent data lengths: {lengths}")
@@ -719,10 +716,11 @@ def gen_edge_knots(data, dtype, verbose=True):
 
 
 # which implementation builds the B-spline basis (M3-06, #408):
+#   "runs"   - order + 1 local values per row (C kernel or NumPy twin)
 #   "deboor" - vectorized De Boor recursion in numpy (historical)
 #   "scipy"  - C scipy.interpolate.BSpline.design_matrix for in-range
 #              points, De Boor core for extrapolated ones
-_basis_impl = "deboor"
+_basis_impl = "runs"
 
 
 def _deboor_basis_core(x, aug_knots, spline_order, periodic):
@@ -844,11 +842,12 @@ def b_spline_basis(
     verbose : bool, default: True
         whether to print warnings
     impl : str, optional (default: None)
-        basis implementation: 'deboor' (the historical vectorized numpy
+        basis implementation: 'runs' (order + 1 local values per row, the
+        default), 'deboor' (the historical vectorized numpy
         recursion) or 'scipy' (C ``scipy.interpolate.BSpline.design_matrix``
         for in-range points, De Boor core for extrapolated ones - outputs
         are equivalent, extrapolation included). None uses the module-level
-        ``_basis_impl`` default ('deboor').
+        ``_basis_impl`` default ('runs').
 
     Returns
     -------
@@ -905,9 +904,9 @@ def b_spline_basis(
     aug_knots[-1] += 1e-9  # want last knot inclusive
 
     impl = _basis_impl if impl is None else impl
-    if impl not in ("deboor", "scipy"):
+    if impl not in ("runs", "deboor", "scipy"):
         raise ValueError(
-            f"unknown basis implementation {impl!r}: use 'deboor' or 'scipy'"
+            f"unknown basis implementation {impl!r}: use 'runs', 'deboor' or 'scipy'"
         )
 
     if len(x) == 0:
@@ -917,7 +916,26 @@ def b_spline_basis(
             return sp.sparse.csc_array((0, columns))
         return np.zeros((0, columns))
 
-    if impl == "deboor":
+    if impl == "runs":
+        from origam import _design
+
+        # x is already rescaled to [0, 1]
+        columns = n_splines - spline_order * periodic
+        start, val = _design.spline_runs(x, (0.0, 1.0), columns, spline_order, periodic)
+        width = spline_order + 1
+        cols = start[:, None] + np.arange(width, dtype=np.int32)
+        bases = sp.sparse.csr_array(
+            (
+                val.ravel(),
+                cols.ravel(),
+                np.arange(0, val.size + 1, width, dtype=np.int32),
+            ),
+            shape=(len(x), _design.raw_columns(columns, spline_order, periodic)),
+        )
+        if periodic and spline_order:
+            bases = bases @ _design.fold(columns, spline_order, periodic)
+        bases = bases.tocsc()
+    elif impl == "deboor":
         bases = _deboor_basis_core(x, aug_knots, spline_order, periodic)
     else:
         # C implementation for in-range points (#408); extrapolated points
