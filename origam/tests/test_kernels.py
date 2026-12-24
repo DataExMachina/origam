@@ -199,5 +199,5 @@ def test_a_non_contiguous_output_buffer_is_rejected(kernels):
     rng = np.random.default_rng(0)
     start, val, lens, M = runs(rng, 50, (4, 1), (8, 3))
     strided = np.zeros((50, 2 * M))[:, ::2]
-    with pytest.raises((BufferError, TypeError, ValueError), match="contiguous"):
+    with pytest.raises((BufferError, ValueError), match="contiguous"):
         kernels.scatter(start, val, lens, 50, 0, 50, np.ones(50), M, strided)

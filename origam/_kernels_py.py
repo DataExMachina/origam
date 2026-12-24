@@ -4,10 +4,10 @@ Used when the extension is missing (no compiler, PyPy, ORIGAM_DISABLE_NATIVE=1)
 and as the oracle of the C kernels in the test suite.
 
 The kernels trust their index buffers: 0 <= start and start + len <= M is
-enforced once by the caller (Design._evaluate), never here. Output buffers
-must be C-contiguous float64/int32 arrays - the C twin enforces it through
-the buffer protocol, and scatter raises rather than silently writing into a
-reshape copy.
+enforced once by the caller (the planned Design._evaluate), never here. Output
+buffers must be C-contiguous float64/int32 arrays - the C twin enforces it
+through the buffer protocol, and scatter raises rather than silently writing
+into a reshape copy.
 """
 
 import numpy as np
