@@ -306,6 +306,10 @@ static void release(Bufs *b)
 /* returns the element count, or -1 with an exception set (buffers released) */
 static ptrdiff_t take(Bufs *b, PyObject *o, char kind, int rw, const char *name)
 {
+    if (b->n >= 8) { /* every caller must stay within Bufs.v's 8 slots */
+        PyErr_SetString(PyExc_RuntimeError, "too many buffers");
+        return -1;
+    }
     if (get_buf(o, &b->v[b->n], kind, rw, name)) {
         release(b);
         return -1;
@@ -337,12 +341,19 @@ static int take_runs(Bufs *b, PyObject *start, PyObject *val, PyObject *len, Py_
         return -1;
     const int32_t *l = PTR(*b, 2, int32_t);
     ptrdiff_t K = 0;
-    int ok = (n >= 0 && a >= 0 && a <= e && e <= n && cs == R * n);
     for (ptrdiff_t p = 0; p < R; ++p) {
-        ok = ok && l[p] >= 1 && l[p] <= OG_MAX_ORDER + 1;
+        if (l[p] < 1 || l[p] > OG_MAX_ORDER + 1) {
+            PyErr_SetString(PyExc_ValueError, "inconsistent run buffers");
+            release(b);
+            return -1;
+        }
         K += l[p];
     }
-    if (!ok || cv != n * K) {
+    /* every size product is checked division-first so a crafted huge n or K
+     * cannot overflow ptrdiff_t before the comparison rejects it (CWE-190) */
+    if (n < 0 || a < 0 || a > e || e > n
+        || (R > 0 && (n > cs / R || cs != R * n)) || (R == 0 && cs != 0)
+        || (K == 0 && cv != 0) || (K > 0 && n > cv / K) || cv != n * K) {
         PyErr_SetString(PyExc_ValueError, "inconsistent run buffers");
         release(b);
         return -1;
@@ -371,7 +382,8 @@ static PyObject *py_basis(PyObject *self, PyObject *args)
     (void)self;
     if (!PyArg_ParseTuple(args, "OddiiiiOO", &ox, &lo, &hi, &cells, &p, &periodic, &col0, &os, &ov))
         return NULL;
-    if (p < 0 || p > OG_MAX_ORDER || cells < 1 || col0 < 0)
+    if (p < 0 || p > OG_MAX_ORDER || cells < 1 || col0 < 0
+        || col0 > INT32_MAX - cells)
         return PyErr_Format(PyExc_ValueError, "unsupported basis: order %d, %d cells", p, cells);
     const ptrdiff_t n = take(&b, ox, 'd', RO, "x");
     if (n < 0)
@@ -415,7 +427,7 @@ static PyObject *py_gram(PyObject *self, PyObject *args)
     const ptrdiff_t M = take(&b, orr, 'd', RW, "r");
     if (M < 0)
         return NULL;
-    if (cw != n || cz != n || cN != M * M)
+    if (M < 1 || M > ((ptrdiff_t)1 << 31) || cw != n || cz != n || cN != M * M)
         return bad_size(&b, "w2/wz/N/r");
     Py_BEGIN_ALLOW_THREADS
     gram(r.start, r.val, r.len, r.R, n, a, e, PTR(b, 3, double), PTR(b, 4, double), M,
@@ -484,7 +496,7 @@ static PyObject *py_quadform(PyObject *self, PyObject *args)
     const ptrdiff_t co = take(&b, oo, 'd', RW, "out");
     if (co < 0)
         return NULL;
-    if (M < 1 || cC != M * M || co != n)
+    if (M < 1 || M > ((ptrdiff_t)1 << 31) || cC != M * M || co != n)
         return bad_size(&b, "C/out");
     Py_BEGIN_ALLOW_THREADS
     quadform(r.start, r.val, r.len, r.R, n, a, e, M, PTR(b, 3, double), PTR(b, 4, double));
@@ -510,7 +522,8 @@ static PyObject *py_scatter(PyObject *self, PyObject *args)
     const ptrdiff_t cD = take(&b, oD, 'd', RW, "D");
     if (cD < 0)
         return NULL;
-    if (M < 1 || cw != n || cD != (e - a) * M)
+    if (M < 1 || M > ((ptrdiff_t)1 << 31) || cw != n || e - a > cD / M
+        || cD != (e - a) * M)
         return bad_size(&b, "sw/D");
     Py_BEGIN_ALLOW_THREADS
     scatter(r.start, r.val, r.len, r.R, n, a, e, PTR(b, 3, double), M, PTR(b, 4, double));

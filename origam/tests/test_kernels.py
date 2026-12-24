@@ -185,6 +185,10 @@ def test_bad_buffers_raise_instead_of_crashing():
         kernels.gram(start, val, lens, n, 0, n, out, out, np.zeros((M, M - 1)), beta)
     with pytest.raises(ValueError, match="unsupported"):
         kernels.basis(out, 0.0, 1.0, 5, 16, 0, 0, start[0], val)
+    with pytest.raises(ValueError, match="wrong size"):
+        # M = 2**32: M*M overflowed ptrdiff_t, the size check passed with an
+        # empty C buffer and the kernel read wild memory (CWE-190, review)
+        kernels.quadform(start, val, lens, 50, 0, 50, np.empty(0), 2**32, out)
 
 
 def test_compiled_kernels_are_there_when_expected():
