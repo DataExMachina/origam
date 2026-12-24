@@ -114,6 +114,7 @@ def test_runs_match_deboor(order, periodic):
     got = b_spline_basis(x, knots, impl="runs", **kwargs)
     assert got.shape == expected.shape
     assert got.indices.dtype == np.int32
+    assert got.indptr.dtype == np.int32
     np.testing.assert_allclose(got.toarray(), expected.toarray(), atol=1e-12)
 
 
