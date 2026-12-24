@@ -220,6 +220,7 @@ def compare(ref, new, noise=None):
             continue
         filled = int((np.isnan(x) & np.isfinite(y)).sum())
         flipped = int((np.isnan(x) & np.isinf(y)).sum())
+        cleared = int((np.isinf(x) & np.isfinite(y)).sum())
         both = np.isfinite(x) & np.isfinite(y)
         if both.any():
             diff = float(
@@ -230,9 +231,10 @@ def compare(ref, new, noise=None):
             if diff > allowed:
                 label = f"[{a[seed + '/family']}] {a[seed + '/terms']}"
                 failures.append(f"{name}: {diff:.1e} > {allowed:.0e} {label}")
-        if filled or flipped:
+        if filled or flipped or cleared:
             fixed.append(
-                f"{name}: {filled} NaN->finite, {flipped} NaN->inf (arbitrate)"
+                f"{name}: {filled} NaN->finite, {cleared} inf->finite, "
+                f"{flipped} NaN->inf (arbitrate)"
             )
     failures += [f"{name}: unexpected" for name in b.files if name not in a.files]
     for key, (diff, seed, allowed) in worst.items():

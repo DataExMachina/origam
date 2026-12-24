@@ -58,6 +58,7 @@ site/
 #########
 .idea/
 
-# Benchmark run artifacts #
-##########################
-*.npz
+# Benchmark run artifacts (repo root only: the golden fixtures under
+# origam/tests/ stay trackable)
+################################
+/*.npz

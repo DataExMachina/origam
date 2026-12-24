@@ -56,3 +56,14 @@ def test_compare_counts_nan_fills_without_failing_a_matching_output(tmp_path):
     _npz(ref, [np.nan, 1.0])
     _npz(new, [5.0, 1.0])
     assert differential.compare(str(ref), str(new)) is False
+
+
+def test_compare_counts_cleared_infinities_for_arbitration(tmp_path, capsys):
+    """inf -> finite in the new code is also a change (slogdet overflow makes
+    reference infs common): counted for arbitration, never silent, never a
+    failure by itself."""
+    ref, new = tmp_path / "ref.npz", tmp_path / "new.npz"
+    _npz(ref, [np.inf, 1.0])
+    _npz(new, [5.0, 1.0])
+    assert differential.compare(str(ref), str(new)) is False
+    assert "1 inf->finite" in capsys.readouterr().out
