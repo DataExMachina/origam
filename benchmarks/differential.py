@@ -204,15 +204,36 @@ def compare(ref, new, noise=None):
         if name in c and difference(x, c[name]) > allowed / 10:
             unstable.setdefault(key, []).append(seed)
             continue
-        if name in KNOWN_REFERENCE_ERRORS or (np.isnan(x) & np.isfinite(y)).any():
+        if name in KNOWN_REFERENCE_ERRORS:
             fixed.append(name)
             continue
-        diff = difference(x, y)
-        if diff > worst.get(key, (-1.0, ""))[0]:
-            worst[key] = (diff, seed, allowed)
-        if diff > allowed:
-            label = f"[{a[seed + '/family']}] {a[seed + '/terms']}"
-            failures.append(f"{name}: {diff:.1e} > {allowed:.0e} {label}")
+        if x.shape != y.shape:
+            failures.append(f"{name}: shape {x.shape} != {y.shape}")
+            continue
+        # a NaN in the reference fixes that position only, and only when the
+        # new code is finite there; the jointly finite entries are still
+        # judged - the REML None sentinel makes reference NaNs common, and a
+        # regression hiding behind one would otherwise pass (review round 1)
+        regressed = int((np.isfinite(x) & ~np.isfinite(y)).sum())
+        if regressed:
+            failures.append(f"{name}: {regressed} finite -> non-finite")
+            continue
+        filled = int((np.isnan(x) & np.isfinite(y)).sum())
+        flipped = int((np.isnan(x) & np.isinf(y)).sum())
+        both = np.isfinite(x) & np.isfinite(y)
+        if both.any():
+            diff = float(
+                np.abs(x[both] - y[both]).max() / max(np.abs(x[both]).max(), 1e-300)
+            )
+            if diff > worst.get(key, (-1.0, ""))[0]:
+                worst[key] = (diff, seed, allowed)
+            if diff > allowed:
+                label = f"[{a[seed + '/family']}] {a[seed + '/terms']}"
+                failures.append(f"{name}: {diff:.1e} > {allowed:.0e} {label}")
+        if filled or flipped:
+            fixed.append(
+                f"{name}: {filled} NaN->finite, {flipped} NaN->inf (arbitrate)"
+            )
     failures += [f"{name}: unexpected" for name in b.files if name not in a.files]
     for key, (diff, seed, allowed) in worst.items():
         print(f"{key:26s} worst {diff:.1e} (case {seed}), allowed {allowed:.0e}")

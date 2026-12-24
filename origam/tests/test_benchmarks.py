@@ -7,9 +7,12 @@ structure so later M3 tasks can rely on its output shape.
 import sys
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "benchmarks"))
 
 import bench  # noqa: E402
+import differential  # noqa: E402
 
 
 def test_quick_run_returns_required_structure():
@@ -22,3 +25,34 @@ def test_quick_run_returns_required_structure():
             assert measurement["time_s"] > 0
             assert isinstance(measurement["peak_mem_mb"], float)
             assert measurement["peak_mem_mb"] > 0
+
+
+def _npz(path, reml):
+    np.savez(
+        path,
+        **{
+            "1/family": np.array("linear"),
+            "1/terms": np.array("s(0)"),
+            "1/REML": np.asarray(reml, dtype=float),
+        },
+    )
+
+
+def test_compare_does_not_bless_outputs_because_the_reference_has_nans(tmp_path):
+    """A drift in the jointly-finite entries must fail even when the
+    reference also carries NaNs there (the REML None sentinel makes
+    reference NaNs common): 'the reference had NaN' fixes the filled
+    positions, never the rest of the output."""
+    ref, new = tmp_path / "ref.npz", tmp_path / "new.npz"
+    _npz(ref, [np.nan, 1.0])
+    _npz(new, [5.0, 2.0])  # position 0 filled, position 1 drifted past 1e-6
+    assert differential.compare(str(ref), str(new)) is True
+
+
+def test_compare_counts_nan_fills_without_failing_a_matching_output(tmp_path):
+    """NaN -> finite alone is an improvement candidate: counted for
+    arbitration, never a failure."""
+    ref, new = tmp_path / "ref.npz", tmp_path / "new.npz"
+    _npz(ref, [np.nan, 1.0])
+    _npz(new, [5.0, 1.0])
+    assert differential.compare(str(ref), str(new)) is False
