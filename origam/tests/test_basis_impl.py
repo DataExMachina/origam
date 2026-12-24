@@ -1,16 +1,15 @@
-"""_basis_impl flag: scipy BSpline.design_matrix path (M3-06, #408).
+"""_basis_impl flag: the three evaluations of the basis agree (M3-06, #408).
 
-The default "deboor" implementation is unchanged. The "scipy" path uses
-scipy.interpolate.BSpline.design_matrix (C) for in-range points and the
-de Boor core for extrapolated points, so outputs are equivalent on the
-interpolation region and extrapolation behaves identically.
+"deboor" is the historical implementation and the reference here. The
+"scipy" path uses scipy.interpolate.BSpline.design_matrix (C) for in-range
+points and the de Boor core for extrapolated points. The default "runs"
+path only computes the order + 1 non-zeros of every row.
 """
 
 import numpy as np
 import pytest
 
-from origam import LinearGAM, s
-from origam import utils
+from origam import LinearGAM, s, utils
 from origam.utils import b_spline_basis
 
 
@@ -104,6 +103,21 @@ def test_scipy_path_fit_equivalence(monkeypatch):
     assert np.max(np.abs(pred_a - pred_b)) / pred_scale < 1e-6
 
 
+@pytest.mark.parametrize("periodic", [False, True])
+@pytest.mark.parametrize("order", range(6))
+def test_runs_match_deboor(order, periodic):
+    rng = np.random.default_rng(order)
+    knots = np.array([-2.0, 3.0])
+    x = np.r_[knots, np.linspace(-2, 3, 13), rng.uniform(-4, 5, 400)]
+    kwargs = {"n_splines": 12, "spline_order": order, "periodic": periodic}
+    expected = b_spline_basis(x, knots, impl="deboor", **kwargs)
+    got = b_spline_basis(x, knots, impl="runs", **kwargs)
+    assert got.shape == expected.shape
+    assert got.indices.dtype == np.int32
+    assert got.indptr.dtype == np.int32
+    np.testing.assert_allclose(got.toarray(), expected.toarray(), atol=1e-12)
+
+
 def test_unknown_impl_raises():
     with pytest.raises(ValueError, match="basis implementation"):
         b_spline_basis(np.linspace(0, 1, 10), np.array([0.0, 1.0]), impl="torch")
@@ -113,7 +127,7 @@ def test_empty_input_returns_empty_basis(monkeypatch):
     """b_spline_basis([]) must return an (0, m) basis, not crash on the
     assembly (post-m3 follow-up; unreachable via fit, which validates
     sample counts)."""
-    for impl in ("deboor", "scipy"):
+    for impl in ("runs", "deboor", "scipy"):
         monkeypatch.setattr(utils, "_basis_impl", impl)
         for periodic in (True, False):
             basis = b_spline_basis(
