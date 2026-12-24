@@ -7,6 +7,16 @@ fixtures.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Standard errors** are now `0.0` instead of `NaN` when an exactly
+  confounded coefficient's variance rounds to a negative value (about one
+  fit in two of `s(0) + l(0)` at λ ≥ 10 on the reference host).
+- **REML** returns `inf` systematically for singular or near-singular
+  penalized information (condition number above 1e13), where it previously
+  returned a finite but row-order-dependent number; and it no longer
+  depends on the order of the rows.
+
 ### Changed
 
 - The documentation build is now **warning-budget-gated**: the numpydoc

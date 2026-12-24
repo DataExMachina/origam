@@ -2267,6 +2267,9 @@ class GAM(Core, MetaTermMixin):
         weights : array-like shape (n_samples, ) or None, optional
             containing sample weights
             if None, defaults to array of ones
+        loglik : float or None, optional (default=None)
+            the model log-likelihood, computed by the caller and shared
+            with the other statistics; recomputed when None
 
         Returns
         -------
@@ -2328,6 +2331,9 @@ class GAM(Core, MetaTermMixin):
         offset : array-like shape (n_samples, ) or None, optional
             the fitted offset; when given, the null model is the
             intercept-only fit with the offset in its linear predictor
+        loglik : float or None, optional (default=None)
+            the model log-likelihood, computed by the caller and shared
+            with the other statistics; recomputed when None
 
         Returns
         -------
@@ -2525,6 +2531,11 @@ class GAM(Core, MetaTermMixin):
         offset : array-like shape (n_samples, ) or None, optional
             the fitted offset added to the linear predictor before
             scoring
+        mu : array-like of shape (n_samples, ) or None, optional (default=None)
+            the expected value of the targets, computed by the caller and
+            shared with the other statistics; when given it already
+            contains the offset and ``offset``/``modelmat``/``X`` are
+            unused; recomputed when None
 
         Returns
         -------
