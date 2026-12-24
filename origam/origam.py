@@ -1419,42 +1419,38 @@ class GAM(Core, MetaTermMixin):
         of is treated as untestable. Measured on the X1b fixtures
         (n=300): flagged directions at 0.046-0.052, kept directions at
         >= 0.124 (~1.6x margin on each side); fully-confounded 1x1
-        blocks land at ~1e-16. The Gram squares the QR factor's
-        condition number, so for kappa(R) ~> ~1e7 the verdict can
-        misclassify silently in either direction (designs that
-        ill-conditioned are outside the supported envelope); below
-        that, misclassification is absent in practice, and where it
-        occurs at all it is overwhelmingly conservative (a testable
-        direction dropped, p inflated).
+        blocks land at ~1e-16. The spectra are read off the inverse of
+        the R factor itself, never off a pseudo-inverse of N_rr: near
+        confounds among the *other* terms sit right at a pseudo-inverse
+        cut-off, and a wrong rank there corrupts the verdict.
         Terms without a confound map to None, leaving their statistics
         untouched.
         """
-        N = R.T @ R
-        d = np.sqrt(np.diag(N).clip(min=np.finfo(float).tiny))
-        d_inv = 1.0 / d
-        N_eq = N * d_inv[:, None] * d_inv[None, :]
-        all_idx = np.arange(N.shape[0])
+        m = R.shape[1]
+        d = np.linalg.norm(R, axis=0)
+        d_inv = 1.0 / np.where(d > 0, d, 1.0)
+        # One factorization for all the terms: the residualized information of
+        # term i is the inverse of the i-th diagonal block of (R'R)^-1 = K K',
+        # so its eigenvalues are 1 / sv^2 with sv the singular values of the rows
+        # K_i. The 1e-8 ridge (1e-16 on the Gram scale) keeps K finite: an
+        # exactly confounded direction shows up as sv ~ 1e8.
+        ridged = np.linalg.qr(np.vstack([R * d_inv, 1e-8 * np.eye(m)]), mode="r")
+        K = sp.linalg.solve_triangular(ridged, np.eye(m), check_finite=False)
         bases = []
-        for term_i in range(len(self.terms)):
-            idxs = self.terms.get_coef_indices(term_i)
-            rest = np.setdiff1d(all_idx, idxs)
-            if len(rest) == 0:
+        stop = 0
+        for term in self.terms:
+            start, stop = stop, stop + term.n_coefs
+            if stop - start == m:  # a single term: nothing to confound it with
                 bases.append(None)
                 continue
-            N_ii = N_eq[np.ix_(idxs, idxs)]
-            N_ir = N_eq[np.ix_(idxs, rest)]
-            N_rr = N_eq[np.ix_(rest, rest)]
-            M = N_ii - N_ir.dot(np.linalg.pinv(N_rr)).dot(N_ir.T)
-            M = (M + M.T) / 2.0
-            ev, U = np.linalg.eigh(M)
-            Z = U[:, ev <= 0.08]
+            U, sv, _ = np.linalg.svd(K[start:stop], full_matrices=False)
+            Z = U[:, sv**-2.0 <= 0.08]
             if not Z.shape[1]:
                 bases.append(None)
                 continue
             # congruent map back: v_orig in null(M_orig) iff D v in
             # null(M_eq), with M_orig = D M_eq D
-            Z_orig = Z * d_inv[idxs, None]
-            q, _ = np.linalg.qr(Z_orig)
+            q, _ = np.linalg.qr(Z * d_inv[start:stop, None])
             bases.append(q)
         return bases
 
@@ -2640,7 +2636,12 @@ class GAM(Core, MetaTermMixin):
             # score silently drops those directions while the reference
             # df stays at the arithmetic rank - a conservative bias,
             # never a false positive
-            score = float(c_est @ np.linalg.pinv(LV) @ c_est)
+            # rcond just above rounding: a direction whose variance is noise
+            # (~1e-15 relative) would otherwise dominate the score
+            LV = (LV + LV.T) / 2.0
+            score = float(
+                c_est @ np.linalg.pinv(LV, rcond=1e-13, hermitian=True) @ c_est
+            )
 
         # compute p-values
         if self.distribution._known_scale:
