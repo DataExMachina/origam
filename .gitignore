@@ -62,3 +62,8 @@ site/
 # origam/tests/ stay trackable)
 ################################
 /*.npz
+
+# Compiled extension #
+######################
+*.so
+*.pyd

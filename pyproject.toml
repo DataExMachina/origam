@@ -65,6 +65,7 @@ include = ["origam*"]    # Only find 'origam' packages
 
 [tool.setuptools.package-data]
 origam = [
+  "_kernels.c",
   "**/*.csv",
   "**/*.csv.gz",
   "**/*.txt",
