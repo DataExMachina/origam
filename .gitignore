@@ -57,3 +57,7 @@ site/
 # PyCharm
 #########
 .idea/
+
+# Benchmark run artifacts #
+##########################
+*.npz
