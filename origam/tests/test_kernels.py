@@ -97,6 +97,19 @@ def test_basis_is_defined_everywhere(kernels):
                 kernels.basis(x, 0.0, 1.0, 6, order, periodic, 2, start, val)
             assert start.min() >= 2
             assert start.max() <= 2 + 5
+            # the values are part of the twin contract too: pinning them here
+            # is what tells the C author what degenerate rows must produce
+            row = lambda i: val[i * (order + 1) : (i + 1) * (order + 1)]
+            if order == 0:
+                assert np.isfinite(val).all()
+                assert row(0)[0] == 0.0 and row(5)[0] == 1.0
+            else:
+                assert np.isnan(row(0)).all()
+                if periodic:
+                    assert np.isnan(row(1)).all() and np.isnan(row(2)).all()
+                else:
+                    assert (~np.isfinite(row(1))).any() or np.abs(row(1)).max() > 1e300
+                assert np.isfinite(row(5)).all()
 
 
 @both
@@ -134,6 +147,22 @@ def test_products_match_dense_algebra(kernels, lengths):
     np.testing.assert_allclose(D, w[a:b, None] * B[a:b])
 
 
+@both
+def test_gram_takes_the_sparse_path_for_very_sparse_rows(kernels):
+    """60 K^2 < M^2/2: a large factor's rows are so sparse that the CSR
+    product beats the dense blocks - exercised here, never by the fitted
+    shapes of the other tests."""
+    rng = np.random.default_rng(0)
+    n = 700
+    start, val, lens, M = runs(rng, n, (2, 1), (300, 300))
+    B = dense(start, val, lens, M)
+    w, z = rng.uniform(0, 2, n), rng.normal(size=n)
+    N, r = np.zeros((M, M)), np.zeros(M)
+    kernels.gram(start, val, lens, n, 0, n, w, z, N, r)
+    np.testing.assert_allclose(np.triu(N), np.triu(B.T @ (w[:, None] * B)), atol=1e-10)
+    np.testing.assert_allclose(r, B.T @ z, atol=1e-10)
+
+
 @pytest.mark.skipif(len(TWINS) == 1, reason="no compiled kernels")
 def test_bad_buffers_raise_instead_of_crashing():
     kernels = TWINS[1]
@@ -161,3 +190,14 @@ def test_compiled_kernels_are_there_when_expected():
     """A failed build is silent (optional=True): CI sets this variable."""
     if os.environ.get("ORIGAM_REQUIRE_NATIVE"):
         assert len(TWINS) == 2
+
+
+@both
+def test_a_non_contiguous_output_buffer_is_rejected(kernels):
+    """The C twin rejects it through the buffer protocol; the NumPy twin must
+    raise too - a reshape copy would turn scatter into silent zeros."""
+    rng = np.random.default_rng(0)
+    start, val, lens, M = runs(rng, 50, (4, 1), (8, 3))
+    strided = np.zeros((50, 2 * M))[:, ::2]
+    with pytest.raises((BufferError, TypeError, ValueError), match="contiguous"):
+        kernels.scatter(start, val, lens, 50, 0, 50, np.ones(50), M, strided)

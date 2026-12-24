@@ -2,6 +2,12 @@
 
 Used when the extension is missing (no compiler, PyPy, ORIGAM_DISABLE_NATIVE=1)
 and as the oracle of the C kernels in the test suite.
+
+The kernels trust their index buffers: 0 <= start and start + len <= M is
+enforced once by the caller (Design._evaluate), never here. Output buffers
+must be C-contiguous float64/int32 arrays - the C twin enforces it through
+the buffer protocol, and scatter raises rather than silently writing into a
+reshape copy.
 """
 
 import numpy as np
@@ -61,6 +67,8 @@ def basis(x, lo, hi, cells, order, periodic, col0, start, val):
 
 def scatter(start, val, lens, n, a, b, sw, M, D):
     """Dense rows a..b of diag(sw) B. Runs never share a column: plain writes."""
+    if not D.flags.c_contiguous:
+        raise ValueError("D: expected a C-contiguous float64 array")
     D[:] = 0.0
     flat, row = D.reshape(-1), np.arange(b - a) * M
     for p, v in _runs(val, lens, n):
