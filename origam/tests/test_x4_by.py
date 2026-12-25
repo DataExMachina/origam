@@ -105,8 +105,8 @@ def test_factor_by_unknown_level_at_predict():
     X_bad[:, 1] = 5
     with pytest.raises(ValueError, match="unseen"):
         gam.predict(X_bad)
-    import tempfile
     import os
+    import tempfile
 
     fd, path = tempfile.mkstemp(suffix=".pickle")
     os.close(fd)
@@ -172,8 +172,8 @@ def test_factor_by_persistence_roundtrip():
     constraints, and predictions."""
     X, y = _factor_fixture()
     gam = LinearGAM(s(0, n_splines=8, lam=1.0, by=1, by_dtype="factor")).fit(X, y)
-    import tempfile
     import os
+    import tempfile
 
     fd, path = tempfile.mkstemp(suffix=".pickle")
     os.close(fd)

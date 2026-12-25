@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from origam import LinearGAM, s, f, te
+from origam import LinearGAM, f, s, te
 from origam.utils import check_X
 
 

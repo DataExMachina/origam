@@ -18,12 +18,12 @@ from the tensor span. Full-rank model matrix, identified intercept,
 same function space minus exactly the constant.
 """
 
-import numpy as np
-import pytest
 from pathlib import Path
 
+import numpy as np
+import pytest
+
 from origam import LinearGAM, f, l, s, te
-from origam.datasets import wage
 
 _X2_REFERENCE = Path(__file__).parent / "data" / "x2_prediction_reference.npz"
 

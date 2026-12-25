@@ -13,7 +13,7 @@ tracks the uncontaminated truth where the Gaussian fit is pulled.
 import numpy as np
 from scipy import stats as st
 
-from origam import LinearGAM, TDist, TGAM, s
+from origam import TGAM, LinearGAM, TDist, s
 
 
 def _contaminated_fixture(n=300, seed=9, n_outliers=15):
