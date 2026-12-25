@@ -80,7 +80,6 @@ jobs:
           uv pip install --system "origam[dev]"
           python -c "from origam import _design as d; assert d._kernels is not None"
           python -c "import importlib.metadata as m, glob; installed = m.version('origam'); built = glob.glob('wheelhouse/origam-*.whl')[0].split('-')[1]; assert installed == built, (installed, built)"
-          python -c "import importlib.metadata as m, glob; installed = m.version('origam'); built = glob.glob('wheelhouse/origam-*.whl')[0].split('-')[1]; assert installed == built, (installed, built)"
       - name: Test the installed package
         run: python -m pytest -q --pyargs origam.tests.test_kernels origam.tests.test_design origam.tests.test_GAMs
 
