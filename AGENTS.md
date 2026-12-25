@@ -53,6 +53,30 @@ in [CONTRIBUTING.md](CONTRIBUTING.md), which wins on any disagreement.
 - No speculative flexibility — no configurability or abstractions
   beyond the change's purpose.
 
+## The C extension twins
+
+`origam/_kernels.c` and `origam/_kernels_py.py` are contract twins: they
+change together, or not at all. The contract = the public kernel
+functions: same names, same signatures, same numerics — what
+`origam/tests/test_kernels.py` enforces by parametrizing over both. A
+change to any of those (a new or changed kernel, a signature change,
+different math) lands in both files in the same commit; a pure C-side fix
+that changes no observable behavior may skip the twin, but says so in the
+commit message.
+
+After editing `_kernels.c` (or anything that changes how the extension
+builds, e.g. `setup.py`), rebuild and re-verify before claiming anything:
+
+```bash
+rm -f origam/_kernels.abi3.so origam/_kernels.cpython-*.so
+uv run --no-sync --with setuptools python setup.py build_ext --inplace
+ORIGAM_REQUIRE_NATIVE=1 uv run --no-sync pytest origam/tests/test_kernels.py
+```
+
+A build failure is silent (`optional=True`): without the variable, the
+NumPy twin keeps the suite green. `ORIGAM_REQUIRE_NATIVE=1` is what turns
+that into an error.
+
 ## Workflow
 
 - **One branch per change**, merged into `main` with `--no-ff` after
