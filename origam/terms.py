@@ -345,6 +345,24 @@ class Term(Core):
         """Coefficient count before the sum-to-zero reduction."""
         return self.n_coefs
 
+    # -- run representation, see origam/_design.py --------------------------
+
+    def _raw_width(self):
+        """Number of raw columns stored by the runs (one by default)."""
+        return 1
+
+    def _run_lengths(self):
+        """Consecutive non-zeros per row of every run."""
+        return [1]
+
+    def _run_transform(self):
+        """Sparse (raw width, n_coefs) map from coefficients to raw columns."""
+        return sp.sparse.eye_array(1, format="csc")
+
+    def _runs(self, X):
+        """(starts, vals): one start vector and one (n, length) block per run."""
+        raise NotImplementedError
+
     def build_penalties(self, verbose=False):
         """
         Builds the GAM block-diagonal penalty matrix in quadratic form
@@ -706,6 +724,10 @@ class Intercept(Term):
         """
         return sp.sparse.csc_array(np.ones((X.shape[0], 1)))
 
+    def _runs(self, X):
+        n = X.shape[0]
+        return [np.zeros(n, dtype=np.int32)], [np.ones((n, 1))]
+
 
 class LinearTerm(Term):
     """Creates an instance of a LinearTerm.
@@ -826,6 +848,10 @@ class LinearTerm(Term):
         scipy sparse array with n rows
         """
         return sp.sparse.csc_array(dense_col(X[:, self.feature])[:, np.newaxis])
+
+    def _runs(self, X):
+        x = dense_col(X[:, self.feature]).astype(float)
+        return [np.zeros(len(x), dtype=np.int32)], [x[:, np.newaxis]]
 
 
 class SplineTerm(Term):
@@ -1207,6 +1233,40 @@ class SplineTerm(Term):
             x, self.edge_knots_, self.n_splines, self.spline_order, self.basis == "cp"
         )
 
+    def _raw_width(self):
+        return _design.raw_columns(
+            self.n_splines, self.spline_order, self.basis == "cp"
+        )
+
+    def _run_lengths(self):
+        return [self.spline_order + 1]
+
+    def _fold(self):
+        """Raw columns -> basis functions (periodic bases are stored unwrapped)."""
+        return _design.fold(self.n_splines, self.spline_order, self.basis == "cp")
+
+    def _run_transform(self):
+        Z = getattr(self, "_sum_to_zero_Z_", None)
+        if Z is None or getattr(self, "_suppress_sum_to_zero", False):
+            return self._fold()
+        return self._fold() @ Z
+
+    def _basis_runs(self, X):
+        """(start, val) of the plain basis: no by-variable, no transform."""
+        return _design.spline_runs(
+            dense_col(X[:, self.feature]),
+            self.edge_knots_,
+            self.n_splines,
+            self.spline_order,
+            self.basis == "cp",
+        )
+
+    def _runs(self, X):
+        start, val = self._basis_runs(X)
+        if self.by is not None:  # numeric by; factor levels: _design._group_runs
+            val = val * dense_col(X[:, self.by])[:, np.newaxis]
+        return [start], [val]
+
     def _raw_columns(self, X, verbose=False):
         """The term's basis before the sum-to-zero transform."""
         x = dense_col(X[:, self.feature])
@@ -1422,6 +1482,18 @@ class FactorTerm(SplineTerm):
         # `coding` is still accepted for backwards compatibility but no
         # longer changes the basis
         return super(FactorTerm, self).build_columns(X, verbose=verbose)
+
+
+def _kron_all(matrices):
+    out = matrices[0]
+    for M in matrices[1:]:
+        out = sp.sparse.kron(out, M, format="csc")
+    return sp.sparse.csc_array(out)
+
+
+def _marginal_fold(term):
+    """Fold of a marginal: marginals never carry their own transform."""
+    return term._fold() if isinstance(term, SplineTerm) else term._run_transform()
 
 
 class TensorTerm(SplineTerm, MetaTermMixin):
@@ -1858,6 +1930,47 @@ class TensorTerm(SplineTerm, MetaTermMixin):
                 splines = sp.sparse.csc_array(splines).dot(Z)
 
         return sp.sparse.csc_array(splines)
+
+    def _raw_width(self):
+        return int(np.prod([t._raw_width() for t in self._terms]))
+
+    def _run_lengths(self):
+        lengths = [t._run_lengths()[0] for t in self._terms]
+        return [lengths[-1]] * int(np.prod(lengths[:-1]))
+
+    def _run_transform(self):
+        F = _kron_all([_marginal_fold(t) for t in self._terms])
+        Z = getattr(self, "_sum_to_zero_Z_", None)
+        if Z is None or getattr(self, "_suppress_sum_to_zero", False):
+            return F
+        return F @ Z
+
+    def _runs(self, X):
+        """Row-wise Kronecker product, kept as runs of the last marginal."""
+        (start,), (val,) = self._terms[0]._runs(X)
+        starts = [start + np.int32(i) for i in range(val.shape[1])]
+        vals = [val[:, i : i + 1] for i in range(val.shape[1])]
+        for k, term in enumerate(self._terms[1:], start=1):
+            last = k == len(self._terms) - 1
+            (start,), (val,) = term._runs(X)
+            width = np.int32(term._raw_width())
+            # every non-last marginal contributes single columns, the last one runs
+            pieces = (
+                [(start, val)]
+                if last
+                else [
+                    (start + np.int32(j), val[:, j : j + 1])
+                    for j in range(val.shape[1])
+                ]
+            )
+            starts, vals = (
+                [s0 * width + s1 for s0 in starts for s1, _ in pieces],
+                [v0 * v1 for v0 in vals for _, v1 in pieces],
+            )
+        if self.by is not None:
+            by = dense_col(X[:, self.by])[:, np.newaxis]
+            vals = [v * by for v in vals]
+        return starts, vals
 
     def _raw_coef_size(self):
         """The raw kron coefficient count (before the tensor's own
@@ -2566,6 +2679,10 @@ class TiTerm(TensorTerm):
         for Q in self._range_Q_[1:]:
             K = sp.sparse.kron(K, Q, format="csc")
         return K
+
+    def _run_transform(self):
+        F = _kron_all([_marginal_fold(t) for t in self._terms])
+        return sp.sparse.csc_array(F @ self._kron_range_Q())
 
     def build_columns(self, X, verbose=False):
         splines = super().build_columns(X, verbose=verbose)

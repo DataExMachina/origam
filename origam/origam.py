@@ -17,6 +17,7 @@ from scipy import (
     stats,  # noqa: F401
 )
 
+from origam._design import Design
 from origam.callbacks import (
     CALLBACKS,  # noqa: F401
     Accuracy,  # noqa: F401
@@ -801,7 +802,7 @@ class GAM(Core, MetaTermMixin):
             verbose=self.verbose,
         )
 
-        lp = self._linear_predictor(X)
+        lp = self._term_design(X).dot(self.coef_)
         if offset is not None:
             lp = lp + np.asarray(offset, dtype=float).ravel()
         return self.link.mu(lp, self.distribution)
@@ -881,6 +882,11 @@ class GAM(Core, MetaTermMixin):
         )
 
         return self.terms.build_columns(X, term=term)
+
+    def _term_design(self, X, term=-1):
+        """The design of the model, or of one term, evaluated on the fly."""
+        terms = self.terms if term == -1 else [self.terms[term]]
+        return Design(terms, X)
 
     def _cholesky(self, A, **kwargs):
         """
@@ -2723,7 +2729,6 @@ class GAM(Core, MetaTermMixin):
         X,
         width,
         quantiles,
-        modelmat=None,
         lp=None,
         prediction=False,
         xform=True,
@@ -2740,7 +2745,6 @@ class GAM(Core, MetaTermMixin):
         quantiles : array-like of floats on (0, 1)
             instead of specifying the prediction width, one can specify the
             quantiles. so width=.95 is equivalent to quantiles=[.025, .975]
-        modelmat : array of shape or None, default: None
         lp : array or None, default: None
         prediction : bool, default: True.
             whether to compute prediction intervals (True)
@@ -2777,22 +2781,13 @@ class GAM(Core, MetaTermMixin):
             if (quantile >= 1) or (quantile <= 0):
                 raise ValueError(f"quantiles must be in (0, 1), but found {quantiles}")
 
-        if modelmat is None:
-            modelmat = self._modelmat(X, term=term)
-        if lp is None:
-            lp = self._linear_predictor(modelmat=modelmat, term=term)
-
         idxs = self.terms.get_coef_indices(term)
-        cov = self.statistics_["cov"][idxs][:, idxs]
+        design = self._term_design(X, term)
+        if lp is None:
+            lp = design.dot(self.coef_[idxs])
 
-        # diag(modelmat cov modelmat') without a second dense n x m array
-        # (#575): gather the dense product along the sparse pattern and
-        # reduce per row (sparse.multiply would densify internally)
-        modelmat = modelmat.tocsr()
-        product = modelmat.dot(cov)  # dense (n, m)
-        rows = np.repeat(np.arange(product.shape[0]), np.diff(modelmat.indptr))
-        gathered = product[rows, modelmat.indices] * modelmat.data
-        var = np.bincount(rows, weights=gathered, minlength=product.shape[0])
+        # diag(X cov X') row by row on the runs: no dense n x m array (#575)
+        var = design.quadform(self.statistics_["cov"][np.ix_(idxs, idxs)])
         if prediction:
             var += self.distribution.scale**2
 
@@ -3049,17 +3044,17 @@ class GAM(Core, MetaTermMixin):
             shape = X[0].shape
 
             X = self._flatten_mesh(X, term=term)
-            X = check_X(
-                X,
-                n_feats=self.statistics_["m_features"],
-                edge_knots=self.edge_knots_,
-                dtypes=self.dtype,
-                features=self.feature,
-                verbose=self.verbose,
-            )
 
-        modelmat = self._modelmat(X, term=term)
-        pdep = self._linear_predictor(modelmat=modelmat, term=term)
+        X = check_X(
+            X,
+            n_feats=self.statistics_["m_features"],
+            edge_knots=self.edge_knots_,
+            dtypes=self.dtype,
+            features=self.feature,
+            verbose=self.verbose,
+        )
+        idxs = self.terms.get_coef_indices(term)
+        pdep = self._term_design(X, term).dot(self.coef_[idxs])
         if probability or exposure is not None:
             # the response-scale contribution: the inverse link applied
             # to the term's linear-predictor contribution
@@ -3082,7 +3077,6 @@ class GAM(Core, MetaTermMixin):
                 X,
                 width=width,
                 quantiles=quantiles,
-                modelmat=modelmat,
                 lp=pdep,
                 term=term,
                 xform=False,
