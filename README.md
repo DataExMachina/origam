@@ -94,39 +94,46 @@ origam 1.0.0 is a ground-up rework of pyGAM 0.12.0. What the fork changes:
 | Offsets | not supported | the standard GLM offset on `fit`/`predict`, with offset-aware statistics |
 | Save/load | pickle-based | `npz` archives with a metadata block stamping the producing version |
 
-**Performance** (measured 2026-12-20; macOS, Python 3.13.7, numpy 2.5.5,
-scipy 1.16.3; `LinearGAM`, 8 features × 20 splines; best-of-3 wall time,
-tracemalloc peak; reproduce with `benchmarks/bench.py` and
-`pygam==0.12.0` in a separate venv):
+**Performance** (measured 2026-12-25, after the M9 acceleration series;
+macOS, Python 3.13.7, numpy 2.5.5, scipy 1.16.3; 8 features × 20 splines;
+best-of-3 wall time, tracemalloc peak; reproduce with `benchmarks/bench.py`
+and `pygam==0.12.0` in a separate venv, `OPENBLAS_NUM_THREADS=1`):
 
-| Scenario | pyGAM 0.12.0 | origam 1.0.0 |
-|---|---|---|
-| fit, n=10⁴ | 0.11 s / 100 MB | 0.24 s / 61 MB |
-| gridsearch, n=10⁴ | 0.79 s / 104 MB | 1.61 s / 62 MB |
-| confidence intervals, n=10⁴ | 0.043 s / 30 MB | 0.044 s / 30 MB |
-| fit, n=10⁵ | 1.19 s / 988 MB | 2.87 s / 598 MB |
-| gridsearch, n=10⁵ | 8.16 s / 993 MB | 19.1 s / 601 MB |
-| confidence intervals, n=10⁵ | 0.57 s / 298 MB | 0.45 s / 300 MB |
+| Scenario | pyGAM 0.12.0 | origam 1.0.0 | ratio |
+|---|---|---|---|
+| fit, n=10⁴ | 0.097 s / 100 MB | 0.018 s / 7 MB | 5.4× faster, 13× less memory |
+| gridsearch, n=10⁴ | 0.70 s / 103 MB | 0.12 s / 8 MB | 5.8× faster |
+| confidence intervals, n=10⁴ | 0.036 s / 30 MB | 0.003 s / 6 MB | 12× faster |
+| fit, n=10⁵ | 1.14 s / 988 MB | 0.049 s / 49 MB | 23× faster, 20× less memory |
+| gridsearch, n=10⁵ | 7.58 s / 992 MB | 0.31 s / 51 MB | 24× faster |
+| confidence intervals, n=10⁵ | 0.57 s / 298 MB | 0.023 s / 17 MB | 25× faster |
+| predict, n=10⁵ | 0.23 s / 140 MB | 0.008 s / 16 MB | 29× faster |
+| fit Poisson, n=10⁵ | 3.95 s / 989 MB | 0.18 s / 52 MB | 22× faster |
+| fit logistic, n=10⁵ | 2.68 s / 988 MB | 0.15 s / 54 MB | 18× faster |
 
-The rewrite trades raw fit speed for stability, correctness, and
-memory: fits and gridsearches run 2–2.4× slower, peak memory drops
-~40% on fits and gridsearches (confidence-interval memory is flat),
-and confidence intervals are faster at scale. The statistics-pass row
-above is the reason for the rework.
+The numbers above include the M9 acceleration series: the B-spline
+basis evaluated as runs (order + 1 non-zeros per row, C kernels with a
+NumPy fallback — ADR-002/003/006), the `Design` gateway that evaluates
+the model matrix as runs and feeds the C gram kernel directly into
+PIRLS (ADR-007/008), and the statistics taken from an R factor built
+from that Gram instead of a QR of the n-row design (ADR-009). Fits and
+gridsearches are now 18–24× faster than pyGAM at n=10⁵ with a ~20×
+smaller memory peak; before the series (2026-12-20 measurement) the
+same fork was 2–2.4× slower than pyGAM. Every step is pinned by
+equivalence tests and a differential oracle against the pre-series
+outputs: the fits return the same numbers, only faster. The remaining
+known cost is the statistics pass on the macOS/Accelerate BLAS (the
+one-QR-per-fit fallback rung); the next steps are the external fit
+loops and the gridsearch sharing (ADR-010..012).
 
-**Why is origam slower?** Profiling the fit (cProfile, n=10⁵; the
-instrumented run totals 3.55 s against the 2.87 s clean run above —
-the profiler's own overhead) points at three reasons. First, the
-linear algebra runs on a sparse core by design — the same decision
-that delivers the ~40% smaller memory footprint — and sparse matrix
-products on dense data cost about twice their dense BLAS equivalents:
-63 sparse products take 2.0 s of the profiled fit, versus two dense
-QRs at 0.89 s in pyGAM. Second, origam computes statistics upstream
-never does: the REML criterion alone costs 0.81 s of the profiled fit.
-Third, the basis construction carries the constraint and sum-to-zero
-machinery (0.47 s vs 0.25 s in pyGAM). A density-aware fast path and
-reusing the solve's normal equations for REML are the natural next
-steps.
+**Why the rework was done at all.** Speed was not the original goal:
+the statistics pass (macOS/Accelerate) blocked-QR accumulation segfaults
+in upstream under repeated fits — the upstream test suite hard-crashed
+at ~36% — and REML was silently wrong outside Gaussian + identity. The
+rewrite fixed the correctness and stability problems first (2026-12-20
+measurement: 2–2.4× slower than pyGAM), then the M9 acceleration series
+recovered the speed without giving any of it back. The statistics-pass
+row in the heritage table above is still the reason for the rework.
 
 ### What is a GAM?
 
