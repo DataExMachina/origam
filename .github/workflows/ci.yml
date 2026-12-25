@@ -126,3 +126,50 @@ jobs:
     - name: Test with pytest
       run: |
         pytest --cov=origam
+      env:
+        ORIGAM_REQUIRE_NATIVE: "1"  # a failed build of the kernels is an error
+
+  numpy-fallback:
+    name: without a compiler
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+    - uses: astral-sh/setup-uv@v7
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.13"
+    - name: Install with a compiler that does not exist
+      run: uv pip install --system -e ".[dev]"
+      env:
+        CC: /nonexistent
+    - run: python -c "from origam import _design as d; assert d._kernels is None"
+    - run: pytest origam/tests -q --ignore=origam/tests/test_benchmarks.py
+
+  sanitizers:
+    name: kernels under ASan and UBSan
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+    - uses: astral-sh/setup-uv@v7
+    - uses: actions/setup-python@v6
+      with:
+        python-version: "3.13"
+    - run: uv pip install --system -e ".[dev]"
+    - name: Rebuild the kernels with the sanitizers
+      run: |
+        gcc -std=c11 -O1 -g -fPIC -shared -Wall -Wextra -Werror \
+          -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+          -DPy_LIMITED_API=0x030B0000 \
+          -I"$(python -c 'import sysconfig; print(sysconfig.get_path("include"))')" \
+          origam/_kernels.c -o origam/_kernels.abi3.so
+    # -s: when a sanitizer aborts, pytest's capture would swallow its report
+    - name: Test
+      run: |
+        LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" \
+          python -m pytest -q -s origam/tests/test_kernels.py \
+          origam/tests/test_design.py origam/tests/test_pirls_design.py \
+          origam/tests/test_golden_outputs.py
+      env:
+        ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+        ORIGAM_REQUIRE_NATIVE: "1"
+        ORIGAM_NUM_THREADS: "2"

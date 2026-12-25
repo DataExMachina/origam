@@ -1,5 +1,6 @@
 """Build the optional C kernels; every other setting lives in pyproject.toml."""
 
+import os
 import sys
 import sysconfig
 
@@ -8,6 +9,9 @@ from setuptools import Extension, setup
 # The free-threaded builds have no stable ABI: they get a version-specific wheel.
 FREE_THREADED = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
 MSVC = sys.platform == "win32"
+# the release also ships one wheel without the kernels, for the platforms that
+# have no binary wheel (see .github/workflows/pypi.yml)
+PURE = os.environ.get("ORIGAM_PURE_PYTHON") == "1"
 
 kernels = Extension(
     "origam._kernels",
@@ -20,7 +24,9 @@ kernels = Extension(
     optional=True,
 )
 
+ABI3 = {"bdist_wheel": {"py_limited_api": "cp311"}}
+
 setup(
-    ext_modules=[kernels],
-    options=({} if FREE_THREADED else {"bdist_wheel": {"py_limited_api": "cp311"}}),
+    ext_modules=[] if PURE else [kernels],
+    options={} if PURE or FREE_THREADED else ABI3,
 )
