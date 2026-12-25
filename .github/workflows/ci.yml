@@ -165,6 +165,9 @@ jobs:
     # -s: when a sanitizer aborts, pytest's capture would swallow its report
     - name: Test
       run: |
+        [ -x "$(gcc -print-file-name=libasan.so)" ] || {
+          echo "libasan.so not found - LD_PRELOAD would be silently ignored"; exit 1
+        }
         LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" \
           python -m pytest -q -s origam/tests/test_kernels.py \
           origam/tests/test_design.py origam/tests/test_pirls_design.py \

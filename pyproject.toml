@@ -78,7 +78,9 @@ build = ["cp311-*", "cp314t-*"]
 skip = ["*-win32", "*_i686"]
 test-requires = ["pytest", "pandas"]  # pandas: conftest.py loads the datasets
 # from the installed wheel, not from the checkout; a build that failed quietly
-# (optional=True) must not be released
+# (optional=True) must not be released. The list stays short because the
+# wheel ships no golden references (package-data lists only csv/txt):
+# test_golden_outputs and friends only run from the checkout.
 test-command = """\
 python -c "from origam import _design as d; assert d._kernels is not None" && \
 python -m pytest -q --pyargs origam.tests.test_kernels origam.tests.test_design\

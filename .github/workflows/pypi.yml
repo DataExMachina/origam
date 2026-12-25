@@ -81,6 +81,7 @@ jobs:
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
     needs: test_wheels
+    environment: pypi
     permissions:
       id-token: write
     steps:
@@ -90,6 +91,8 @@ jobs:
           merge-multiple: true
           path: wheelhouse
       - name: Publish package to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        # pinned: release/v1 is an unprotected branch and this job mints
+        # the PyPI OIDC token (security review, wave 3)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1, 2026-10-20
         with:
           packages-dir: wheelhouse/
