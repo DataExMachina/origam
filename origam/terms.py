@@ -2649,12 +2649,20 @@ class TiTerm(TensorTerm):
 
         Scale-invariant: the null space of (lam + floor) * S is the
         null space of S, so lam and lam_bounds on the marginals do not
-        change the projection.
+        change the projection. The matrix is normalized before the
+        eigendecomposition because the claim is only mathematical:
+        within a degenerate eigenvalue cluster the eigenvector basis is
+        arbitrary, and LAPACK returns a different one for lam*S than
+        for S - the cached Q must not depend on which lambda ran first
+        (the shared-gridsearch grid, ADR-010).
         """
         self._range_Q_ = []
         for t in self._terms:
             S = np.asarray(t.build_penalties().todense())
             S = (S + S.T) / 2.0
+            scale = np.abs(S).max()
+            if scale > 0:
+                S = S / scale
             evals, evecs = np.linalg.eigh(S)
             if evals.max() <= 0:
                 raise NotImplementedError(
