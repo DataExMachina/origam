@@ -94,14 +94,16 @@ origam 1.0.0 is a ground-up rework of pyGAM 0.12.0. What the fork changes:
 | Offsets | not supported | the standard GLM offset on `fit`/`predict`, with offset-aware statistics |
 | Save/load | pickle-based | `npz` archives with a metadata block stamping the producing version |
 
-**Performance** (measured 2026-12-25, after the M9 acceleration series;
-macOS, Python 3.13.7, numpy 2.5.5, scipy 1.16.3; 8 features × 20 splines;
-best-of-3 wall time, tracemalloc peak; reproduce with `benchmarks/bench.py`
-and `pygam==0.12.0` in a separate venv, `OPENBLAS_NUM_THREADS=1`):
+**Performance** (measured 2026-12-25, after the M9 acceleration series —
+the plan's ADR-002..009; macOS, Python 3.13.7, numpy 2.5.5, scipy 1.16.3;
+8 features × 20 splines; best-of-3 wall time, tracemalloc peak; reproduce
+the origam column with `benchmarks/bench.py` (it imports `origam`), and
+the pyGAM column with the same scenarios mirrored onto the `pygam==0.12.0`
+API in a separate venv, `OPENBLAS_NUM_THREADS=1`):
 
 | Scenario | pyGAM 0.12.0 | origam 1.0.0 | ratio |
 |---|---|---|---|
-| fit, n=10⁴ | 0.097 s / 100 MB | 0.018 s / 7 MB | 5.4× faster, 13× less memory |
+| fit, n=10⁴ | 0.097 s / 100 MB | 0.018 s / 7 MB | 5.4× faster, 14× less memory |
 | gridsearch, n=10⁴ | 0.70 s / 103 MB | 0.12 s / 8 MB | 5.8× faster |
 | confidence intervals, n=10⁴ | 0.036 s / 30 MB | 0.003 s / 6 MB | 12× faster |
 | fit, n=10⁵ | 1.14 s / 988 MB | 0.049 s / 49 MB | 23× faster, 20× less memory |
@@ -109,7 +111,9 @@ and `pygam==0.12.0` in a separate venv, `OPENBLAS_NUM_THREADS=1`):
 | confidence intervals, n=10⁵ | 0.57 s / 298 MB | 0.023 s / 17 MB | 25× faster |
 | predict, n=10⁵ | 0.23 s / 140 MB | 0.008 s / 16 MB | 29× faster |
 | fit Poisson, n=10⁵ | 3.95 s / 989 MB | 0.18 s / 52 MB | 22× faster |
+| gridsearch Poisson, n=10⁵ | 11.28 s / 995 MB | 0.58 s / 55 MB | 19× faster |
 | fit logistic, n=10⁵ | 2.68 s / 988 MB | 0.15 s / 54 MB | 18× faster |
+| gridsearch logistic, n=10⁵ | 11.06 s / 992 MB | 0.68 s / 56 MB | 16× faster |
 
 The numbers above include the M9 acceleration series: the B-spline
 basis evaluated as runs (order + 1 non-zeros per row, C kernels with a
