@@ -27,6 +27,7 @@ except ImportError:
 
 KERNELS = _kernels if _kernels is not None else _kernels_py
 
+EPS = np.finfo(np.float64).eps
 ROWS = 16_384  # rows evaluated at once
 
 
@@ -102,16 +103,18 @@ def sum_to_zero(c):
 
 
 class Design:
-    """X = B T with B evaluated as runs, ``rows`` rows at a time.
+    """X = B T with B stored (or re-evaluated on the fly) as runs.
 
     Parameters
     ----------
     terms : iterable of compiled terms
     X : validated input data, dense or scipy.sparse CSC
+    store : keep B in memory (True) or re-evaluate it at every pass (False,
+        the working set is then independent of n)
     rows : rows evaluated at once
     """
 
-    def __init__(self, terms, X, rows=ROWS):
+    def __init__(self, terms, X, store=True, rows=ROWS):
         self.groups = _group_factor_by(list(terms))
         # row slices of a CSC matrix cost O(nnz) each
         self.X = X.tocsr() if sp.sparse.issparse(X) else X
@@ -131,6 +134,12 @@ class Design:
         self.T = sp.sparse.block_diag(transforms, format="csc")
         self.m = self.T.shape[1]
         self.shape = (self.n, self.m)
+        self._start = self._val = None
+        if store:
+            start = np.empty((len(self.lens), self.n), dtype=np.int32)
+            val = np.empty(self.n * int(self.lens.sum()))
+            self._fill(start, val, 0, self.n)
+            self._start, self._val = start, val
 
     @property
     def kernels(self):
@@ -162,10 +171,34 @@ class Design:
             raise IndexError("a row refers to a column outside of the basis")
         return start, vals
 
-    def _pieces(self):
-        """Yield (kernel arguments, slice of the length-n vectors)."""
-        for lo in range(0, self.n, self.rows):
-            hi = min(lo + self.rows, self.n)
+    def _fill(self, start, val, a, b):
+        """Store the runs of the rows a..b, one block of values per run."""
+        for lo in range(a, b, self.rows):
+            hi = min(lo + self.rows, b)
+            start[:, lo:hi], vals = self._evaluate(lo, hi)
+            offset = 0
+            for v in vals:
+                length = v.shape[1]
+                val[offset + lo * length : offset + hi * length] = v.ravel()
+                offset += self.n * length
+
+    def _check_vector(self, v, name):
+        """Row-length guard: the re-evaluated path slices w[lo:hi], which
+        would silently read the first n entries of an over-length vector
+        (the stored path is caught by the kernels' own size checks).
+        """
+        v = np.asarray(v)
+        if v.shape != (self.n,):
+            raise ValueError(f"{name} must have length {self.n}, got shape {v.shape}")
+        return v
+
+    def _pieces(self, a, b):
+        """Yield (kernel arguments, slice of the length-n vectors) over a..b."""
+        if self._start is not None:
+            yield (self._start, self._val, self.lens, self.n, a, b), slice(None)
+            return
+        for lo in range(a, b, self.rows):
+            hi = min(lo + self.rows, b)
             start, vals = self._evaluate(lo, hi)
             val = np.concatenate([v.ravel() for v in vals])
             yield (start, val, self.lens, hi - lo, 0, hi - lo), slice(lo, hi)
@@ -176,9 +209,41 @@ class Design:
         """X @ coef."""
         beta = np.ascontiguousarray(self.T @ np.asarray(coef, dtype=float).ravel())
         out = np.empty(self.n)
-        for args, rows in self._pieces():
+        for args, rows in self._pieces(0, self.n):
             self.kernels.matvec(*args, beta, out[rows])
         return out
+
+    def rmatvec(self, x):
+        """X' @ x."""
+        x = np.ascontiguousarray(self._check_vector(x, "x"), dtype=float)
+        r = np.zeros(self.M)
+        for args, rows in self._pieces(0, self.n):
+            self.kernels.rmatvec(*args, x[rows], r)
+        return self.T.T @ r
+
+    def gram(self, w2, wz=None):
+        """X' diag(w2) X and X' wz (None when wz is None)."""
+        w2 = self._check_vector(w2, "w2")
+        rhs = None if wz is None else self._check_vector(wz, "wz")
+        w2 = np.ascontiguousarray(w2, dtype=float)
+        rhs = (
+            np.zeros(self.n) if rhs is None else np.ascontiguousarray(rhs, dtype=float)
+        )
+        N, r = np.zeros((self.M, self.M)), np.zeros(self.M)
+        for args, rows in self._pieces(0, self.n):
+            self.kernels.gram(*args, w2[rows], rhs[rows], N, r)
+        N = np.triu(N) + np.triu(N, 1).T
+        # magnitude of every column before T cancels part of it
+        size = (abs(self.T).T @ np.sqrt(np.diag(N))) ** 2
+        N = self.T.T @ (self.T.T @ N).T
+        N = (N + N.T) / 2.0
+        # a column without data, or cancelled by T, must be exactly null:
+        # rounding noise on the diagonal (of either sign) would be scaled up
+        # to a real column
+        empty = np.diag(N) <= self.m * EPS * size
+        N[empty] = 0.0
+        N[:, empty] = 0.0
+        return N, None if wz is None else self.T.T @ r
 
     def quadform(self, cov):
         """diag(X cov X').
@@ -189,9 +254,26 @@ class Design:
         """
         C = np.ascontiguousarray(self.T @ (self.T @ cov).T)
         out = np.empty(self.n)
-        for args, rows in self._pieces():
+        for args, rows in self._pieces(0, self.n):
             self.kernels.quadform(*args, C, self.M, out[rows])
         return out
+
+    def dense_blocks(self, sw, right=None, rows=4096):
+        """Yield dense row blocks of diag(sw) X (or of diag(sw) B right)."""
+        sw = np.ascontiguousarray(self._check_vector(sw, "sw"), dtype=float)
+        right = self.T if right is None else right
+        if self._start is None:  # re-evaluated: never more than self.rows at once
+            rows = min(rows, self.rows)
+        for lo in range(0, self.n, rows):
+            hi = min(lo + rows, self.n)
+            D = np.empty((hi - lo, self.M))
+            for args, part in self._pieces(lo, hi):
+                self.kernels.scatter(*args, sw[part], self.M, D[_shift(part, lo)])
+            yield D @ right
+
+
+def _shift(part, lo):
+    return part if part.start is None else slice(part.start - lo, part.stop - lo)
 
 
 def _group_factor_by(terms):
