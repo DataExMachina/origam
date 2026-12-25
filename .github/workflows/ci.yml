@@ -175,4 +175,3 @@ jobs:
       env:
         ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
         ORIGAM_REQUIRE_NATIVE: "1"
-        ORIGAM_NUM_THREADS: "2"

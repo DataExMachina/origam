@@ -1,5 +1,6 @@
 # Builds the release files and uploads them to PyPI when a release is created:
-#   - one stable-ABI wheel per platform (Python >= 3.11), one free-threaded wheel
+#   - stable-ABI wheels per platform (Python >= 3.11): manylinux and musllinux
+#     variants per Linux runner, plus one free-threaded wheel
 #   - one pure-Python wheel for every other platform (NumPy kernels)
 #   - the source distribution
 
@@ -71,8 +72,15 @@ jobs:
           path: wheelhouse
       - name: The binary wheel wins over the pure one
         run: |
-          uv pip install --system --only-binary origam --find-links wheelhouse "origam[dev]"
+          # --no-index: the wheel must come from wheelhouse, never from PyPI
+          # (a same-version wheel already published would silently win)
+          uv pip install --system --only-binary --no-index --find-links wheelhouse origam
+          # the dev extras come from PyPI; the installed wheel stays (uv does
+          # not upgrade a satisfied requirement), and the assert is the belt
+          uv pip install --system "origam[dev]"
           python -c "from origam import _design as d; assert d._kernels is not None"
+          python -c "import importlib.metadata as m, glob; installed = m.version('origam'); built = glob.glob('wheelhouse/origam-*.whl')[0].split('-')[1]; assert installed == built, (installed, built)"
+          python -c "import importlib.metadata as m, glob; installed = m.version('origam'); built = glob.glob('wheelhouse/origam-*.whl')[0].split('-')[1]; assert installed == built, (installed, built)"
       - name: Test the installed package
         run: python -m pytest -q --pyargs origam.tests.test_kernels origam.tests.test_design origam.tests.test_GAMs
 
