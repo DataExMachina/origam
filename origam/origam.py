@@ -1360,12 +1360,13 @@ class GAM(Core, MetaTermMixin):
         """SVD statistics from an iterable of dense weighted design row
         blocks: the block-accumulated QR (``R'R = sum B_i' B_i``, never
         materializing the full n x m design) followed by the legacy SVD
-        tail. Called by the direct path (blocks from the masked design);
-        the SVD statistics are invariant to
+        tail. Called by ``_legacy_stats`` (a single block from the masked
+        design, retained per ADR-009 while test_sparse_core.py exercises
+        it); the SVD statistics are invariant to
         R's per-block sign conventions (U1'U1 and V absorb the signs).
-        The rank bound is min(m, total block rows) - for the direct
-        path identical to the legacy ``min(m, n, mask.sum())`` since
-        the masked block count cannot exceed n.
+        The rank bound is min(m, total block rows) - for the legacy
+        one-block call identical to the legacy ``min(m, n, mask.sum())``
+        since the masked block count cannot exceed n.
 
         Parameters
         ----------

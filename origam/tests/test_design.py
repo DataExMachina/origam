@@ -214,3 +214,5 @@ def test_row_vectors_must_match_n(store):
         design.gram(np.ones(design.n + 1))
     with pytest.raises(ValueError, match="sw"):
         list(design.dense_blocks(np.ones(design.n + 1)))
+    with pytest.raises(ValueError, match="x"):
+        design.rmatvec(np.ones(design.n + 1))
