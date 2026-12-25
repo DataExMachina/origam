@@ -257,7 +257,9 @@ class Design:
         confounds, e.g. a constrained term against the intercept.
 
         Returns None when a QR of the design is needed: more columns than
-        rows, or poorly determined directions that Cholesky cannot rank.
+        rows, or poorly determined directions that Cholesky cannot rank
+        (it may also return a valid R for m > n; None always means "take
+        the QR path").
         """
         m = self.m
         # unit columns: cond(N) must not depend on the features' units
@@ -273,7 +275,10 @@ class Design:
         if rcond > 1e-6:
             return R * d
 
-        lam, V = np.linalg.eigh(N)
+        try:
+            lam, V = np.linalg.eigh(N)
+        except sp.linalg.LinAlgError:
+            return None
         good = lam > 1e-10 * lam[-1]
         V1, V0, sigma = V[:, good], V[:, ~good], np.sqrt(lam[good])
         r = len(sigma)
