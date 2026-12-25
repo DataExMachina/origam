@@ -182,6 +182,16 @@ class Design:
                 val[offset + lo * length : offset + hi * length] = v.ravel()
                 offset += self.n * length
 
+    def _check_vector(self, v, name):
+        """Row-length guard: the re-evaluated path slices w[lo:hi], which
+        would silently read the first n entries of an over-length vector
+        (the stored path is caught by the kernels' own size checks).
+        """
+        v = np.asarray(v)
+        if v.shape != (self.n,):
+            raise ValueError(f"{name} must have length {self.n}, got shape {v.shape}")
+        return v
+
     def _pieces(self, a, b):
         """Yield (kernel arguments, slice of the length-n vectors) over a..b."""
         if self._start is not None:
@@ -205,7 +215,7 @@ class Design:
 
     def rmatvec(self, x):
         """X' @ x."""
-        x = np.ascontiguousarray(x, dtype=float)
+        x = np.ascontiguousarray(self._check_vector(x, "x"), dtype=float)
         r = np.zeros(self.M)
         for args, rows in self._pieces(0, self.n):
             self.kernels.rmatvec(*args, x[rows], r)
@@ -213,8 +223,12 @@ class Design:
 
     def gram(self, w2, wz=None):
         """X' diag(w2) X and X' wz (None when wz is None)."""
+        w2 = self._check_vector(w2, "w2")
+        rhs = None if wz is None else self._check_vector(wz, "wz")
         w2 = np.ascontiguousarray(w2, dtype=float)
-        rhs = np.zeros(self.n) if wz is None else np.ascontiguousarray(wz, dtype=float)
+        rhs = (
+            np.zeros(self.n) if rhs is None else np.ascontiguousarray(rhs, dtype=float)
+        )
         N, r = np.zeros((self.M, self.M)), np.zeros(self.M)
         for args, rows in self._pieces(0, self.n):
             self.kernels.gram(*args, w2[rows], rhs[rows], N, r)
@@ -299,7 +313,7 @@ class Design:
 
     def dense_blocks(self, sw, right=None, rows=4096):
         """Yield dense row blocks of diag(sw) X (or of diag(sw) B right)."""
-        sw = np.ascontiguousarray(sw, dtype=float)
+        sw = np.ascontiguousarray(self._check_vector(sw, "sw"), dtype=float)
         right = self.T if right is None else right
         if self._start is None:  # re-evaluated: never more than self.rows at once
             rows = min(rows, self.rows)
