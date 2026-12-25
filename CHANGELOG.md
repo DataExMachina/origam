@@ -58,8 +58,10 @@ fixtures.
 - The README gained an origam-vs-pyGAM comparison: a feature table
   (solver, statistics, terms, the sklearn contract, offsets, save/load)
   and a measured performance table (upstream 0.12.0 vs origam 1.0.0 on
-  identical workloads — the rewrite trades raw fit speed for ~40% less
-  peak memory on fits and gridsearches and crash-free statistics); pyGAM moved to
+  identical workloads — after the M9 acceleration series, fits and
+  gridsearches run 16–24× faster with a ~20× smaller peak memory, after
+  launching 2–2.4× slower at the rewrite's first release; crash-free
+  statistics throughout); pyGAM moved to
   reference 1. The README gained a quick start; the changelog's issue
   references now link to the
   upstream repository (`[dswah/pyGAM#NNN](https://github.com/dswah/pyGAM/issues/NNN)`); a GitHub Pages workflow
