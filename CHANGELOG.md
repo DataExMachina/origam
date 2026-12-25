@@ -19,6 +19,12 @@ fixtures.
 
 ### Changed
 
+- **Breaking**: fit-time callbacks no longer receive the dense model
+  matrix in `vars()`: the names `mm`, `N_sparse` and `A` are gone — the
+  fit evaluates the model matrix as runs through the `Design` gateway and
+  never materializes it. A callback reading them must switch to
+  `design.gram(...)` / `design.dot(...)` (the model matrix is still
+  available via `lpmatrix` for prediction-side needs).
 - The documentation build is now **warning-budget-gated**: the numpydoc
   corrections across `terms`, `origam`, `distributions` and `callbacks`
   (the empty/`None` parameter sections, the stale `**kwargs` name in

@@ -200,3 +200,17 @@ def test_null_columns_are_exactly_null():
         assert null.any()
         assert not N[null].any(), f"seed {seed}"
         assert not N[:, null].any(), f"seed {seed}"
+
+
+@pytest.mark.parametrize("store", [True, False])
+def test_row_vectors_must_match_n(store):
+    """An over-length row vector must raise on every evaluation path: the
+    re-evaluated path slices w[lo:hi], which would silently read the
+    first n entries of a longer vector (security review, ADR-008)."""
+    _, X, y = data()
+    gam = LinearGAM(l(0) + s(1)).fit(X, y)
+    design = Design(gam.terms, X, store=store)
+    with pytest.raises(ValueError, match="w2"):
+        design.gram(np.ones(design.n + 1))
+    with pytest.raises(ValueError, match="sw"):
+        list(design.dense_blocks(np.ones(design.n + 1)))

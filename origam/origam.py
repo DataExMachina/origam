@@ -1360,9 +1360,8 @@ class GAM(Core, MetaTermMixin):
         """SVD statistics from an iterable of dense weighted design row
         blocks: the block-accumulated QR (``R'R = sum B_i' B_i``, never
         materializing the full n x m design) followed by the legacy SVD
-        tail. Shared by the direct path (blocks from the masked design)
-        and the chunked path (blocks re-streamed from the data chunks
-        at the final coefficients); the SVD statistics are invariant to
+        tail. Called by the direct path (blocks from the masked design);
+        the SVD statistics are invariant to
         R's per-block sign conventions (U1'U1 and V absorb the signs).
         The rank bound is min(m, total block rows) - for the direct
         path identical to the legacy ``min(m, n, mask.sum())`` since
@@ -1388,10 +1387,8 @@ class GAM(Core, MetaTermMixin):
             stacked = B if R is None else np.vstack([R, B])
             R = np.linalg.qr(stacked, mode="r")
         if R is None:
-            # all rows masked out; unreachable via _pirls on the direct
-            # path (the mask raises first) - the chunked stats pass can
-            # still land here if every row is masked at the final
-            # coefficients (fail-closed either way)
+            # all rows masked out; unreachable from the single _legacy_stats
+            # caller (fail-closed)
             raise ValueError("design matrix has no rows after masking")
         return self._stats_from_R(R, n_rows, m, E)
 
