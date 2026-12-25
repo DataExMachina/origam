@@ -46,9 +46,7 @@ def test_gridsearch_rebuilds_model_matrix_when_basis_changes(monkeypatch):
 
     monkeypatch.setattr(GAM, "_modelmat", spy)
 
-    LinearGAM(s(0) + s(1)).gridsearch(
-        X, y, n_splines=[5, 10, 20], progress=False
-    )
+    LinearGAM(s(0) + s(1)).gridsearch(X, y, n_splines=[5, 10, 20], progress=False)
     assert len(calls) == 3
 
 

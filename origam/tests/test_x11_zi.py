@@ -45,9 +45,7 @@ def test_zip_loglikelihood_units():
     gam = ZeroInflatedPoissonGAM(s(0, n_splines=10, lam=1.0)).fit(X, y)
     mu_hat = gam.predict_mu(X)
     zero = y == 0
-    expected = np.sum(
-        np.log(gam.pi_ + (1 - gam.pi_) * np.exp(-mu_hat[zero]))
-    ) + np.sum(
+    expected = np.sum(np.log(gam.pi_ + (1 - gam.pi_) * np.exp(-mu_hat[zero]))) + np.sum(
         np.log(1 - gam.pi_) + st.poisson.logpmf(y[~zero], mu_hat[~zero])
     )
     assert np.isclose(gam.loglikelihood(X, y), expected)
@@ -79,9 +77,7 @@ def test_zip_poisson_limit():
         zi = ZeroInflatedPoissonGAM(s(0, n_splines=12, lam=1.0)).fit(X, y)
     po = PoissonGAM(s(0, n_splines=12, lam=1.0)).fit(X, y)
     assert zi.pi_ < 0.05
-    assert np.allclose(
-        zi.predict_mu(X), po.predict_mu(X), rtol=0.05
-    )
+    assert np.allclose(zi.predict_mu(X), po.predict_mu(X), rtol=0.05)
     assert zi.statistics_["AIC"] > po.statistics_["AIC"]
 
 
@@ -119,9 +115,7 @@ def test_zip_exposure_statistics_and_gridsearch():
     with pytest.raises(ValueError):
         gam.fit(X, y, exposure=np.ones(400))
     gam.fit(X, y)
-    assert np.isclose(
-        gam.statistics_["loglikelihood"], gam.loglikelihood(X, y)
-    )
+    assert np.isclose(gam.statistics_["loglikelihood"], gam.loglikelihood(X, y))
     with pytest.raises(ValueError):
         gam.loglikelihood(X, y, exposure=np.ones(400))
     with pytest.raises(ValueError):

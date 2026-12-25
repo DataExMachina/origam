@@ -57,9 +57,7 @@ def test_num_coefs(mcycle_X_y, wage_X_y):
     term = TensorTerm(term_a, term_b).compile(X)
     # the tensor carries ONE sum-to-zero constraint (its own constant
     # direction), preserving the main effects in its span
-    assert term.n_coefs == (
-        term_a._raw_coef_size() * term_b._raw_coef_size() - 1
-    )
+    assert term.n_coefs == (term_a._raw_coef_size() * term_b._raw_coef_size() - 1)
 
 
 def test_term_list_removes_duplicates():

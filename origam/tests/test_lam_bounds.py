@@ -62,9 +62,7 @@ def test_lam_bounds_scalar_broadcasts_to_all_penalties():
     """The length-1 broadcast through a real fit: identical to the
     equivalent lam on a 2-penalty term."""
     X, y = _data()
-    a = LinearGAM(
-        s(0, penalties=["derivative", "l2"]), lam=[7.0, 7.0]
-    ).fit(X, y)
+    a = LinearGAM(s(0, penalties=["derivative", "l2"]), lam=[7.0, 7.0]).fit(X, y)
     b = LinearGAM(
         s(0, penalties=["derivative", "l2"]), lam=[0.0, 0.0], lam_bounds=7.0
     ).fit(X, y)
@@ -76,6 +74,6 @@ def test_lam_bounds_survives_get_params_and_clone():
 
     gam = LinearGAM(s(0), lam=3.0, lam_bounds=4.0)
     c = clone(gam)
-    assert [list(np.atleast_1d(t.lam_bounds)) for t in c.terms if not t.isintercept] == [
-        [4.0]
-    ]
+    assert [
+        list(np.atleast_1d(t.lam_bounds)) for t in c.terms if not t.isintercept
+    ] == [[4.0]]

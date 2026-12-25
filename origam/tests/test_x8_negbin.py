@@ -31,9 +31,7 @@ def test_negbin_distribution_units():
     mu = np.linspace(0.5, 20, 12)
     y = rng.integers(0, 40, 12)
     size, prob = 2.0, 1.0 / (1.0 + mu / 2.0)
-    assert np.allclose(
-        dist.log_pdf(y, mu), st.nbinom.logpmf(y, n=size, p=prob)
-    )
+    assert np.allclose(dist.log_pdf(y, mu), st.nbinom.logpmf(y, n=size, p=prob))
     assert np.allclose(dist.V(mu), mu + mu**2 / 2.0)
 
     draws = dist.sample(np.full(20000, 4.0))

@@ -158,9 +158,7 @@ class Core:
 
         if deep is True:
             # fitted state (trailing underscore) is an outcome, not a parameter (#521)
-            return dict(
-                [(k, v) for k, v in attrs.items() if k[-1] != "_"]
-            )
+            return dict([(k, v) for k, v in attrs.items() if k[-1] != "_"])
         return dict(
             [
                 (k, v)
@@ -195,8 +193,7 @@ class Core:
                 parent_name, sub_name = parameter.split("__", 1)
                 if not hasattr(self, parent_name):
                     raise ValueError(
-                        f"unknown parameter: {parameter} "
-                        f"(no attribute {parent_name})"
+                        f"unknown parameter: {parameter} (no attribute {parent_name})"
                     )
                 parent = getattr(self, parent_name)
                 try:
@@ -205,16 +202,13 @@ class Core:
                     sub_params = {}
                 parent_plural = list(getattr(parent, "_plural", []))
                 admissible_sub = parent_plural + [
-                    k
-                    for k in sub_params
-                    if not k.startswith("_") and k[-1] != "_"
+                    k for k in sub_params if not k.startswith("_") and k[-1] != "_"
                 ]
                 # stricter than the top level: no private or fitted
                 # attributes, no method names; force does not bypass this.
                 # documented _plural names keep their trailing underscores
                 if sub_name not in admissible_sub or (
-                    sub_name != sub_name.strip("_")
-                    and sub_name not in parent_plural
+                    sub_name != sub_name.strip("_") and sub_name not in parent_plural
                 ):
                     raise ValueError(f"unknown parameter: {parameter}")
                 setattr(parent, sub_name, value)
@@ -225,8 +219,7 @@ class Core:
             ):
                 if hasattr(self, parameter) and callable(getattr(self, parameter)):
                     raise ValueError(
-                        f"cannot set parameter {parameter!r}: "
-                        "it would shadow a method"
+                        f"cannot set parameter {parameter!r}: it would shadow a method"
                     )
                 setattr(self, parameter, value)
             else:

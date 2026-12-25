@@ -154,7 +154,9 @@ def test_constant_offset_statistics_invariant():
     assert np.isclose(
         gam0.statistics_["deviance"], gamC.statistics_["deviance"], rtol=1e-5, atol=0
     )
-    assert np.isclose(gam0.statistics_["edof"], gamC.statistics_["edof"], rtol=1e-5, atol=0)
+    assert np.isclose(
+        gam0.statistics_["edof"], gamC.statistics_["edof"], rtol=1e-5, atol=0
+    )
     assert np.isclose(
         gam0.statistics_["AIC"], gamC.statistics_["AIC"], rtol=1e-5, atol=0
     )

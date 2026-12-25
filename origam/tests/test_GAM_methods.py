@@ -709,9 +709,7 @@ def test_generate_X_grid_factor_by_renders_own_level():
         + 1.5 * (g == 2) * (0.5 + x)
         + rng.normal(0, 0.05, n)
     )
-    gam = LinearGAM(s(0, by=1, by_dtype="factor")).fit(
-        np.column_stack([x, g]), y
-    )
+    gam = LinearGAM(s(0, by=1, by_dtype="factor")).fit(np.column_stack([x, g]), y)
 
     j_by = [
         (j, t.by, t.by_level)

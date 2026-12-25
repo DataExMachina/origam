@@ -46,9 +46,7 @@ def test_ald_units():
     w = dist.irls_weights(y=r, mu=np.zeros(4), weights=None)
     floor = 1e-3
     r_safe = np.maximum(np.abs(r), floor)
-    expected_w = np.where(
-        r > 0, tau / r_safe, (1.0 - tau) / r_safe
-    )
+    expected_w = np.where(r > 0, tau / r_safe, (1.0 - tau) / r_safe)
     assert np.allclose(w, np.sqrt(expected_w))
     assert np.all(np.isfinite(w))  # the floor keeps r=0 finite
 
@@ -75,9 +73,11 @@ def test_quantile_ordering():
     grid = np.linspace(0, 1, 200)[:, None]
     curves = {}
     for tau in (0.1, 0.5, 0.9):
-        curves[tau] = QuantileGAM(
-            s(0, n_splines=15, lam=1.0), quantile=tau
-        ).fit(X, y).predict_mu(grid)
+        curves[tau] = (
+            QuantileGAM(s(0, n_splines=15, lam=1.0), quantile=tau)
+            .fit(X, y)
+            .predict_mu(grid)
+        )
     assert np.all(curves[0.1] < curves[0.5])
     assert np.all(curves[0.5] < curves[0.9])
 

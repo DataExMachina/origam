@@ -38,8 +38,12 @@ def test_ti_excludes_main_effect_directions():
     t_ti.compile(X)
 
     k = 10  # the default marginal n_splines
-    assert t_te.n_coefs == k * k - 1  # the te span keeps the constant; its sum-to-zero removes one
-    assert t_ti.n_coefs == (k - 2) * (k - 2)  # the null directions (constant+linear per marginal) removed
+    assert (
+        t_te.n_coefs == k * k - 1
+    )  # the te span keeps the constant; its sum-to-zero removes one
+    assert t_ti.n_coefs == (k - 2) * (
+        k - 2
+    )  # the null directions (constant+linear per marginal) removed
 
     B_te = t_te.build_columns(X).toarray()
     B_ti = t_ti.build_columns(X).toarray()

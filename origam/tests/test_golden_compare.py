@@ -31,15 +31,14 @@ def test_all_drifts_reported_not_just_first():
 
 def test_within_tolerance_passes():
     expected = {"coef_": np.array([1.0, 2.0])}
-    compare_golden(
-        {"coef_": np.array([1.0 + 5e-9, 2.0 - 5e-9])}, expected, rtol=1e-8
-    )
+    compare_golden({"coef_": np.array([1.0 + 5e-9, 2.0 - 5e-9])}, expected, rtol=1e-8)
 
 
 def test_missing_key_fails_closed():
     with pytest.raises(GoldenDriftError, match="MISSING"):
         compare_golden(
-            {"coef_": np.array([1.0])}, {"coef_": np.array([1.0]), "se": np.array([1.0])}
+            {"coef_": np.array([1.0])},
+            {"coef_": np.array([1.0]), "se": np.array([1.0])},
         )
 
 
@@ -79,4 +78,6 @@ def test_per_key_tolerance_override():
 
 def test_shape_mismatch_reported():
     with pytest.raises(GoldenDriftError, match="shape"):
-        compare_golden({"coef_": np.array([1.0, 2.0, 3.0])}, {"coef_": np.array([1.0, 2.0])})
+        compare_golden(
+            {"coef_": np.array([1.0, 2.0, 3.0])}, {"coef_": np.array([1.0, 2.0])}
+        )

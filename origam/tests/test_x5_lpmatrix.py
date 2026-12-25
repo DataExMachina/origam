@@ -45,7 +45,9 @@ def test_lpmatrix_contract_mixed_terms():
     lp = np.asarray(L @ gam.coef_).ravel()
     assert np.allclose(lp, gam.predict_mu(X))  # identity link: mu == lp
 
-    counts = np.random.default_rng(3).poisson(np.clip(np.sin(2 * np.pi * X[:, 0]) + 2, 0.1, None))
+    counts = np.random.default_rng(3).poisson(
+        np.clip(np.sin(2 * np.pi * X[:, 0]) + 2, 0.1, None)
+    )
     pgam = PoissonGAM(s(0, n_splines=10, lam=1.0) + f(1)).fit(X, counts)
     lp_p = np.asarray(pgam.lpmatrix(X) @ pgam.coef_).ravel()
     assert np.allclose(pgam.link.mu(lp_p, pgam.distribution), pgam.predict_mu(X))

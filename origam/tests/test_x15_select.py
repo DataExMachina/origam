@@ -32,9 +32,7 @@ def _selection_fixture(n=800, seed=61):
 def _shrinkage_fit(X, y):
     """The documented flow: the per-term-penalized fit with automatic
     lambdas (X3b), then the garrote."""
-    return LinearGAM(
-        s(0) + s(1) + s(2) + s(3) + s(4)
-    ).fit_fs(X, y)
+    return LinearGAM(s(0) + s(1) + s(2) + s(3) + s(4)).fit_fs(X, y)
 
 
 def test_garrote_selection_recovery():
@@ -62,9 +60,7 @@ def test_garrote_path_nested_and_limit():
     # predictions
     pred_orig = gam.predict_mu(X)
     assert result["preds_unpenalized"] is not None
-    assert np.allclose(
-        result["preds_unpenalized"], pred_orig, rtol=0.05, atol=0.05
-    )
+    assert np.allclose(result["preds_unpenalized"], pred_orig, rtol=0.05, atol=0.05)
 
 
 def test_garrote_predictions_track_full_fit():
