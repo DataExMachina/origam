@@ -73,8 +73,9 @@ uv run --no-sync --with setuptools python setup.py build_ext --inplace
 ORIGAM_REQUIRE_NATIVE=1 uv run --no-sync pytest origam/tests/test_kernels.py
 ```
 
-A build failure is silent (`optional=True`): the NumPy twin keeps the
-suite green. `ORIGAM_REQUIRE_NATIVE=1` is what turns that into an error.
+A build failure is silent (`optional=True`): without the variable, the
+NumPy twin keeps the suite green. `ORIGAM_REQUIRE_NATIVE=1` is what turns
+that into an error.
 
 ## Workflow
 
