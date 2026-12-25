@@ -1603,14 +1603,16 @@ class GAM(Core, MetaTermMixin):
             if diff < self.tol:
                 break
 
-        # statistics: through a QR of the weighted design, once, from the last
-        # iteration's state (F1 - see sparse_core module notes for why the
-        # covariance does not come from the explicit normal matrix). A single
-        # block when the basis is stored: repeated block QRs crash inside
-        # macOS Accelerate (see _legacy_stats)
-        R = np.empty((0, m))
-        for block in design.dense_blocks(np.sqrt(w2), rows=n):
-            R = np.linalg.qr(np.vstack([R, block]), mode="r")
+        # statistics: through a triangular factor of the weighted design, once,
+        # from the last iteration's state (F1 - see sparse_core module notes
+        # for why the covariance does not come from the explicit normal matrix)
+        R = design.r_factor(w2, N)
+        if R is None:
+            # a single block when the basis is stored: repeated block QRs
+            # crash inside macOS Accelerate (see _legacy_stats)
+            R = np.empty((0, m))
+            for block in design.dense_blocks(np.sqrt(w2), rows=n):
+                R = np.linalg.qr(np.vstack([R, block]), mode="r")
         edof_per_coef, cov_base, confound_bases = self._stats_from_R(
             R, int(mask.sum()), m, E
         )

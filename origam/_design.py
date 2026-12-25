@@ -231,6 +231,59 @@ class Design:
         N[:, empty] = 0.0
         return N, None if wz is None else self.T.T @ r
 
+    def r_factor(self, w2, N):
+        """R with R'R = X' diag(w2) X, as accurate as a QR of the design.
+
+        N is that product. Its Cholesky factor carries a relative error of
+        eps * cond(N): enough while cond(N) < 1e6. Beyond, the coefficients
+        are split into well (V1) and poorly (V0) determined directions, and
+        the Gram matrix of X [V1 / sigma, V0] - condition number ~1 on its
+        first block - is formed in a second pass over the rows and factored
+        by blocks (CholeskyQR2 with a deflated block). V0 holds the exact
+        confounds, e.g. a constrained term against the intercept.
+
+        Returns None when a QR of the design is needed: more columns than
+        rows, or poorly determined directions that Cholesky cannot rank.
+        """
+        m = self.m
+        # unit columns: cond(N) must not depend on the features' units
+        d = np.sqrt(np.diag(N))
+        empty = d == 0
+        d[empty] = 1.0
+        N = N / d / d[:, None]
+        try:
+            R = sp.linalg.cholesky(N, check_finite=False)
+            rcond = sp.linalg.lapack.dpocon(R, np.abs(N).sum(axis=0).max())[0]
+        except sp.linalg.LinAlgError:
+            rcond = 0.0
+        if rcond > 1e-6:
+            return R * d
+
+        lam, V = np.linalg.eigh(N)
+        good = lam > 1e-10 * lam[-1]
+        V1, V0, sigma = V[:, good], V[:, ~good], np.sqrt(lam[good])
+        r = len(sigma)
+        right = self.T @ (np.hstack([V1 / sigma, V0]) / d[:, None])
+        G = np.zeros((m, m))
+        for Q in self.dense_blocks(np.sqrt(w2), right):
+            G += Q.T @ Q
+        if np.linalg.norm(G[:r, :r] - np.eye(r)) > 0.1:
+            return None
+        R11 = sp.linalg.cholesky(G[:r, :r], check_finite=False)
+        R10 = sp.linalg.solve_triangular(R11, G[:r, r:], trans="T", check_finite=False)
+        S = G[r:, r:] - R10.T @ R10  # what V0 adds to the span of X V1
+        R00 = np.zeros_like(S)
+        if np.trace(S) > (m * EPS) ** 2 * self.n:  # above the noise of the product
+            try:
+                R00 = sp.linalg.cholesky(S, check_finite=False)
+            except sp.linalg.LinAlgError:
+                return None
+            if sp.linalg.lapack.dtrcon(R00)[0] < 1e-5:
+                return None
+        R = np.vstack([R11 @ (sigma[:, None] * V1.T) + R10 @ V0.T, R00 @ V0.T])
+        R[:, empty] = 0.0  # exactly, see gram()
+        return R * d
+
     def quadform(self, cov):
         """diag(X cov X').
 
