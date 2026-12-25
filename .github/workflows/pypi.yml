@@ -23,11 +23,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # configuration in pyproject.toml, [tool.cibuildwheel]; the tests of the
       # kernels run on the installed wheel
-      - uses: pypa/cibuildwheel@v4.4.0
-      - uses: actions/upload-artifact@v4
+      - uses: pypa/cibuildwheel@62ecaa994dad20320be4efba7e56e2dd5ff45123 # v4.4.0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wheels-${{ matrix.os }}
           path: wheelhouse/*.whl
@@ -36,13 +36,13 @@ jobs:
     name: Pure wheel and source distribution
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
       - run: uv build --sdist --out-dir wheelhouse
       - run: uv build --wheel --out-dir wheelhouse
         env:
           ORIGAM_PURE_PYTHON: "1"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wheels-portable
           path: |
@@ -61,11 +61,11 @@ jobs:
     # no checkout here: `python -m pytest` would import ./origam, without its
     # compiled kernels, and the wheel would not be tested at all
     steps:
-      - uses: astral-sh/setup-uv@v7
-      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python-version }}
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: wheels-*
           merge-multiple: true
@@ -92,7 +92,7 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: wheels-*
           merge-multiple: true
