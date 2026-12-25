@@ -211,12 +211,10 @@ def compare(ref, new, noise=None):
                 failures.append(f"{name}: {x} != {y}")
             continue
         judged += 1
-        parts = key.split("/")
-        allowed = (
-            TOLERANCES.get(key)
-            or TOLERANCES.get(parts[-1])
-            or TOLERANCES.get(parts[-1].split(":")[-1])
-        )
+        allowed = TOLERANCES.get(key) or TOLERANCES.get(key.split(":")[-1])
+        if allowed is None:
+            failures.append(f"{name}: no tolerance entry")
+            continue
         if name in c and difference(x, c[name]) > allowed / 10:
             unstable.setdefault(key, []).append(seed)
             continue

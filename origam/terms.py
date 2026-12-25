@@ -2654,7 +2654,11 @@ class TiTerm(TensorTerm):
         within a degenerate eigenvalue cluster the eigenvector basis is
         arbitrary, and LAPACK returns a different one for lam*S than
         for S - the cached Q must not depend on which lambda ran first
-        (the shared-gridsearch grid, ADR-010).
+        (the shared-gridsearch grid, ADR-010). The invariance is exact
+        only while the penalty stays proportional to one fixed matrix:
+        lam and the bounds floor scale the same base matrices, while a
+        marginal mixing several of them under independently searched lam
+        ratios re-introduces grid dependence.
         """
         self._range_Q_ = []
         for t in self._terms:

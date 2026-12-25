@@ -261,7 +261,14 @@ class Design:
         return N, rhs
 
     def r_factor_cached(self, w2, N):
-        """r_factor(), shared like gram_cached()."""
+        """r_factor(), shared like gram_cached().
+
+        Keyed on the identity of N: the caller must pass the w2 that
+        produced N - in _pirls the cached N is only ever paired with the
+        weights it was built from (the loop recomputes N on every weight
+        change), so a hit returns the R factored for exactly those
+        weights.
+        """
         last = self._last
         if last[1] is not N:
             return self.r_factor(w2, N)
