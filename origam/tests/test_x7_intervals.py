@@ -52,9 +52,7 @@ def test_poisson_prediction_intervals_coverage():
     X_test = x_test[:, None]
     mu_test = np.exp(0.5 + 0.8 * np.sin(2 * np.pi * x_test))
     y_test = rng.poisson(mu_test)
-    iv = gam.prediction_intervals(
-        X, y, sample_at_X=X_test, width=0.95, random_state=11
-    )
+    iv = gam.prediction_intervals(X, y, sample_at_X=X_test, width=0.95, random_state=11)
     coverage = float(np.mean((y_test >= iv[:, 0]) & (y_test <= iv[:, 1])))
     # tolerance ~ +-0.04 is ~3.7 MC standard errors at 400 points and
     # also absorbs the fit's smoothing error at n=300

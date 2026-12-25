@@ -25,10 +25,9 @@ def _factor_fixture(n=400, seed=42):
     rng = np.random.default_rng(seed)
     x = rng.uniform(0, 1, n)
     fac = rng.integers(0, 2, n)
-    y = (
-        np.where(fac == 0, np.sin(2 * np.pi * x), 2 * np.sin(2 * np.pi * x) + 1)
-        + rng.normal(0, 0.2, n)
-    )
+    y = np.where(
+        fac == 0, np.sin(2 * np.pi * x), 2 * np.sin(2 * np.pi * x) + 1
+    ) + rng.normal(0, 0.2, n)
     return np.column_stack([x, fac]), y
 
 
@@ -108,6 +107,7 @@ def test_factor_by_unknown_level_at_predict():
         gam.predict(X_bad)
     import tempfile
     import os
+
     fd, path = tempfile.mkstemp(suffix=".pickle")
     os.close(fd)
     try:
@@ -132,9 +132,7 @@ def test_factor_by_oracle():
     data = np.genfromtxt(_MGCV_DIR / "factor_by_fixture.csv", delimiter=",", names=True)
     X = np.column_stack([data["x"], data["fac"]])
     y = data["y"]
-    gam = LinearGAM(
-        f(1) + s(0, n_splines=25, lam=1.0, by=1, by_dtype="factor")
-    )
+    gam = LinearGAM(f(1) + s(0, n_splines=25, lam=1.0, by=1, by_dtype="factor"))
     gam.fit_fs(X, y, max_iter=30, rtol=1e-2)
     l0 = float(gam.terms[1].lam[0])
     l1 = float(gam.terms[2].lam[0])
@@ -176,6 +174,7 @@ def test_factor_by_persistence_roundtrip():
     gam = LinearGAM(s(0, n_splines=8, lam=1.0, by=1, by_dtype="factor")).fit(X, y)
     import tempfile
     import os
+
     fd, path = tempfile.mkstemp(suffix=".pickle")
     os.close(fd)
     try:

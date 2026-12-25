@@ -43,10 +43,12 @@ def test_reml_oracle_weak_spline():
     exceed mgcv's method="REML" edf by more than 2 (one-sided: mgcv's
     optimum sits near the ~1-dof floor, so only over-smoothing is
     diagnostic)."""
-    oracle = json.loads(
-        (_MGCV_DIR / "mgcv_oracle_fixture.json").read_text()
-    )["reml_weak_spline"]
-    data = np.genfromtxt(_MGCV_DIR / "weak_spline_fixture.csv", delimiter=",", names=True)
+    oracle = json.loads((_MGCV_DIR / "mgcv_oracle_fixture.json").read_text())[
+        "reml_weak_spline"
+    ]
+    data = np.genfromtxt(
+        _MGCV_DIR / "weak_spline_fixture.csv", delimiter=",", names=True
+    )
     X = data["x"][:, None]
     y = data["y"]
     scores = []
@@ -62,10 +64,12 @@ def test_reml_oracle_two_penalty():
     lambda grid selects a much smaller penalty for the wiggly truth
     than for the smooth one, matching mgcv's method="REML" sp ordering
     (sp_wiggly ~ 5e-4 << sp_smooth ~ 0.24) and total edf band."""
-    oracle = json.loads(
-        (_MGCV_DIR / "mgcv_oracle_fixture.json").read_text()
-    )["reml_two_penalty"]
-    data = np.genfromtxt(_MGCV_DIR / "two_penalty_fixture.csv", delimiter=",", names=True)
+    oracle = json.loads((_MGCV_DIR / "mgcv_oracle_fixture.json").read_text())[
+        "reml_two_penalty"
+    ]
+    data = np.genfromtxt(
+        _MGCV_DIR / "two_penalty_fixture.csv", delimiter=",", names=True
+    )
     X = np.column_stack([data["x1"], data["x2"]])
     y = data["y"]
     lams = [1e-3, 1e-2, 1e-1, 1.0, 10.0, 100.0]
@@ -96,7 +100,9 @@ def test_fs_converges_and_orders_penalties():
     oracle = json.loads((_MGCV_DIR / "mgcv_oracle_fixture.json").read_text())[
         "reml_two_penalty"
     ]
-    data = np.genfromtxt(_MGCV_DIR / "two_penalty_fixture.csv", delimiter=",", names=True)
+    data = np.genfromtxt(
+        _MGCV_DIR / "two_penalty_fixture.csv", delimiter=",", names=True
+    )
     X = np.column_stack([data["x1"], data["x2"]])
     y = data["y"]
     gam = LinearGAM(s(0, n_splines=25, lam=1.0) + s(1, n_splines=25, lam=1.0))
@@ -106,7 +112,10 @@ def test_fs_converges_and_orders_penalties():
     assert gam.fs_n_iter_ < 30, gam.fs_n_iter_
     assert 1e-8 <= l1 <= 1e7 and 1e-8 <= l2 <= 1e7, (l1, l2)
     assert l1 < l2 / 10.0, (l1, l2, oracle)
-    assert abs(gam.statistics_["edof"] - (oracle["edf_wiggly"] + oracle["edf_smooth"])) <= 8.0, (
+    assert (
+        abs(gam.statistics_["edof"] - (oracle["edf_wiggly"] + oracle["edf_smooth"]))
+        <= 8.0
+    ), (
         gam.statistics_["edof"],
         oracle,
     )
@@ -200,9 +209,7 @@ def test_reml_matches_brute_force_marginal_likelihood():
         A_f = Xf.T @ np.linalg.solve(V, Xf)
         b = Xf.T @ Vi_y
         quad = y @ Vi_y - b @ np.linalg.solve(A_f, b)
-        exact = (
-            np.linalg.slogdet(V)[1] + quad + np.linalg.slogdet(A_f)[1]
-        )
+        exact = np.linalg.slogdet(V)[1] + quad + np.linalg.slogdet(A_f)[1]
         gaps.append(gam.statistics_["REML"] - exact)
     assert min(gaps) > -1e-4, gaps  # the statistic cannot beat the exact minimum
     assert np.ptp(gaps) < 1e-4 * max(1.0, abs(np.mean(gaps))), gaps

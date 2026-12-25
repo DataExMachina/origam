@@ -11,9 +11,12 @@ def _gridsearch_peak(n_candidates, n=3_000, n_splines=100, return_scores=False):
     rng = np.random.default_rng(0)
     X = rng.uniform(0, 1, (n, 4))
     y = np.sin(2 * np.pi * X).sum(axis=1) + rng.normal(0, 0.1, n)
-    terms = s(0, n_splines=n_splines) + s(1, n_splines=n_splines) + s(
-        2, n_splines=n_splines
-    ) + s(3, n_splines=n_splines)
+    terms = (
+        s(0, n_splines=n_splines)
+        + s(1, n_splines=n_splines)
+        + s(2, n_splines=n_splines)
+        + s(3, n_splines=n_splines)
+    )
     lam = list(np.logspace(-3, 3, n_candidates))
     tracemalloc.start()
     LinearGAM(terms).gridsearch(

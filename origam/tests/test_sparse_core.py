@@ -218,12 +218,16 @@ def test_normal_log_link_se_matches_legacy_oracle(monkeypatch):
     monkeypatch.undo()
 
     assert np.allclose(
-        primary.statistics_["se"], legacy.statistics_["se"],
-        rtol=1e-6, atol=1e-8,
+        primary.statistics_["se"],
+        legacy.statistics_["se"],
+        rtol=1e-6,
+        atol=1e-8,
     )
     assert np.allclose(
-        primary.statistics_["cov"], legacy.statistics_["cov"],
-        rtol=1e-6, atol=1e-10,
+        primary.statistics_["cov"],
+        legacy.statistics_["cov"],
+        rtol=1e-6,
+        atol=1e-10,
     )
 
 

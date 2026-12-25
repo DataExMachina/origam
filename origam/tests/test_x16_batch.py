@@ -56,7 +56,9 @@ def test_offset_gaussian():
     # noise-only residuals
     resid_level = y - with_off.predict_mu(X[:, :1], offset=offset)
     assert np.std(resid_level) < 0.25  # the noise sd is 0.2
-    assert np.allclose(chunked.predict_mu(X[:, :1]), with_off.predict_mu(X[:, :1]), atol=1e-6)
+    assert np.allclose(
+        chunked.predict_mu(X[:, :1]), with_off.predict_mu(X[:, :1]), atol=1e-6
+    )
     # predict with a new offset: mu(new offset) - mu(0) == the offset
     # difference (the identity link)
     new_off = np.full(len(X), 0.5)
@@ -80,9 +82,7 @@ def test_offset_poisson():
     x2 = rng.uniform(0, 1, n)
     offset = 2.0 * x2
     y = rng.poisson(np.exp(1.0 + offset))
-    gam = PoissonGAM(s(0, n_splines=10, lam=1.0)).fit(
-        x1[:, None], y, offset=offset
-    )
+    gam = PoissonGAM(s(0, n_splines=10, lam=1.0)).fit(x1[:, None], y, offset=offset)
     level = float(np.mean(gam.predict_mu(x1[:, None]) / np.exp(offset)))
     assert 0.7 < level < 1.4, level
 
@@ -102,23 +102,23 @@ def test_value_constraints():
     unconstrained = LinearGAM(s(0, n_splines=20, lam=0.1)).fit(X, y)
     assert np.min(unconstrained.partial_dependence(0, X=grid)) < 0
 
-    gam = LinearGAM(
-        s(0, n_splines=20, lam=0.1, constraints=["positive_only"])
-    ).fit(X, y)
+    gam = LinearGAM(s(0, n_splines=20, lam=0.1, constraints=["positive_only"])).fit(
+        X, y
+    )
     pd = gam.partial_dependence(0, X=grid)
     assert np.min(pd) > -1e-8, np.min(pd)
 
-    gam_neg = LinearGAM(
-        s(0, n_splines=20, lam=0.1, constraints=["negative_only"])
-    ).fit(X, -y)
+    gam_neg = LinearGAM(s(0, n_splines=20, lam=0.1, constraints=["negative_only"])).fit(
+        X, -y
+    )
     pd_neg = gam_neg.partial_dependence(0, X=grid)
     assert np.max(pd_neg) < 1e-8, np.max(pd_neg)
 
     # the default names unchanged: the monotonic fit is monotone
     y_inc = 2.0 * x + rng.normal(0, 0.1, 500)
-    gam_mon = LinearGAM(
-        s(0, n_splines=15, lam=0.1, constraints=["monotonic_inc"])
-    ).fit(X, y_inc)
+    gam_mon = LinearGAM(s(0, n_splines=15, lam=0.1, constraints=["monotonic_inc"])).fit(
+        X, y_inc
+    )
     pd_mon = gam_mon.partial_dependence(0, X=grid)
     assert np.all(np.diff(pd_mon.ravel()) >= -1e-8)
 

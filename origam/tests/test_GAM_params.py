@@ -129,9 +129,7 @@ class TestRegressions:
         gam = LinearGAM(SplineTerm(feature=0, dtype="categorical")).fit(X, y)
         assert gam.dtype[0] == "categorical"
 
-        gam = LinearGAM(SplineTerm(feature=1, dtype="numerical", n_splines=5)).fit(
-            X, y
-        )
+        gam = LinearGAM(SplineTerm(feature=1, dtype="numerical", n_splines=5)).fit(X, y)
         assert gam.dtype[0] == "numerical"
         assert gam._is_fitted
 

@@ -31,11 +31,7 @@ def _re_fixture(n_subjects=25, n_per=4, sigma_b=1.0, sigma=2.0, seed=31):
     subject = rng.integers(0, n_subjects, n_subjects * n_per)
     x = rng.uniform(0, 1, len(subject))
     true_b = rng.normal(0, sigma_b, n_subjects)
-    y = (
-        np.sin(2 * np.pi * x)
-        + true_b[subject]
-        + rng.normal(0, sigma, len(subject))
-    )
+    y = np.sin(2 * np.pi * x) + true_b[subject] + rng.normal(0, sigma, len(subject))
     return np.column_stack([x, subject.astype(float)]), y, true_b
 
 

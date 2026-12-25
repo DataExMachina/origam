@@ -73,13 +73,11 @@ def test_tolerance_intervals_coverage_of_coverage():
     for r in range(reps):
         X, y, sigma = _gauss_fixture(n=200, seed=100 + r)
         gam = LinearGAM(s(0, n_splines=10, lam=1.0)).fit(X, y)
-        iv = gam.tolerance_intervals(
-            grid, proportion=proportion, confidence=confidence
-        )
+        iv = gam.tolerance_intervals(grid, proportion=proportion, confidence=confidence)
         mu_grid = np.sin(2 * np.pi * grid[:, 0])
-        true_cov = st.norm.cdf(
-            (iv[:, 1] - mu_grid) / sigma
-        ) - st.norm.cdf((iv[:, 0] - mu_grid) / sigma)
+        true_cov = st.norm.cdf((iv[:, 1] - mu_grid) / sigma) - st.norm.cdf(
+            (iv[:, 0] - mu_grid) / sigma
+        )
         # the band's semantics: AVERAGE coverage across the covariate
         # distribution (the chi-square factor does not inflate for the
         # smooth's own estimation error, whose boundary effects average

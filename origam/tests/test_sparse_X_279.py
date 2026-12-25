@@ -25,12 +25,7 @@ def _fixture(n=400, seed=0):
             rng.integers(0, 3, n).astype(float),
         ]
     )
-    y = (
-        np.sin(2 * np.pi * X[:, 0])
-        + X[:, 1]
-        + 0.5 * X[:, 2]
-        + rng.normal(0, 0.1, n)
-    )
+    y = np.sin(2 * np.pi * X[:, 0]) + X[:, 1] + 0.5 * X[:, 2] + rng.normal(0, 0.1, n)
     return X, y
 
 

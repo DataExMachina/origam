@@ -34,9 +34,7 @@ def test_tdist_units():
     rng = np.random.default_rng(0)
     y = rng.normal(0, 3, 12)
     mu = np.linspace(-2, 2, 12)
-    assert np.allclose(
-        dist.log_pdf(y, mu), st.t.logpdf(y, df=4.0, loc=mu, scale=2.0)
-    )
+    assert np.allclose(dist.log_pdf(y, mu), st.t.logpdf(y, df=4.0, loc=mu, scale=2.0))
     assert np.allclose(dist.V(mu), 1.0)
 
     draws = dist.sample(np.full(40000, 1.0))

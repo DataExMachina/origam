@@ -37,11 +37,15 @@ def test_modelmat_full_rank_and_no_identifiability_warning(capsys):
     y = np.sin(2 * np.pi * X[:, 0]) + rng.normal(0, 0.3, 200)
     gam = LinearGAM(s(0, n_splines=10, lam=0.6)).fit(X, y)
     mm = gam._modelmat(X)
-    rank = np.linalg.matrix_rank(np.asarray(mm.todense()) if hasattr(mm, "todense") else mm)
+    rank = np.linalg.matrix_rank(
+        np.asarray(mm.todense()) if hasattr(mm, "todense") else mm
+    )
     assert rank == mm.shape[1], f"model matrix rank {rank} < {mm.shape[1]}"
     gam.summary()
     out = capsys.readouterr().out
-    assert "identifiability" not in out, "standing identifiability warning still printed"
+    assert "identifiability" not in out, (
+        "standing identifiability warning still printed"
+    )
 
 
 def test_predictions_match_pre_x2_reference():
@@ -53,9 +57,7 @@ def test_predictions_match_pre_x2_reference():
     ref = np.load(_X2_REFERENCE)
     gam = LinearGAM(s(0, n_splines=10, lam=0.6)).fit(ref["X"], ref["y"])
     pred = gam.predict(ref["X"])
-    assert np.allclose(pred, ref["pred"], atol=1e-6), np.abs(
-        pred - ref["pred"]
-    ).max()
+    assert np.allclose(pred, ref["pred"], atol=1e-6), np.abs(pred - ref["pred"]).max()
 
 
 def test_factor_term_full_rank():
@@ -68,7 +70,9 @@ def test_factor_term_full_rank():
     y = 2 * X[:, 0] + 0.1 * X[:, 1] + rng.normal(0, 1.0, 150)
     gam = LinearGAM(l(0) + f(1), lam=0).fit(X, y)
     mm = gam._modelmat(X)
-    rank = np.linalg.matrix_rank(np.asarray(mm.todense()) if hasattr(mm, "todense") else mm)
+    rank = np.linalg.matrix_rank(
+        np.asarray(mm.todense()) if hasattr(mm, "todense") else mm
+    )
     assert rank == mm.shape[1], f"model matrix rank {rank} < {mm.shape[1]}"
 
 
@@ -118,8 +122,7 @@ def test_tensor_full_rank_and_mixed_constraints():
             "the tensor's marginals must stay on the raw basis"
         )
         assert not hasattr(marginal, "_sum_to_zero_Z_"), (
-            "a marginal inside a constrained tensor must not carry its "
-            "own transform"
+            "a marginal inside a constrained tensor must not carry its own transform"
         )
     assert getattr(tensor_term, "_sum_to_zero_Z_", None) is not None
 
@@ -127,8 +130,7 @@ def test_tensor_full_rank_and_mixed_constraints():
         G = np.column_stack([np.full(40, x0), np.linspace(0, 1, 40)])
         diffs = np.diff(gam_c.predict(G))
         assert (diffs <= 1e-6).all(), (
-            f"monotonicity violated/flipped at x0={x0}: max increase "
-            f"{diffs.max():.3g}"
+            f"monotonicity violated/flipped at x0={x0}: max increase {diffs.max():.3g}"
         )
 
 
@@ -151,9 +153,7 @@ def test_save_load_roundtrips_preserve_transforms(tmp_path):
     transforms would shift or raise)."""
     rng = np.random.default_rng(14)
     n = 150
-    X = np.column_stack(
-        [rng.uniform(0, 1, n), rng.integers(0, 3, n).astype(float)]
-    )
+    X = np.column_stack([rng.uniform(0, 1, n), rng.integers(0, 3, n).astype(float)])
     y = np.sin(2 * np.pi * X[:, 0]) + 0.3 * X[:, 1] + rng.normal(0, 0.3, n)
 
     models = [

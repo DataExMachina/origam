@@ -57,9 +57,7 @@ def test_get_params_exposes_live_distribution_param(klass, param, value, tampere
 
 
 @pytest.mark.parametrize("klass,param,value,tampered", CASES, ids=IDS)
-def test_set_params_routes_ctor_param_into_distribution(
-    klass, param, value, tampered
-):
+def test_set_params_routes_ctor_param_into_distribution(klass, param, value, tampered):
     """set_params(<param>=v) reaches self.distribution: the top-level
     spelling of the existing nested route."""
     gam = klass(s(0))

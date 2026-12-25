@@ -39,17 +39,17 @@ def test_bam_gaussian_equivalence():
     direct fit's coefficients, scale and edof within solver tolerance
     (the same normal equations, a different summation order)."""
     X, y = _gaussian_fixture()
-    direct = LinearGAM(
-        s(0, n_splines=15) + s(1, n_splines=15), tol=1e-9
-    ).fit(X, y)
-    chunked = LinearGAM(
-        s(0, n_splines=15) + s(1, n_splines=15), tol=1e-9
-    ).fit(X, y, chunk_size=700)
+    direct = LinearGAM(s(0, n_splines=15) + s(1, n_splines=15), tol=1e-9).fit(X, y)
+    chunked = LinearGAM(s(0, n_splines=15) + s(1, n_splines=15), tol=1e-9).fit(
+        X, y, chunk_size=700
+    )
     assert np.allclose(chunked.coef_, direct.coef_, rtol=1e-6, atol=1e-10)
     assert np.isclose(
         chunked.statistics_["scale"], direct.statistics_["scale"], rtol=1e-5
     )
-    assert np.isclose(chunked.statistics_["edof"], direct.statistics_["edof"], rtol=1e-5)
+    assert np.isclose(
+        chunked.statistics_["edof"], direct.statistics_["edof"], rtol=1e-5
+    )
 
 
 def test_bam_poisson_equivalence():
@@ -57,14 +57,14 @@ def test_bam_poisson_equivalence():
     family-agnostic - the chunked Poisson fit reproduces the direct
     one."""
     X, y = _poisson_fixture()
-    direct = PoissonGAM(
-        s(0, n_splines=15) + s(1, n_splines=15), tol=1e-9
-    ).fit(X, y)
-    chunked = PoissonGAM(
-        s(0, n_splines=15) + s(1, n_splines=15), tol=1e-9
-    ).fit(X, y, chunk_size=700)
+    direct = PoissonGAM(s(0, n_splines=15) + s(1, n_splines=15), tol=1e-9).fit(X, y)
+    chunked = PoissonGAM(s(0, n_splines=15) + s(1, n_splines=15), tol=1e-9).fit(
+        X, y, chunk_size=700
+    )
     assert np.allclose(chunked.coef_, direct.coef_, rtol=1e-5, atol=1e-10)
-    assert np.isclose(chunked.statistics_["edof"], direct.statistics_["edof"], rtol=1e-4)
+    assert np.isclose(
+        chunked.statistics_["edof"], direct.statistics_["edof"], rtol=1e-4
+    )
 
 
 def test_bam_chunk_semantics():
@@ -72,13 +72,11 @@ def test_bam_chunk_semantics():
     non-divisible and degenerate (chunk=1 on a small n) chunk sizes
     agree with the direct path."""
     X, y = _gaussian_fixture(n=300)
-    direct = LinearGAM(
-        s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9
-    ).fit(X, y)
+    direct = LinearGAM(s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9).fit(X, y)
     for chunk in (300, 301, 700, 7, 1):
-        chunked = LinearGAM(
-            s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9
-        ).fit(X, y, chunk_size=chunk)
+        chunked = LinearGAM(s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9).fit(
+            X, y, chunk_size=chunk
+        )
         assert np.allclose(chunked.coef_, direct.coef_, rtol=1e-6, atol=1e-10), chunk
 
 
@@ -91,23 +89,23 @@ def test_bam_weights():
     weights = np.ones(1000)
     weights[250:500] = 0.0  # a zero-weight block wider than chunk_size
     weights[::97] = 0.0  # scattered zero weights
-    direct = LinearGAM(
-        s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9
-    ).fit(X, y, weights=weights)
-    chunked = LinearGAM(
-        s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9
-    ).fit(X, y, weights=weights, chunk_size=200)
+    direct = LinearGAM(s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9).fit(
+        X, y, weights=weights
+    )
+    chunked = LinearGAM(s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9).fit(
+        X, y, weights=weights, chunk_size=200
+    )
     assert np.allclose(chunked.coef_, direct.coef_, rtol=1e-6, atol=1e-10)
 
     # fully masked data: the global-mask semantics on both paths
     with pytest.raises(OptimizationError):
-        LinearGAM(
-            s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9
-        ).fit(X, y, weights=np.zeros(1000))
+        LinearGAM(s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9).fit(
+            X, y, weights=np.zeros(1000)
+        )
     with pytest.raises(OptimizationError):
-        LinearGAM(
-            s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9
-        ).fit(X, y, weights=np.zeros(1000), chunk_size=100)
+        LinearGAM(s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9).fit(
+            X, y, weights=np.zeros(1000), chunk_size=100
+        )
 
 
 def test_bam_memory_bound():
@@ -125,9 +123,9 @@ def test_bam_memory_bound():
         + rng.normal(0, 0.1, n)
     )
     tracemalloc.start()
-    LinearGAM(
-        s(0, n_splines=12) + s(1, n_splines=12) + s(2, n_splines=12)
-    ).fit(X, y, chunk_size=20_000)
+    LinearGAM(s(0, n_splines=12) + s(1, n_splines=12) + s(2, n_splines=12)).fit(
+        X, y, chunk_size=20_000
+    )
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     # the iteration working set: m^2 cross-products + chunk-sized basis
@@ -148,12 +146,10 @@ def test_bam_validation_and_plumbing():
     with pytest.raises(ValueError):
         LinearGAM(s(0, n_splines=10)).fit(X, y, chunk_size=1.5)
 
-    direct = LinearGAM(
-        s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9
-    ).fit(X, y)
-    chunked = LinearGAM(
-        s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9
-    ).fit(X, y, chunk_size=200)
+    direct = LinearGAM(s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9).fit(X, y)
+    chunked = LinearGAM(s(0, n_splines=10) + s(1, n_splines=10), tol=1e-9).fit(
+        X, y, chunk_size=200
+    )
     fd, path = tempfile.mkstemp(suffix=".npz")
     os.close(fd)
     try:
