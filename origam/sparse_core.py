@@ -21,10 +21,13 @@ equations), and no post-hoc filtering of ``N`` recovers it: the
 covariance amplifies the surviving mid-band corruption (measured 236%
 intercept-se drift on ``normal_log_link`` at cond(A) ~ 5.5e10; three
 filtering designs were tried and measured before this conclusion).
-The statistics therefore always route through the legacy QR
-square-root route (``GAM._legacy_stats``), computed once per
-fit after the PIRLS loop; the QR path factorizes the design at
-sqrt(cond) and retains the covariance the normal equations lose.
+The statistics therefore never read their spectrum off ``N``: they use
+a triangular factor R of the weighted design, computed once per fit
+after the PIRLS loop (``Design.r_factor``). ``N`` only serves as a
+preconditioner; a second pass over the rows re-forms the Gram matrix
+of the preconditioned design, whose condition number is ~1 (CholeskyQR2),
+and retains the covariance the normal equations lose. A QR of the
+design remains the fallback.
 
 The legacy dense QR+SVD path remains as the ladder's fallback rung
 for non-finite inputs, a non-finite spectrum, a non-positive spectrum,

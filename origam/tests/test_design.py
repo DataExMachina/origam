@@ -4,6 +4,7 @@ import tracemalloc
 
 import numpy as np
 import pytest
+import scipy as sp
 
 from origam import LinearGAM, f, l, s, te, ti
 from origam._design import Design, sum_to_zero
@@ -200,6 +201,26 @@ def test_null_columns_are_exactly_null():
         assert null.any()
         assert not N[null].any(), f"seed {seed}"
         assert not N[:, null].any(), f"seed {seed}"
+
+
+@pytest.mark.parametrize("gap", [1.0, 1e-3, 1e-5, 1e-7, 0.0])
+def test_r_factor_is_as_accurate_as_a_qr(gap):
+    """From independent to exactly confounded terms, without the fallback."""
+    rng = np.random.default_rng(1)
+    n = 3000
+    x = rng.uniform(0, 1, n)
+    X = np.c_[x, x + gap * rng.uniform(0, 1, n)]
+    X[:, 1] = (X[:, 1] - X[:, 1].min()) / np.ptp(X[:, 1])
+    gam = LinearGAM(s(0, n_splines=8) + s(1, n_splines=8))
+    gam._validate_data_dep_params(X)
+    design = gam._design(X)
+    w2 = rng.uniform(0.01, 1, n)
+    R = design.r_factor(w2, design.gram(w2)[0])
+    Q = np.sqrt(w2)[:, None] * gam.terms.build_columns(X).toarray()
+    expected = np.linalg.qr(Q, mode="r")
+    assert R is not None  # the caller would fall back to this very QR
+    got, want = (sp.linalg.svdvals(M) for M in (R, expected))
+    np.testing.assert_allclose(got, want, atol=1e-13 * want[0])
 
 
 @pytest.mark.parametrize("store", [True, False])

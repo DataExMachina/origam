@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from origam import GAM, ExpectileGAM, LinearGAM, PoissonGAM, s
+from origam import GAM, ExpectileGAM, LinearGAM, LogisticGAM, PoissonGAM, s, te
 from origam._design import Design
 
 
@@ -88,3 +88,19 @@ def test_reml_uses_the_sample_weights_not_the_working_weights():
         - np.log(spectrum[spectrum > 1e-10 * spectrum.max()]).sum()
     )
     assert gam.statistics_["REML"] == pytest.approx(expected, rel=1e-8)
+
+
+def test_statistics_never_factor_the_n_rows(monkeypatch):
+    """A QR of the design costs n m^2 flops and the n x m array itself."""
+    rng, X, y = data(3000)
+    rows = []
+    original = np.linalg.qr
+    monkeypatch.setattr(
+        np.linalg,
+        "qr",
+        lambda a, *args, **kw: rows.append(len(a)) or original(a, *args, **kw),
+    )
+    LinearGAM(s(0) + s(1)).fit(X, y)
+    noisy = y + rng.normal(0, 1, len(y)) > 1
+    LogisticGAM(s(0) + te(0, 1, n_splines=6)).fit(X, noisy.astype(int))
+    assert max(rows, default=0) < len(X)
