@@ -175,8 +175,10 @@ jobs:
         done
         LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" \
           python -m pytest -q -s origam/tests/test_kernels.py \
-          origam/tests/test_design.py origam/tests/test_pirls_design.py \
+          origam/tests/test_design.py \
           origam/tests/test_golden_outputs.py
+        # ADR-008 adds origam/tests/test_pirls_design.py to this list when
+        # the PIRLS-on-Design gateway exists
       env:
         ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
         ORIGAM_REQUIRE_NATIVE: "1"
