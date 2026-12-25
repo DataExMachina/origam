@@ -117,7 +117,7 @@ NumPy fallback — ADR-002/003/006), the `Design` gateway that evaluates
 the model matrix as runs and feeds the C gram kernel directly into
 PIRLS (ADR-007/008), and the statistics taken from an R factor built
 from that Gram instead of a QR of the n-row design (ADR-009). Fits and
-gridsearches are now 18–24× faster than pyGAM at n=10⁵ with a ~20×
+gridsearches are now 16–24× faster than pyGAM at n=10⁵ with a ~20×
 smaller memory peak; before the series (2026-12-20 measurement) the
 same fork was 2–2.4× slower than pyGAM. Every step is pinned by
 equivalence tests and a differential oracle against the pre-series
