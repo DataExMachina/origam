@@ -1262,6 +1262,10 @@ class SplineTerm(Term):
         )
 
     def _runs(self, X):
+        if self.by_level is not None:
+            # a factor level needs the level indicator, not the raw codes:
+            # factor-by terms are evaluated via _design._group_runs
+            raise NotImplementedError("factor-by terms are evaluated via _group_runs")
         start, val = self._basis_runs(X)
         if self.by is not None:  # numeric by; factor levels: _design._group_runs
             val = val * dense_col(X[:, self.by])[:, np.newaxis]

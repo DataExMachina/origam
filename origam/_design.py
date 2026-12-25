@@ -117,6 +117,8 @@ class Design:
         self.X = X.tocsr() if sp.sparse.issparse(X) else X
         self.n = X.shape[0]
         self.rows = int(rows)
+        if self.rows < 1:
+            raise ValueError(f"rows must be positive, got {rows}")
         widths, lens, transforms = [], [], []
         for group in self.groups:
             head = group[0]
@@ -149,9 +151,13 @@ class Design:
             starts += [row + np.int32(offset) for row in s]
             vals += v
         start = np.stack(starts).astype(np.int32, copy=False)
-        # the only guard of the C kernels against an out-of-bounds access
+        # the only guard of the C kernels against an out-of-bounds access;
+        # the upper bound adds in int64: start + len near 2**31 would wrap
+        # int32 and slip past the check (CWE-190)
         if b > a and (
-            start.min() < 0 or (start.max(axis=1) + self.lens).max() > self.M
+            start.min() < 0
+            or (start.max(axis=1).astype(np.int64) + self.lens.astype(np.int64)).max()
+            > self.M
         ):
             raise IndexError("a row refers to a column outside of the basis")
         return start, vals
@@ -175,7 +181,12 @@ class Design:
         return out
 
     def quadform(self, cov):
-        """diag(X cov X')."""
+        """diag(X cov X').
+
+        The conjugated covariance C = T cov T' is dense (M, M): memory
+        scales with the square of the raw basis width (the kernel
+        contract; fine for spline models, a follow-up chunks tensors).
+        """
         C = np.ascontiguousarray(self.T @ (self.T @ cov).T)
         out = np.empty(self.n)
         for args, rows in self._pieces():

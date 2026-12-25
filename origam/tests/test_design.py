@@ -103,6 +103,53 @@ def test_rows_outside_of_the_basis_never_reach_the_kernels(monkeypatch):
         gam.predict(X)
 
 
+def test_negative_starts_are_rejected(monkeypatch):
+    """The start.min() < 0 branch of the guard, pinned end to end."""
+    _, X, y = data()
+    gam = LinearGAM(l(0) + s(1)).fit(X, y)
+    below = np.full(len(X), -5, dtype=np.int32)
+    monkeypatch.setattr(
+        type(gam.terms[0]), "_runs", lambda self, X: ([below], [X[:, :1]])
+    )
+    with pytest.raises(IndexError):
+        gam.predict(X)
+
+
+def test_wrapped_int32_starts_never_reach_the_kernels(monkeypatch):
+    """start + len wraps int32 for starts near 2**31: the guard must
+    reject in int64 before any kernel indexes (CWE-190, review round 1).
+    The patched term is the spline (run length 4) so the sum overflows;
+    with run length 1 it would land exactly on INT32_MAX and the guard
+    would catch it without wrapping."""
+    _, X, y = data()
+    gam = LinearGAM(l(0) + s(1)).fit(X, y)
+    huge = np.full(len(X), 2**31 - 2, dtype=np.int32)
+    monkeypatch.setattr(
+        type(gam.terms[1]), "_runs", lambda self, X: ([huge], [X[:, :1]])
+    )
+    with pytest.raises(IndexError):
+        gam.predict(X)
+
+
+def test_non_positive_rows_are_rejected():
+    """Direct Design construction with rows <= 0 must fail loudly, not
+    yield uninitialized buffers (review round 1)."""
+    _, X, y = data()
+    gam = LinearGAM(l(0) + s(1)).fit(X, y)
+    with pytest.raises(ValueError, match="rows"):
+        Design(gam.terms, X, rows=-5)
+
+
+def test_factor_by_terms_reject_direct_runs():
+    """SplineTerm._runs multiplies by the raw by column: only valid when
+    by_level is None; factor-by terms are evaluated via _group_runs."""
+    _, X, y = data()
+    gam = LinearGAM(s(0, by=3, by_dtype="factor")).fit(X, y)
+    term = gam.terms[0]
+    with pytest.raises(NotImplementedError, match="_group_runs"):
+        term._runs(X)
+
+
 def test_high_orders_use_the_numpy_kernels():
     """Spline orders beyond the C kernels must still work."""
     X = np.random.default_rng(0).uniform(0, 1, (300, 1))
