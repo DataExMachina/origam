@@ -94,7 +94,6 @@ from origam.utils import (
     flatten,
     isiterable,
     load_diagonal,
-    make_2d,
     sig_code,
     space_row,
 )
@@ -886,7 +885,17 @@ class GAM(Core, MetaTermMixin):
     def _term_design(self, X, term=-1):
         """The design of the model, or of one term, evaluated on the fly."""
         terms = self.terms if term == -1 else [self.terms[term]]
-        return Design(terms, X)
+        return Design(terms, X, store=False)
+
+    def _design(self, X, chunk_size=None):
+        """The structured model matrix of X (origam/_design.py).
+
+        With ``chunk_size`` the basis is re-evaluated chunk by chunk at every
+        pass instead of being stored.
+        """
+        if chunk_size is None:
+            return Design(self.terms, X)
+        return Design(self.terms, X, store=False, rows=chunk_size)
 
     def _cholesky(self, A, **kwargs):
         """
@@ -1248,8 +1257,8 @@ class GAM(Core, MetaTermMixin):
         ----------
         y : array-like of shape (n, )
             containing target data
-        modelmat : sparse matrix of shape (n, m)
-            containing model matrix of the spline basis
+        modelmat : Design of shape (n, m)
+            the structured model matrix
 
         Returns
         -------
@@ -1272,18 +1281,13 @@ class GAM(Core, MetaTermMixin):
         y[y == 1] -= 0.01  # edge case for logit link
 
         y_ = self.link.link(y, self.distribution)
-        y_ = make_2d(y_, verbose=False)
         assert np.isfinite(y_).all(), (
             "transformed response values should be well-behaved."
         )
 
         # solve the linear problem
-        return np.linalg.solve(
-            load_diagonal(modelmat.T.dot(modelmat).toarray()), modelmat.T.dot(y_)
-        )
-
-        # not sure if this is faster...
-        # return np.linalg.pinv(modelmat.T.dot(modelmat)).dot(modelmat.T.dot(y_))
+        N, rhs = modelmat.gram(np.ones(len(y)), y_)
+        return np.linalg.solve(load_diagonal(N), rhs)
 
     def _legacy_coef(self, E, W, mm, z, mask, m, n):
         """Legacy dense QR+SVD coefficient draw - the fallback rung's
@@ -1348,8 +1352,8 @@ class GAM(Core, MetaTermMixin):
         # test_gridsearch_memory: blocked 3/3 crash, one-shot 0/4). The
         # nxm dense transient is the documented F1 memory trade-off
         # (docs/benchmarks-baseline.md) - stability over the chunked-QR
-        # memory win. The bam path (_pirls_chunked) still streams blocks
-        # by necessity and keeps the accumulation.
+        # memory win. A fit with chunk_size still streams blocks by
+        # necessity and keeps the accumulation.
         return self._stats_from_blocks([WB.toarray()], m, E)
 
     def _stats_from_blocks(self, blocks, m, E):
@@ -1389,6 +1393,10 @@ class GAM(Core, MetaTermMixin):
             # still land here if every row is masked at the final
             # coefficients (fail-closed either way)
             raise ValueError("design matrix has no rows after masking")
+        return self._stats_from_R(R, n_rows, m, E)
+
+    def _stats_from_R(self, R, n_rows, m, E):
+        """SVD tail of `_stats_from_blocks`: R'R is the weighted Gram matrix."""
         if not np.isfinite(R).all():
             raise ValueError("QR decomposition produced NaN or Inf. Check X data.")
         n_effective = int(min(m, n_rows))
@@ -1472,13 +1480,12 @@ class GAM(Core, MetaTermMixin):
             containing target data
         weights : array-like of shape (n, )
             containing sample weights
-        modelmat : sparse matrix of shape (n, m), optional
+        modelmat : Design of shape (n, m), optional
             pre-built model matrix; built from ``X`` when omitted
-            (gridsearch reuses one matrix across candidates, #90, #107)
+            (gridsearch reuses one design across candidates, #90, #107)
         chunk_size : int, optional
-            when set, run the bam-style accumulated PIRLS (see
-            `_pirls_chunked`) instead of materializing the full model
-            matrix
+            when set, re-evaluate the basis ``chunk_size`` rows at a time
+            at every pass instead of storing it
         offset : array-like of shape (n, )
             the fitted offset, added to the linear predictor (zeros
             when absent)
@@ -1487,11 +1494,10 @@ class GAM(Core, MetaTermMixin):
         -------
         None
         """
-        if chunk_size is not None:
-            return self._pirls_chunked(X, Y, weights, chunk_size, offset=offset)
-        if modelmat is None:
-            modelmat = self._modelmat(X)  # build a basis matrix for the GLM
-        n, m = modelmat.shape
+        design = modelmat
+        if design is None:
+            design = modelmat = self._design(X, chunk_size)
+        n, m = design.shape
 
         # initialize GLM coefficients if model is not yet fitted
         if (
@@ -1500,7 +1506,7 @@ class GAM(Core, MetaTermMixin):
             or not np.isfinite(self.coef_).all()
         ):
             # initialize the model
-            self.coef_ = self._initial_estimate(Y, modelmat)
+            self.coef_ = self._initial_estimate(Y, design)
 
         assert np.isfinite(self.coef_).all(), (
             f"coefficients should be well-behaved, but found: {self.coef_}"
@@ -1515,58 +1521,75 @@ class GAM(Core, MetaTermMixin):
         # fallback SVD below; the constrained case recomputes it per
         # iteration because _cholesky escalates self._constraint_l2,
         # which _C() reads on the next iteration (legacy ordering)
-        if not self.terms.hasconstraint:
+        constrained = self.terms.hasconstraint
+        if not constrained:
             E = self._cholesky(S + P, sparse=False, verbose=self.verbose)
+            penalty = (S + P).toarray()
 
         diff = np.inf
+        N = w2 = None
 
         for _ in range(self.max_iter):
             # recompute penalties/constraints when constraints are present
-            if self.terms.hasconstraint:
+            if constrained:
                 P = self._P()
                 C = self._C()
                 E = self._cholesky(S + P + C, sparse=False, verbose=self.verbose)
+                penalty = (S + P + C).toarray()
 
             # forward pass
-            y = deepcopy(Y)  # for simplicity
+            y = Y.copy()  # callbacks may keep or change it
             # lp0 is the offset-free linear predictor: the pseudo-data
             # regression target for beta must not contain the offset
             # (the offset enters only through mu, hence the weights and
             # the residual term - the standard GLM offset IRLS)
-            lp0 = self._linear_predictor(modelmat=modelmat)
+            lp0 = design.dot(self.coef_)
             lp = lp0 + offset
             mu = self.link.mu(lp, self.distribution)
             W = self._W(mu, weights, y)  # create pirls weight matrix
+            w = np.asarray(W.diagonal()).ravel()
 
             # check for weights == 0, nan, and update
-            mask = self._mask(W.diagonal())
-            y = y[mask]  # update
-            lp0 = lp0[mask]  # update
-            lp = lp[mask]  # update
-            mu = mu[mask]  # update
-            W = sp.sparse.diags(W.diagonal()[mask])  # update
+            mask = self._mask(w)
+            if not mask.all():
+                y, lp0, lp, mu = y[mask], lp0[mask], lp[mask], mu[mask]
+                W = sp.sparse.diags(w[mask])
 
             # log on-loop-start stats
             self._on_loop_start(vars())
 
-            # M5 sparse core: normal equations with the #25 mask (see
-            # origam.sparse_core); the legacy dense QR+SVD below is the
-            # fallback rung
-            mm = modelmat[mask, :]
-            w2 = np.asarray(W.diagonal()).ravel() ** 2
+            # M5 normal equations with the #25 mask (see origam.sparse_core);
+            # the legacy dense QR+SVD below is the fallback rung
             z = self._pseudo_data(y, lp0, mu)
-            N_sparse = (mm.T @ sp.sparse.diags(w2) @ mm).tocsc()
-            A = N_sparse + S + P
-            if self.terms.hasconstraint:
-                A = A + C
-            A = A.tocsc()
-            rhs = mm.T @ (w2 * z)
+            # masked rows carry exact zeros: w and z may be nan or inf there
+            w2_old, w2 = w2, np.zeros(n)
+            w2[mask] = w[mask] ** 2
+            wz = np.zeros(n)
+            wz[mask] = w2[mask] * z
+            if N is None or not np.array_equal(w2, w2_old):
+                N, rhs = design.gram(w2, wz)
+            else:  # constant working weights (Gaussian, identity link)
+                rhs = design.rmatvec(wz)
 
-            solved = solve_normal_equations(A, rhs)
+            solved = solve_normal_equations(N + penalty, rhs)
+            if solved is None and chunk_size is not None:
+                raise ValueError(
+                    "the chunked fit failed to solve the penalized normal "
+                    "equations; try the direct path (chunk_size=None)"
+                )
             if solved is None:
                 # fallback: the legacy dense path; E was computed above
                 # with the legacy escalation ordering
-                coef_new = self._legacy_coef(E, W, mm, z, mask, m, n)
+                mm = np.concatenate(list(design.dense_blocks(np.ones(n))))
+                coef_new = self._legacy_coef(
+                    E,
+                    sp.sparse.diags(w[mask]),
+                    sp.sparse.csr_array(mm[mask]),
+                    z,
+                    mask,
+                    m,
+                    n,
+                )
             else:
                 coef_new = solved
 
@@ -1580,23 +1603,32 @@ class GAM(Core, MetaTermMixin):
             if diff < self.tol:
                 break
 
-        # statistics: always through the legacy QR square-root route,
-        # computed once from the last iteration's state (F1 - see
-        # sparse_core module notes for why the covariance does not come
-        # from the explicit normal matrix)
-        edof_per_coef, cov_base, confound_bases = self._legacy_stats(
-            E, W, mm, mask, m, n
+        # statistics: through a QR of the weighted design, once, from the last
+        # iteration's state (F1 - see sparse_core module notes for why the
+        # covariance does not come from the explicit normal matrix). A single
+        # block when the basis is stored: repeated block QRs crash inside
+        # macOS Accelerate (see _legacy_stats)
+        R = np.empty((0, m))
+        for block in design.dense_blocks(np.sqrt(w2), rows=n):
+            R = np.linalg.qr(np.vstack([R, block]), mode="r")
+        edof_per_coef, cov_base, confound_bases = self._stats_from_R(
+            R, int(mask.sum()), m, E
         )
+
+        # ExpectileGAM also passes the REML gate, but its working weights are
+        # asymmetric: only the sample-weight product may be reused
+        same = np.allclose(w2, weights, rtol=1e-12, atol=0.0)
 
         # estimate statistics even if not converged
         self._estimate_model_statistics(
             Y,
-            modelmat,
+            design,
             cov_base=cov_base,
             weights=weights,
             edof_per_coef=edof_per_coef,
             confound_bases=confound_bases,
             offset=offset,
+            gram=N if same else None,
         )
         if diff < self.tol:
             return
@@ -2007,17 +2039,13 @@ class GAM(Core, MetaTermMixin):
             Sample weights.
             if None, defaults to array of ones
         chunk_size : int or None, optional (default=None)
-            when set, fit with the bam-style chunk-accumulated PIRLS
-            (Wood, Goude & Shaw 2015): the basis is evaluated per
-            chunk and the m x m cross-products accumulated, so each
-            iteration's working set is O(m^2 + chunk_size*m) instead
-            of O(n*m) (the post-fit statistics pass builds the model
-            matrix once transiently, and the m^2 floor makes the
-            chunked path counterproductive for m ~> n). On this path
-            the PIRLS callback logs are not populated, a pre-built
-            ``_modelmat`` is ignored, and an unsolvable penalized
-            system raises instead of falling back to the legacy QR
-            rung. None (default) keeps the direct path.
+            when set, the basis is re-evaluated ``chunk_size`` rows at a
+            time at every pass over the data instead of being stored (the
+            bam idea, Wood, Goude & Shaw 2015): the working set is
+            O(m^2 + chunk_size * m) on top of a few vectors of length n.
+            An unsolvable penalized system raises instead of falling back
+            to the dense QR. None (default) stores the basis, which is
+            faster when it fits in memory.
         offset : array-like shape (n_samples, ) or None, optional
             an offset added to the linear predictor during fitting
             (the standard GLM offset: g(mu) = f(X) + offset). At
@@ -2170,6 +2198,7 @@ class GAM(Core, MetaTermMixin):
         edof_per_coef=None,
         confound_bases=None,
         offset=None,
+        gram=None,
     ):
         """
         Method to compute all of the model statistics.
@@ -2209,6 +2238,8 @@ class GAM(Core, MetaTermMixin):
             per-term identifiability confound bases from _legacy_stats;
             None entries (or an omitted kwarg) leave the term's Wald on
             the legacy path
+        gram : array of shape (m, m) or None, default None
+            X' diag(weights) X when the caller already has it (REML)
 
         Returns
         -------
@@ -2253,6 +2284,7 @@ class GAM(Core, MetaTermMixin):
             weights=weights,
             deviance=self.statistics_["deviance"],
             scale=self.statistics_["scale"],
+            gram=gram,
         )
         self.statistics_["p_values"] = self._estimate_p_values()
 
@@ -2409,7 +2441,7 @@ class GAM(Core, MetaTermMixin):
             best_a = float(res.x)
         return self.link.mu(best_a + offset, self.distribution)
 
-    def _estimate_REML(self, modelmat, weights, deviance, scale):
+    def _estimate_REML(self, modelmat, weights, deviance, scale, gram=None):
         """Wood (2011) REML criterion for the penalized likelihood.
 
         The penalty eigendecomposition splits the coefficients into the
@@ -2462,15 +2494,14 @@ class GAM(Core, MetaTermMixin):
         weights = np.asarray(weights, dtype=float).ravel()
         if np.any(weights < 0):
             raise ValueError("weights must be non-negative for the REML statistic")
-        W = sp.sparse.diags(weights)
-        N = sp.sparse.csc_array(modelmat.T @ (W @ modelmat))
+        N = modelmat.gram(weights)[0] if gram is None else gram
 
         P = sp.sparse.csc_array(self._P())
         Pd = np.asarray(P.todense())
         coef = np.asarray(self.coef_).ravel()
         beta_P_beta = float(coef @ (Pd @ coef))
 
-        A = np.asarray((N + P).todense())
+        A = N + Pd
         p_vals = np.linalg.eigvalsh(Pd)
         p_max = p_vals.max()
         if p_max > 0:
@@ -3653,10 +3684,7 @@ class GAM(Core, MetaTermMixin):
         if not _grid_touches_model_matrix(param_grids):
             probe = deepcopy(self)
             probe._validate_data_dep_params(X)
-            # _modelmat reads the fitted-context feature count, which
-            # fit() sets from X just before optimizing
-            probe.statistics_ = {"m_features": X.shape[1]}
-            shared_modelmat = probe._modelmat(X)
+            shared_modelmat = probe._design(X)
 
         # candidate fitting: sequential (streaming, memory flat in grid
         # size) or dispatched to joblib workers (#406, #124)

@@ -49,13 +49,13 @@ def test_gridsearch_over_edge_knots_rebuilds_model_matrix(monkeypatch):
 
     X, y = _data()
     calls = []
-    original = GAM._modelmat
+    original = GAM._design
 
     def spy(self, X, *args, **kwargs):
         calls.append(1)
         return original(self, X, *args, **kwargs)
 
-    monkeypatch.setattr(GAM, "_modelmat", spy)
+    monkeypatch.setattr(GAM, "_design", spy)
 
     gam = LinearGAM(s(0))
     gam.fit(X, y)  # compile once so edge_knots_ exists

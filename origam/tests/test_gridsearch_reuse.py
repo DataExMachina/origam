@@ -22,13 +22,13 @@ def test_gridsearch_reuses_model_matrix(monkeypatch):
     be built once, not once per candidate (#90, #107)."""
     X, y = _data()
     calls = []
-    original = GAM._modelmat
+    original = GAM._design
 
     def spy(self, X, *args, **kwargs):
         calls.append(1)
         return original(self, X, *args, **kwargs)
 
-    monkeypatch.setattr(GAM, "_modelmat", spy)
+    monkeypatch.setattr(GAM, "_design", spy)
 
     LinearGAM(s(0) + s(1)).gridsearch(X, y, lam=[0.1, 1.0, 10.0], progress=False)
     assert len(calls) == 1, f"model matrix built {len(calls)} times"
@@ -38,13 +38,13 @@ def test_gridsearch_rebuilds_model_matrix_when_basis_changes(monkeypatch):
     """A grid over n_splines must NOT reuse the model matrix."""
     X, y = _data()
     calls = []
-    original = GAM._modelmat
+    original = GAM._design
 
     def spy(self, X, *args, **kwargs):
         calls.append(1)
         return original(self, X, *args, **kwargs)
 
-    monkeypatch.setattr(GAM, "_modelmat", spy)
+    monkeypatch.setattr(GAM, "_design", spy)
 
     LinearGAM(s(0) + s(1)).gridsearch(X, y, n_splines=[5, 10, 20], progress=False)
     assert len(calls) == 3
@@ -90,13 +90,13 @@ def test_logistic_gridsearch_reuses_model_matrix(monkeypatch):
     """The model-matrix pass-through must thread through subclass fits."""
     X, y = _data(classification=True)
     calls = []
-    original = GAM._modelmat
+    original = GAM._design
 
     def spy(self, X, *args, **kwargs):
         calls.append(1)
         return original(self, X, *args, **kwargs)
 
-    monkeypatch.setattr(GAM, "_modelmat", spy)
+    monkeypatch.setattr(GAM, "_design", spy)
 
     LogisticGAM(s(0) + s(1)).gridsearch(X, y, lam=[0.1, 1.0, 10.0], progress=False)
     assert len(calls) == 1, f"model matrix built {len(calls)} times"

@@ -35,18 +35,26 @@ def data(n=900):
 
 
 @models
-def test_design_matches_the_model_matrix(terms):
+@pytest.mark.parametrize("store", [True, False])
+def test_design_matches_the_model_matrix(terms, store):
     rng, X, y = data()
     gam = LinearGAM(terms).fit(X, y)
     X[:, :3] = rng.uniform(-0.2, 1.3, (len(X), 3))  # extrapolation included
     mm = gam._modelmat(X).toarray()
-    design = Design(gam.terms, X, rows=200)
-    m = mm.shape[1]
-    beta, cov = rng.normal(size=m), np.eye(m) + 0.1
+    design = Design(gam.terms, X, store=store, rows=200)
+    n, m = mm.shape
+    w, z, beta = rng.uniform(0, 2, n), rng.normal(size=n), rng.normal(size=m)
     assert design.shape == mm.shape
     np.testing.assert_allclose(design.dot(beta), mm @ beta, atol=1e-10)
+    np.testing.assert_allclose(design.rmatvec(z), mm.T @ z, atol=1e-10)
+    N, r = design.gram(w, w * z)
+    np.testing.assert_allclose(N, mm.T @ (w[:, None] * mm), atol=1e-9)
+    np.testing.assert_allclose(r, mm.T @ (w * z), atol=1e-9)
+    cov = np.eye(m) + 0.1
     expected = np.sum(mm @ cov * mm, axis=1)
     np.testing.assert_allclose(design.quadform(cov), expected, rtol=1e-10)
+    blocks = np.concatenate(list(design.dense_blocks(w)))
+    np.testing.assert_allclose(blocks, w[:, None] * mm, atol=1e-12)
 
 
 @models
@@ -176,3 +184,19 @@ def test_sum_to_zero_pivot_ignores_rounding():
     assert np.array_equal(
         sum_to_zero(c).toarray() != 0, sum_to_zero(noisy).toarray() != 0
     )
+
+
+def test_null_columns_are_exactly_null():
+    """With few distinct x, some basis functions see no data and others see
+    the same single value as the pivot: the constraint cancels them, up to
+    2e-14 on the diagonal, which would be scaled up to a real column."""
+    for seed in range(10):
+        rng = np.random.default_rng(seed)
+        X = rng.integers(0, 8, (500, 1)) / 7
+        gam = LinearGAM(s(0, n_splines=25))
+        gam._validate_data_dep_params(X)
+        N, _ = gam._design(X).gram(rng.uniform(0.1, 1, len(X)))
+        null = np.abs(gam.terms.build_columns(X).toarray()).max(axis=0) < 1e-12
+        assert null.any()
+        assert not N[null].any(), f"seed {seed}"
+        assert not N[:, null].any(), f"seed {seed}"
