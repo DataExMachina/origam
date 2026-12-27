@@ -2,10 +2,11 @@
 for wage.
 
 year and age enter as smooth terms, education as a factor term. The
-figure shows each smooth's partial dependence.
+figures show each smooth's partial dependence and the predicted vs
+observed wages.
 
     python examples/wage_gam.py
-    # writes docs/figures/wage_pdep.png
+    # writes docs/figures/wage_pdep.png and docs/figures/wage_fit.png
 """
 
 import matplotlib
@@ -31,3 +32,16 @@ for ax, term, label in ((axes[0], 0, "year"), (axes[1], 1, "age")):
 fig.tight_layout()
 fig.savefig("docs/figures/wage_pdep.png", dpi=130)
 print("wrote docs/figures/wage_pdep.png")
+
+# 5. predicted vs observed wages
+y_fit = gam.predict(X)
+fig, ax = plt.subplots(figsize=(5, 5))
+ax.scatter(y, y_fit, alpha=0.3)
+lo, hi = float(y.min()), float(y.max())
+ax.plot([lo, hi], [lo, hi], color="red")
+ax.set_title("Wage: predicted vs observed")
+ax.set_xlabel("observed wage")
+ax.set_ylabel("predicted wage")
+fig.tight_layout()
+fig.savefig("docs/figures/wage_fit.png", dpi=130)
+print("wrote docs/figures/wage_fit.png")

@@ -2,11 +2,11 @@
 
 PoissonGAM models the daily death counts as smooth functions of time,
 temperature, PM10, and ozone — the classic pollution-mortality
-specification. The figure shows the temperature and PM10 partial
-dependence.
+specification. The figures show the temperature and PM10 partial
+dependence and the observed vs fitted daily deaths over time.
 
     python examples/chicago_gam.py
-    # writes docs/figures/chicago_pdep.png
+    # writes docs/figures/chicago_pdep.png and docs/figures/chicago_fit.png
 """
 
 import matplotlib
@@ -33,3 +33,16 @@ for ax, term, label in ((axes[0], 1, "temperature (F)"), (axes[1], 2, "PM10")):
 fig.tight_layout()
 fig.savefig("docs/figures/chicago_pdep.png", dpi=130)
 print("wrote docs/figures/chicago_pdep.png")
+
+# 5. observed and fitted daily deaths over time
+y_fit = gam.predict(X)
+fig, ax = plt.subplots(figsize=(10, 4))
+ax.scatter(X[:, 0], y, s=6, alpha=0.4, label="observed")
+ax.plot(X[:, 0], y_fit, color="red", label="fitted")
+ax.set_title("Chicago: daily deaths, observed and fitted")
+ax.set_xlabel("day")
+ax.set_ylabel("deaths")
+ax.legend()
+fig.tight_layout()
+fig.savefig("docs/figures/chicago_fit.png", dpi=130)
+print("wrote docs/figures/chicago_fit.png")

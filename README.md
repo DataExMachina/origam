@@ -134,14 +134,28 @@ it for the complete walk-through.
 
 ## Examples
 
+Three worked examples, each a runnable script in [`examples/`](examples/):
+
+| Example           | Model        | Data                                       | What it shows                                              |
+| ----------------- | ------------ | ------------------------------------------ | ---------------------------------------------------------- |
+| Wage regression   | `LinearGAM`  | ISLR `Wage` (2003–2009 survey)             | smooth terms for `year` and `age`, factor term `education` |
+| Credit default    | `LogisticGAM`| ISLR `Default` (10,000 records, 333 defaults) | default probability from `student`, `balance`, `income` |
+| Chicago mortality | `PoissonGAM` | NMMAPS Chicago (via R `gamair`)            | daily deaths as smooths of time, temperature, PM10, ozone  |
+
+<details>
+<summary><strong>The figures — partial dependence and fit quality</strong></summary>
+
 ### Wage regression
 
 Model the relationship between age, year and wages using smooth terms and
-categorical predictors — ISLR's `Wage` survey (2003–2009), with `year` and
-`age` as smooth terms and `education` as a factor term
-([`examples/wage_gam.py`](examples/wage_gam.py)).
+categorical predictors ([`examples/wage_gam.py`](examples/wage_gam.py)).
 
 ![Wage partial dependence](docs/figures/wage_pdep.png)
+
+Predicted vs observed wages on the training data — the model tracks the
+bulk of the distribution and under-predicts the extreme earners:
+
+![Wage predicted vs observed](docs/figures/wage_fit.png)
 
 ### Credit default prediction
 
@@ -151,6 +165,11 @@ units ([`examples/default_gam.py`](examples/default_gam.py)).
 
 ![Default probability partial dependence](docs/figures/default_pdep.png)
 
+The predicted probabilities separate the outcomes — the "default" mass
+spreads above the "no default" mass:
+
+![Default predicted probability by outcome](docs/figures/default_fit.png)
+
 ### Chicago pollution and mortality
 
 Use a `PoissonGAM` to model daily mortality as a function of time,
@@ -159,8 +178,12 @@ temperature, PM10 and ozone concentrations — the classic NMMAPS data
 
 ![Chicago partial dependence](docs/figures/chicago_pdep.png)
 
-All examples are available in [`examples/`](examples/) and can be
-regenerated with:
+Observed and fitted daily deaths over time — the fit tracks the seasonal
+wave; the most extreme days stand above it:
+
+![Chicago daily deaths, observed and fitted](docs/figures/chicago_fit.png)
+
+All examples can be regenerated with:
 
 ```bash
 python examples/<name>.py
@@ -168,6 +191,8 @@ python examples/<name>.py
 
 See the [documentation](https://dataexmachina.github.io/origam/) for
 rendered examples and additional explanations.
+
+</details>
 
 ## Performance
 
