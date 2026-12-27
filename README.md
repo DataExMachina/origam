@@ -194,33 +194,6 @@ rendered examples and additional explanations.
 
 </details>
 
-## Performance
-
-origam includes a redesigned numerical implementation, with a focus on both
-statistical correctness and computational efficiency.
-
-Benchmarks against pyGAM 0.12.0, measured 2026-12-25 (Python 3.13.7, NumPy
-2.5.5, SciPy 1.16.3), show substantial improvements on the tested workloads.
-
-| Scenario            |   pyGAM |  origam | Improvement |
-| ------------------- | ------: | ------: | ----------: |
-| Fit, n=10⁴          | 0.097 s | 0.018 s | 5.4× faster |
-| Fit, n=10⁵          |  1.14 s | 0.049 s |  23× faster |
-| GridSearch, n=10⁵   |  7.58 s |  0.31 s |  24× faster |
-| Prediction, n=10⁵   |  0.23 s | 0.008 s |  29× faster |
-| Fit Poisson, n=10⁵  |  3.95 s |  0.18 s |  22× faster |
-| Fit Logistic, n=10⁵ |  2.68 s |  0.15 s |  18× faster |
-
-Memory usage is also substantially reduced, with approximately 20× lower
-peak memory on large fitting workloads.
-
-Results depend on dataset size, model configuration, hardware and numerical
-libraries. These figures should therefore be interpreted as measurements of
-specific workloads, not universal performance guarantees.
-
-Detailed methodology and additional measurements are in the benchmarks
-section at the bottom of this page.
-
 ## Documentation
 
 The [documentation site](https://dataexmachina.github.io/origam/) includes:
@@ -268,9 +241,12 @@ origam 1.0.0 introduces several changes compared with pyGAM 0.12.0:
 
 ### Detailed benchmarks
 
-Benchmarks measured on macOS on 2026-12-25, Python 3.13.7, NumPy 2.5.5 and
-SciPy 1.16.3, using 8 features and 20 splines per feature (best-of-3 wall
-time, tracemalloc peak):
+origam includes a redesigned numerical implementation, with a focus on both
+statistical correctness and computational efficiency. Benchmarks against
+pyGAM 0.12.0, measured on macOS on 2026-12-25 (Python 3.13.7, NumPy 2.5.5,
+SciPy 1.16.3), using 8 features and 20 splines per feature (best-of-3 wall
+time, tracemalloc peak), show substantial improvements on the tested
+workloads:
 
 | Scenario                    | pyGAM 0.12.0 | origam 1.0.0 | Speedup |
 | --------------------------- | -----------: | -----------: | ------: |
@@ -287,7 +263,11 @@ time, tracemalloc peak):
 | GridSearch Logistic, n=10⁵  |      11.06 s |       0.68 s |     16× |
 
 Peak memory on the n=10⁵ fits: 49–56 MB for origam versus 988–995 MB for
-pyGAM.
+pyGAM — approximately 20× lower peak memory on large fitting workloads.
+
+Results depend on dataset size, model configuration, hardware and numerical
+libraries. These figures should therefore be interpreted as measurements of
+specific workloads, not universal performance guarantees.
 
 Reproduce the origam benchmarks with `benchmarks/bench.py`. The pyGAM
 comparison uses the equivalent scenarios in a separate environment with
