@@ -45,10 +45,10 @@ plt.show()
 
 ![Wage partial dependence](figures/wage_pdep.png)
 
-The script also plots fit quality — predicted vs observed wages on the
-training data:
+The script also plots fit quality — mean observed wage per decile of
+predicted wage:
 
-![Wage predicted vs observed](figures/wage_fit.png)
+![Wage observed vs predicted by decile](figures/wage_fit.png)
 
 ## Credit default — classification
 
@@ -84,10 +84,10 @@ plt.show()
 
 ![Default probability partial dependence](figures/default_pdep.png)
 
-The script also plots the predicted probabilities by outcome — the
-"default" mass spreads above the "no default" mass:
+The script also plots the predicted probability against balance, by
+outcome — at the same balance, defaulters sit above non-defaulters:
 
-![Default predicted probability by outcome](figures/default_fit.png)
+![Default predicted probability vs balance](figures/default_fit.png)
 
 ## Chicago pollution and mortality — counts
 

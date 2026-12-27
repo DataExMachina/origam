@@ -152,10 +152,10 @@ categorical predictors ([`examples/wage_gam.py`](examples/wage_gam.py)).
 
 ![Wage partial dependence](docs/figures/wage_pdep.png)
 
-Predicted vs observed wages on the training data — the model tracks the
-bulk of the distribution and under-predicts the extreme earners:
+Workers binned into deciles of predicted wage — the bin-average observed
+wage tracks the prediction, with the top decile slightly under-predicted:
 
-![Wage predicted vs observed](docs/figures/wage_fit.png)
+![Wage observed vs predicted by decile](docs/figures/wage_fit.png)
 
 ### Credit default prediction
 
@@ -165,10 +165,10 @@ units ([`examples/default_gam.py`](examples/default_gam.py)).
 
 ![Default probability partial dependence](docs/figures/default_pdep.png)
 
-The predicted probabilities separate the outcomes — the "default" mass
-spreads above the "no default" mass:
+Predicted probability against credit card balance — at the same balance,
+the defaulters (orange) sit above the non-defaulters (blue):
 
-![Default predicted probability by outcome](docs/figures/default_fit.png)
+![Default predicted probability vs balance](docs/figures/default_fit.png)
 
 ### Chicago pollution and mortality
 
