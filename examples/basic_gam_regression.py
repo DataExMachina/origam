@@ -1,10 +1,15 @@
-"""Basic regression example using pyGAM (#541).
+"""Basic regression example using origam.
 
 Generate synthetic nonlinear data, fit a GAM, predict on a fine grid,
 and plot the fit against the data. Run it with:
 
     python examples/basic_gam_regression.py
+    # writes docs/figures/basic_gam_fit.png
 """
+
+import matplotlib
+
+matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -28,9 +33,10 @@ y_pred = gam.predict(X_pred)
 fig, ax = plt.subplots(figsize=(7, 4))
 ax.scatter(X, y, alpha=0.6, label="Data")
 ax.plot(X_pred, y_pred, color="red", label="GAM fit")
-ax.set_title("pyGAM regression example")
+ax.set_title("Basic GAM regression with origam")
 ax.set_xlabel("x")
 ax.set_ylabel("y")
 ax.legend()
 fig.tight_layout()
-plt.show()
+fig.savefig("docs/figures/basic_gam_fit.png", dpi=130)
+print("wrote docs/figures/basic_gam_fit.png")
