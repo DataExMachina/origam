@@ -118,10 +118,42 @@ y = np.sin(X[:, 0]) + rng.normal(scale=0.2, size=100)
 # Fit a Generalized Additive Model
 gam = LinearGAM(s(0, n_splines=20)).fit(X, y)
 
+# Inspect the fit statistics
+print(gam.summary(format="markdown"))
+
 # Make predictions
 X_new = np.linspace(0, 5, 200).reshape(-1, 1)
 y_pred = gam.predict(X_new)
 ```
+
+The fit statistics and per-term inference, as printed by
+`gam.summary(format="markdown")`:
+
+| Statistic | Value |
+|---|---|
+| Distribution: | NormalDist |
+| Link Function: | IdentityLink |
+| Number of Samples: | 100 |
+| Effective DoF: | 10.0857 |
+| Log Likelihood: | 32.1934 |
+| AIC: | -42.2154 |
+| AICc: | -39.1675 |
+| GCV: | 0.0415 |
+| Scale: | 0.1844 |
+| Pseudo R-Squared: | 0.9445 |
+
+| Feature Function | Lambda | Rank | EDoF | P > x | Sig. Code |
+|---|---|---|---|---|---|
+| s(0) | [0.6] | 19 | 9.1 | 1.11e-16 | *** |
+| intercept |  | 1 | 1.0 | 9.48e-13 | *** |
+
+Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+> WARNING: p-values calculated in this manner behave correctly for
+> un-penalized models or models with known smoothing parameters, but
+> when smoothing parameters have been estimated, the p-values are
+> typically lower than they should be, meaning that the tests reject
+> the null too readily.
 
 ![Basic GAM regression — the data and the learned smooth](docs/figures/basic_gam_fit.png)
 
