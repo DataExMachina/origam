@@ -84,10 +84,11 @@ plt.show()
 
 ![Default probability partial dependence](figures/default_pdep.png)
 
-The script also plots the predicted probability against balance, by
-outcome — at the same balance, defaulters sit above non-defaulters:
+The script also plots a kernel density of the predicted probability by
+class — non-defaulters concentrate at 0, defaulters spread across the
+range:
 
-![Default predicted probability vs balance](figures/default_fit.png)
+![Default estimated probability density by class](figures/default_fit.png)
 
 ## Chicago pollution and mortality — counts
 

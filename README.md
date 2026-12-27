@@ -165,10 +165,10 @@ units ([`examples/default_gam.py`](examples/default_gam.py)).
 
 ![Default probability partial dependence](docs/figures/default_pdep.png)
 
-Predicted probability against credit card balance — at the same balance,
-the defaulters (orange) sit above the non-defaulters (blue):
+Kernel density of the predicted probability by class — non-defaulters
+concentrate at 0, defaulters spread across the range:
 
-![Default predicted probability vs balance](docs/figures/default_fit.png)
+![Default estimated probability density by class](docs/figures/default_fit.png)
 
 ### Chicago pollution and mortality
 

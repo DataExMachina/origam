@@ -3,8 +3,8 @@
 LogisticGAM fits the probability of default from the student flag,
 the credit card balance, and income. The figures show the partial
 dependence in probability units (the fork's `probability=True`,
-https://github.com/dswah/pyGAM/issues/426) and the predicted
-probability against balance, by outcome.
+https://github.com/dswah/pyGAM/issues/426) and the estimated
+probability density by class.
 
     python examples/default_gam.py
     # writes docs/figures/default_pdep.png and docs/figures/default_fit.png
@@ -15,6 +15,8 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
+import numpy as np
+from scipy.stats import gaussian_kde
 
 from origam import LogisticGAM, f, s
 from origam.datasets import default
@@ -37,14 +39,17 @@ fig.tight_layout()
 fig.savefig("docs/figures/default_pdep.png", dpi=130)
 print("wrote docs/figures/default_pdep.png")
 
-# 5. predicted probability vs balance, by outcome
+# 5. estimated probability density by class
 p = gam.predict_proba(X)[:, 1]
-fig, ax = plt.subplots(figsize=(7, 4.5))
-ax.scatter(X[y == 0, 1], p[y == 0], s=8, alpha=0.25, label="no default")
-ax.scatter(X[y == 1, 1], p[y == 1], s=12, alpha=0.7, label="default")
-ax.set_title("Default: predicted probability vs balance")
-ax.set_xlabel("credit card balance")
-ax.set_ylabel("predicted P(default)")
+grid = np.linspace(0, 1, 200)
+fig, ax = plt.subplots(figsize=(7, 4))
+for label, mask in (("no default", y == 0), ("default", y == 1)):
+    density = gaussian_kde(p[mask])(grid)
+    ax.plot(grid, density, label=label)
+    ax.fill_between(grid, density, alpha=0.2)
+ax.set_title("Default: estimated probability by class")
+ax.set_xlabel("predicted P(default)")
+ax.set_ylabel("density")
 ax.legend()
 fig.tight_layout()
 fig.savefig("docs/figures/default_fit.png", dpi=130)

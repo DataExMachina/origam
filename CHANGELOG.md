@@ -100,8 +100,8 @@ fixtures.
   origam?" capability list, and a quick start whose fit is shown in a
   figure. The examples sit behind a summary table and a collapsed
   accordion, each with a new fit-quality figure written by the example
-  scripts (decile-binned predicted vs observed wages, predicted
-  probability vs balance by outcome, observed vs fitted daily deaths
+  scripts (decile-binned predicted vs observed wages, estimated
+  probability density by class, observed vs fitted daily deaths
   over time); the examples
   page of the documentation site shows the same figures. The
   performance summary moves into the collapsed pyGAM heritage block
