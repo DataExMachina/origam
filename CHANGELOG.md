@@ -95,6 +95,17 @@ fixtures.
   the upstream pyGAM attribution and links, and the stale upstream-only
   content removed; the documentation site uses the new logo; two unreferenced
   images removed.
+- The README becomes a reader-facing landing page: a "What is a GAM?"
+  explainer with the model equation and a mermaid overview, a "Why
+  origam?" capability list, and a quick start whose fit is shown in a
+  figure. The examples sit behind a summary table and a collapsed
+  accordion, each with a new fit-quality figure written by the example
+  scripts (predicted vs observed wages, predicted probability by
+  outcome, observed vs fitted daily deaths over time); the examples
+  page of the documentation site shows the same figures. The
+  performance summary moves into the collapsed pyGAM heritage block
+  next to the detailed benchmarks; the recorded numbers are unchanged
+  and the CI-owned benchmarks block is preserved byte-identical.
 
 ### Fixed
 

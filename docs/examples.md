@@ -2,7 +2,7 @@
 
 Three worked examples on the bundled datasets. Every script lives in
 [`examples/`](https://github.com/DataExMachina/origam/tree/main/examples) and
-writes its figure with matplotlib — regenerate any of them with
+writes its figures with matplotlib — regenerate any of them with
 `python examples/<name>.py`.
 
 | Example | Dataset | Task | Model | n |
@@ -45,6 +45,11 @@ plt.show()
 
 ![Wage partial dependence](figures/wage_pdep.png)
 
+The script also plots fit quality — predicted vs observed wages on the
+training data:
+
+![Wage predicted vs observed](figures/wage_fit.png)
+
 ## Credit default — classification
 
 **The data** — ISLR's
@@ -78,6 +83,11 @@ plt.show()
 ```
 
 ![Default probability partial dependence](figures/default_pdep.png)
+
+The script also plots the predicted probabilities by outcome — the
+"default" mass spreads above the "no default" mass:
+
+![Default predicted probability by outcome](figures/default_fit.png)
 
 ## Chicago pollution and mortality — counts
 
@@ -114,3 +124,8 @@ plt.show()
 ```
 
 ![Chicago partial dependence](figures/chicago_pdep.png)
+
+The script also plots the observed and fitted daily deaths over time —
+the fit tracks the seasonal wave; the most extreme days stand above it:
+
+![Chicago daily deaths, observed and fitted](figures/chicago_fit.png)
