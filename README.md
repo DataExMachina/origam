@@ -118,42 +118,10 @@ y = np.sin(X[:, 0]) + rng.normal(scale=0.2, size=100)
 # Fit a Generalized Additive Model
 gam = LinearGAM(s(0, n_splines=20)).fit(X, y)
 
-# Inspect the fit statistics
-print(gam.summary(format="markdown"))
-
 # Make predictions
 X_new = np.linspace(0, 5, 200).reshape(-1, 1)
 y_pred = gam.predict(X_new)
 ```
-
-The fit statistics and per-term inference, as printed by
-`gam.summary(format="markdown")`:
-
-| Statistic | Value |
-|---|---|
-| Distribution: | NormalDist |
-| Link Function: | IdentityLink |
-| Number of Samples: | 100 |
-| Effective DoF: | 10.0857 |
-| Log Likelihood: | 32.1934 |
-| AIC: | -42.2154 |
-| AICc: | -39.1675 |
-| GCV: | 0.0415 |
-| Scale: | 0.1844 |
-| Pseudo R-Squared: | 0.9445 |
-
-| Feature Function | Lambda | Rank | EDoF | P > x | Sig. Code |
-|---|---|---|---|---|---|
-| s(0) | [0.6] | 19 | 9.1 | 1.11e-16 | *** |
-| intercept |  | 1 | 1.0 | 9.48e-13 | *** |
-
-Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-
-> WARNING: p-values calculated in this manner behave correctly for
-> un-penalized models or models with known smoothing parameters, but
-> when smoothing parameters have been estimated, the p-values are
-> typically lower than they should be, meaning that the tests reject
-> the null too readily.
 
 ![Basic GAM regression — the data and the learned smooth](docs/figures/basic_gam_fit.png)
 
@@ -189,6 +157,34 @@ wage tracks the prediction, with the top decile slightly under-predicted:
 
 ![Wage observed vs predicted by decile](docs/figures/wage_fit.png)
 
+The model summary (`gam.summary()`) — fit statistics and per-term
+inference:
+
+```
+LinearGAM                                                                                                 
+=============================================== ==========================================================
+Distribution:                        NormalDist Effective DoF:                                     15.8689
+Link Function:                     IdentityLink Log Likelihood:                                -14929.1241
+Number of Samples:                         3000 AIC:                                            29891.9861
+                                                AICc:                                           29892.1883
+                                                GCV:                                             1248.5329
+                                                Scale:                                              35.166
+                                                Pseudo R-Squared:                                   0.2933
+==========================================================================================================
+Feature Function                  Lambda               Rank         EDoF         P > x        Sig. Code   
+================================= ==================== ============ ============ ============ ============
+s(0)                              [0.6]                11           6.0          4.29e-03     **          
+s(1)                              [0.6]                7            4.9          1.11e-16     ***         
+f(2)                              [0.6]                4            4.0          1.11e-16     ***         
+intercept                                              1            1.0          1.11e-16     ***         
+==========================================================================================================
+Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
+         known smoothing parameters, but when smoothing parameters have been estimated, the p-values
+         are typically lower than they should be, meaning that the tests reject the null too readily.
+```
+
 ### Credit default prediction
 
 Use a `LogisticGAM` to model default probabilities and understand the
@@ -202,6 +198,33 @@ concentrate at 0, defaulters spread across the range:
 
 ![Default estimated probability density by class](docs/figures/default_fit.png)
 
+The model summary (`gam.summary()`):
+
+```
+LogisticGAM                                                                                               
+=============================================== ==========================================================
+Distribution:                      BinomialDist Effective DoF:                                      9.5432
+Link Function:                        LogitLink Log Likelihood:                                  -783.4143
+Number of Samples:                        10000 AIC:                                              1585.915
+                                                AICc:                                            1585.9394
+                                                UBRE:                                               0.1594
+                                                Scale:                                                 1.0
+                                                Pseudo R-Squared:                                   0.4635
+==========================================================================================================
+Feature Function                  Lambda               Rank         EDoF         P > x        Sig. Code   
+================================= ==================== ============ ============ ============ ============
+f(0)                              [0.6]                1            1.0          2.51e-03     **          
+s(1)                              [0.6]                9            3.5          0.00e+00     ***         
+s(2)                              [0.6]                9            4.1          5.12e-01                 
+intercept                                              1            1.0          1.00e+00                 
+==========================================================================================================
+Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
+         known smoothing parameters, but when smoothing parameters have been estimated, the p-values
+         are typically lower than they should be, meaning that the tests reject the null too readily.
+```
+
 ### Chicago pollution and mortality
 
 Use a `PoissonGAM` to model daily mortality as a function of time,
@@ -214,6 +237,34 @@ Observed and fitted daily deaths over time — the fit tracks the seasonal
 wave; the most extreme days stand above it:
 
 ![Chicago daily deaths, observed and fitted](docs/figures/chicago_fit.png)
+
+The model summary (`gam.summary()`):
+
+```
+PoissonGAM                                                                                                
+=============================================== ==========================================================
+Distribution:                       PoissonDist Effective DoF:                                     36.7986
+Link Function:                          LogLink Log Likelihood:                                -19585.0871
+Number of Samples:                         4863 AIC:                                            39243.7714
+                                                AICc:                                           39244.3794
+                                                UBRE:                                               1.4969
+                                                Scale:                                                 1.0
+                                                Pseudo R-Squared:                                   0.2352
+==========================================================================================================
+Feature Function                  Lambda               Rank         EDoF         P > x        Sig. Code   
+================================= ==================== ============ ============ ============ ============
+s(0)                              [0.6]                11           10.9         0.00e+00     ***         
+s(1)                              [0.6]                11           10.5         0.00e+00     ***         
+s(2)                              [0.6]                9            5.9          0.00e+00     ***         
+s(3)                              [0.6]                9            8.4          3.37e-07     ***         
+intercept                                              1            1.0          0.00e+00     ***         
+==========================================================================================================
+Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
+         known smoothing parameters, but when smoothing parameters have been estimated, the p-values
+         are typically lower than they should be, meaning that the tests reject the null too readily.
+```
 
 All examples can be regenerated with:
 
