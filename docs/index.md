@@ -44,9 +44,9 @@ the data via GCV/UBRE gridsearch, and terms can carry shape constraints
 
 ### How does it work?
 
-Each feature contributes independently to the model through a learned
-smooth function. Their contributions are added together and transformed
-through a link function to produce the final prediction.
+Each feature contributes to the model through its own learned smooth
+function. These contributions are then added together to produce the model
+prediction.
 
 ```mermaid
 flowchart TD

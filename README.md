@@ -4,20 +4,14 @@
 
 **Generalized Additive Models in Python.**
 
-origam is a Python library for building flexible, interpretable statistical
-models using Generalized Additive Models (GAMs).
-
-It combines the flexibility of non-linear modeling with the interpretability
-of additive models, providing an efficient implementation for regression,
-classification, and statistical analysis.
-
-origam is a fork of [pyGAM](https://github.com/dswah/pyGAM), carrying the
-upstream library forward with a reworked solver, statistics, and API.
-Version **1.0.0** — see the [changelog](CHANGELOG.md) for what this fork
-changes and fixes.
+A modern Python implementation of Generalized Additive Models, focused on
+interpretability, statistical rigor and computational efficiency — flexible
+non-linear modeling for regression, classification, and statistical
+analysis.
 
 [Documentation](https://dataexmachina.github.io/origam/) ·
-[Examples](examples/) · [Contributing](CONTRIBUTING.md)
+[Examples](examples/) · [Contributing](CONTRIBUTING.md) ·
+[Changelog](CHANGELOG.md)
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE) [![github-actions](https://img.shields.io/github/actions/workflow/status/DataExMachina/origam/ci.yml?logo=github)](https://github.com/DataExMachina/origam/actions/workflows/ci.yml)
 
@@ -47,9 +41,9 @@ requiring manual feature transformations.
 
 ### How does it work?
 
-Each feature contributes independently to the model through a learned
-smooth function. Their contributions are added together and transformed
-through a link function to produce the final prediction.
+Each feature contributes to the model through its own learned smooth
+function. These contributions are then added together to produce the model
+prediction.
 
 ```mermaid
 flowchart TD
@@ -157,34 +151,6 @@ wage tracks the prediction, with the top decile slightly under-predicted:
 
 ![Wage observed vs predicted by decile](docs/figures/wage_fit.png)
 
-The model summary (`gam.summary()`) — fit statistics and per-term
-inference:
-
-```
-LinearGAM                                                                                                 
-=============================================== ==========================================================
-Distribution:                        NormalDist Effective DoF:                                     15.8689
-Link Function:                     IdentityLink Log Likelihood:                                -14929.1241
-Number of Samples:                         3000 AIC:                                            29891.9861
-                                                AICc:                                           29892.1883
-                                                GCV:                                             1248.5329
-                                                Scale:                                              35.166
-                                                Pseudo R-Squared:                                   0.2933
-==========================================================================================================
-Feature Function                  Lambda               Rank         EDoF         P > x        Sig. Code   
-================================= ==================== ============ ============ ============ ============
-s(0)                              [0.6]                11           6.0          4.29e-03     **          
-s(1)                              [0.6]                7            4.9          1.11e-16     ***         
-f(2)                              [0.6]                4            4.0          1.11e-16     ***         
-intercept                                              1            1.0          1.11e-16     ***         
-==========================================================================================================
-Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-
-WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
-         known smoothing parameters, but when smoothing parameters have been estimated, the p-values
-         are typically lower than they should be, meaning that the tests reject the null too readily.
-```
-
 ### Credit default prediction
 
 Use a `LogisticGAM` to model default probabilities and understand the
@@ -197,33 +163,6 @@ Kernel density of the predicted probability by class — non-defaulters
 concentrate at 0, defaulters spread across the range:
 
 ![Default estimated probability density by class](docs/figures/default_fit.png)
-
-The model summary (`gam.summary()`):
-
-```
-LogisticGAM                                                                                               
-=============================================== ==========================================================
-Distribution:                      BinomialDist Effective DoF:                                      9.5432
-Link Function:                        LogitLink Log Likelihood:                                  -783.4143
-Number of Samples:                        10000 AIC:                                              1585.915
-                                                AICc:                                            1585.9394
-                                                UBRE:                                               0.1594
-                                                Scale:                                                 1.0
-                                                Pseudo R-Squared:                                   0.4635
-==========================================================================================================
-Feature Function                  Lambda               Rank         EDoF         P > x        Sig. Code   
-================================= ==================== ============ ============ ============ ============
-f(0)                              [0.6]                1            1.0          2.51e-03     **          
-s(1)                              [0.6]                9            3.5          0.00e+00     ***         
-s(2)                              [0.6]                9            4.1          5.12e-01                 
-intercept                                              1            1.0          1.00e+00                 
-==========================================================================================================
-Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-
-WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
-         known smoothing parameters, but when smoothing parameters have been estimated, the p-values
-         are typically lower than they should be, meaning that the tests reject the null too readily.
-```
 
 ### Chicago pollution and mortality
 
@@ -238,34 +177,6 @@ wave; the most extreme days stand above it:
 
 ![Chicago daily deaths, observed and fitted](docs/figures/chicago_fit.png)
 
-The model summary (`gam.summary()`):
-
-```
-PoissonGAM                                                                                                
-=============================================== ==========================================================
-Distribution:                       PoissonDist Effective DoF:                                     36.7986
-Link Function:                          LogLink Log Likelihood:                                -19585.0871
-Number of Samples:                         4863 AIC:                                            39243.7714
-                                                AICc:                                           39244.3794
-                                                UBRE:                                               1.4969
-                                                Scale:                                                 1.0
-                                                Pseudo R-Squared:                                   0.2352
-==========================================================================================================
-Feature Function                  Lambda               Rank         EDoF         P > x        Sig. Code   
-================================= ==================== ============ ============ ============ ============
-s(0)                              [0.6]                11           10.9         0.00e+00     ***         
-s(1)                              [0.6]                11           10.5         0.00e+00     ***         
-s(2)                              [0.6]                9            5.9          0.00e+00     ***         
-s(3)                              [0.6]                9            8.4          3.37e-07     ***         
-intercept                                              1            1.0          0.00e+00     ***         
-==========================================================================================================
-Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
-
-WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
-         known smoothing parameters, but when smoothing parameters have been estimated, the p-values
-         are typically lower than they should be, meaning that the tests reject the null too readily.
-```
-
 All examples can be regenerated with:
 
 ```bash
@@ -276,6 +187,32 @@ See the [documentation](https://dataexmachina.github.io/origam/) for
 rendered examples and additional explanations.
 
 </details>
+
+## Performance
+
+origam includes a redesigned numerical implementation, with a focus on both
+statistical correctness and computational efficiency. Benchmarks against
+pyGAM 0.12.0, measured 2026-12-25 (Python 3.13.7, NumPy 2.5.5, SciPy
+1.16.3), show substantial improvements on the tested workloads.
+
+| Scenario            |   pyGAM |  origam | Improvement |
+| ------------------- | ------: | ------: | ----------: |
+| Fit, n=10⁴          | 0.097 s | 0.018 s | 5.4× faster |
+| Fit, n=10⁵          |  1.14 s | 0.049 s |  23× faster |
+| GridSearch, n=10⁵   |  7.58 s |  0.31 s |  24× faster |
+| Prediction, n=10⁵   |  0.23 s | 0.008 s |  29× faster |
+| Fit Poisson, n=10⁵  |  3.95 s |  0.18 s |  22× faster |
+| Fit Logistic, n=10⁵ |  2.68 s |  0.15 s |  18× faster |
+
+Memory usage is also substantially reduced, with approximately 20× lower
+peak memory on large fitting workloads.
+
+Results depend on dataset size, model configuration, hardware and numerical
+libraries. These figures should therefore be interpreted as measurements of
+specific workloads, not universal performance guarantees.
+
+Detailed methodology and additional measurements are in the benchmarks
+section at the bottom of this page.
 
 ## Documentation
 
@@ -300,8 +237,10 @@ instructions and contribution guidelines.
 
 ## Project history
 
-origam builds upon the work originally started by
-[pyGAM](https://github.com/dswah/pyGAM).
+origam is a fork of [pyGAM](https://github.com/dswah/pyGAM), carrying the
+upstream library forward with a reworked solver, statistics, and API.
+Version **1.0.0** — see the [changelog](CHANGELOG.md) for what this fork
+changes and fixes.
 
 The project evolved from the pyGAM codebase with a substantial redesign of
 its numerical solver, statistical methods and API.
@@ -324,12 +263,9 @@ origam 1.0.0 introduces several changes compared with pyGAM 0.12.0:
 
 ### Detailed benchmarks
 
-origam includes a redesigned numerical implementation, with a focus on both
-statistical correctness and computational efficiency. Benchmarks against
-pyGAM 0.12.0, measured on macOS on 2026-12-25 (Python 3.13.7, NumPy 2.5.5,
-SciPy 1.16.3), using 8 features and 20 splines per feature (best-of-3 wall
-time, tracemalloc peak), show substantial improvements on the tested
-workloads:
+Benchmarks measured on macOS on 2026-12-25, Python 3.13.7, NumPy 2.5.5 and
+SciPy 1.16.3, using 8 features and 20 splines per feature (best-of-3 wall
+time, tracemalloc peak):
 
 | Scenario                    | pyGAM 0.12.0 | origam 1.0.0 | Speedup |
 | --------------------------- | -----------: | -----------: | ------: |
@@ -365,8 +301,9 @@ are validated against equivalence tests and differential comparisons.
 Every merge to `main` measures the same scenarios against
 `pygam==0.12.0` on the ubuntu runners and appends one row per scenario
 and operation to [docs/benchmarks.csv](docs/benchmarks.csv) (best of 3,
-`OPENBLAS_NUM_THREADS=1`). Runner ratios compare merges with each
-other, not with the macOS/Accelerate table above.
+`OPENBLAS_NUM_THREADS=1`). The table below fills at the first merge
+after the tracking workflow lands; runner ratios compare merges with
+each other, not with the macOS/Accelerate table above.
 
 <!-- benchmarks:start -->
 Mean pyGAM/origam ratio per operation, measured on the ubuntu

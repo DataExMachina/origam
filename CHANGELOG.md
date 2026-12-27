@@ -102,12 +102,13 @@ fixtures.
   accordion, each with a new fit-quality figure written by the example
   scripts (decile-binned predicted vs observed wages, estimated
   probability density by class, observed vs fitted daily deaths
-  over time) and the captured raw `summary()` output (fit statistics,
-  per-term p-values, the p-value caveat); the examples
-  page of the documentation site shows the same figures. The
-  performance summary moves into the collapsed pyGAM heritage block
-  next to the detailed benchmarks; the recorded numbers are unchanged
-  and the CI-owned benchmarks block is preserved byte-identical.
+  over time); the raw `summary()` output (fit statistics, per-term
+  p-values, the p-value caveat) lives on the documentation site's
+  examples page, keeping the README light. The performance summary
+  returns to the main body; the detailed benchmarks stay in the
+  collapsed pyGAM heritage block next to the CI tracking, whose
+  recorded numbers are unchanged and whose CI-owned benchmarks block
+  is preserved byte-identical.
 
 ### Fixed
 
