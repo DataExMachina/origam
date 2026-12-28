@@ -337,6 +337,7 @@ each other, not with the macOS/Accelerate table above.
 
 | merge | fit | gridsearch | predict | confidence_intervals |
 |---|---|---|---|---|
+| 2026-12-28 1de1b65 | 33.35 | 46.47 | 37.24 | 20.88 |
 <!-- benchmarks:end -->
 
 ## Acknowledgments
