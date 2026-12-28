@@ -228,7 +228,7 @@ def write_svg(path, merges):
         + "".join(rows)
         + "</svg>"
     )
-    path.write_text(svg)
+    path.write_text(svg, encoding="utf-8")
 
 
 def readme_block(merges, svg_ref="docs/benchmarks.svg"):
