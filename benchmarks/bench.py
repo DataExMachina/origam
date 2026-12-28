@@ -6,7 +6,7 @@ confidence_intervals workloads. Every M3 optimization task verifies
 against the numbers recorded in docs/benchmarks-baseline.md.
 
 Run:  uv run --no-sync python benchmarks/bench.py [--json out.json]
-      [--scenario linear_8x20_n1e5 ...] [--repeats 1]
+      [--scenario linear_8x20_n1e5 ...] [--repeats 1] [--quick]
 """
 
 import argparse
@@ -109,9 +109,10 @@ def main():
     parser.add_argument("--json", type=str, default=None, help="write results as json")
     parser.add_argument("--scenario", nargs="+", choices=SCENARIOS, help="only these")
     parser.add_argument("--repeats", type=int, default=None)
+    parser.add_argument("--quick", action="store_true", help="tiny data, one repeat")
     args = parser.parse_args()
 
-    results = run(repeats=args.repeats, only=args.scenario)
+    results = run(quick=args.quick, repeats=args.repeats, only=args.scenario)
     header = f"{'scenario':<22}{'operation':<26}{'time_s':>10}{'peak_mem_mb':>14}"
     print(header)
     print("-" * len(header))
