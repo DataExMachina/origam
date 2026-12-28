@@ -136,17 +136,29 @@ def test_benchmark_tracking_csv(tmp_path):
             "fit": {"time_s": 2.0, "peak_mem_mb": 120.0},
             "predict": {"time_s": 0.4, "peak_mem_mb": 10.0},
         },
+        "poisson_8x20_n1e5": {
+            "fit": {"time_s": 3.0, "peak_mem_mb": 200.0},
+            "predict": {"time_s": 0.6, "peak_mem_mb": 20.0},
+        },
     }
     numpy_k = {
         "linear_8x20_n1e4": {
             "fit": {"time_s": 0.9, "peak_mem_mb": 60.0},
             "predict": {"time_s": 0.3, "peak_mem_mb": 9.0},
         },
+        "poisson_8x20_n1e5": {
+            "fit": {"time_s": 2.5, "peak_mem_mb": 140.0},
+            "predict": {"time_s": 0.5, "peak_mem_mb": 15.0},
+        },
     }
     origam = {
         "linear_8x20_n1e4": {
             "fit": {"time_s": 0.5, "peak_mem_mb": 40.0},
             "predict": {"time_s": 0.2, "peak_mem_mb": 8.0},
+        },
+        "poisson_8x20_n1e5": {
+            "fit": {"time_s": 1.5, "peak_mem_mb": 80.0},
+            "predict": {"time_s": 0.1, "peak_mem_mb": 6.0},
         },
     }
     out = tmp_path / "benchmarks.csv"
@@ -158,6 +170,10 @@ def test_benchmark_tracking_csv(tmp_path):
         "120.0,60.0,40.0\n"
         "2026-12-28,9460002,linear_8x20_n1e4,predict,0.4,0.3,0.2,2,1.5,"
         "10.0,9.0,8.0\n"
+        "2026-12-28,9460002,poisson_8x20_n1e5,fit,3.0,2.5,1.5,2,1.667,"
+        "200.0,140.0,80.0\n"
+        "2026-12-28,9460002,poisson_8x20_n1e5,predict,0.6,0.5,0.1,6,5,"
+        "20.0,15.0,6.0\n"
     )
 
 

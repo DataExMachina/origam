@@ -86,16 +86,16 @@ def _rows(date, commit, pygam, numpy_k, origam):
 
 def _migrated_rows(header, rows):
     """Stored rows under the v2 schema: v2 rows pass through, v1 rows
-    map onto it (the C side carries over, the NumPy cells stay empty),
-    anything else fails loudly.
+    map onto it, anything else fails loudly.
     """
     if header == list(COLUMNS):
         return rows
     if header != list(V1_COLUMNS):
         raise ValueError(f"unrecognized benchmarks.csv header: {header}")
     # v1 positions: date, commit, scenario, op, pygam_time_s, origam_time_s,
-    # ratio_time, pygam_mem_mb, origam_mem_mb, ratio_mem - the C side carries
-    # over, ratio_mem has no v2 counterpart
+    # ratio_time, pygam_mem_mb, origam_mem_mb, ratio_mem - the C side lands
+    # in c_time_s/c_mem_mb/pygam_over_c, the NumPy cells stay empty,
+    # ratio_mem has no v2 counterpart
     return [
         [
             row[0],
@@ -120,7 +120,9 @@ def _stored_rows(path):
         return []
     with open(path, newline="") as fh:
         reader = csv.reader(fh)
-        header = next(reader)
+        header = next(reader, None)
+        if header is None:
+            raise ValueError(f"empty benchmarks.csv: {path}")
         return _migrated_rows(header, list(reader))
 
 
@@ -171,7 +173,7 @@ def readme_block(merges):
     lines += [
         "",
         "Mean origam-NumPy/origam-C ratio per operation: how much the",
-        "C kernels buy over the pure-NumPy twins (ADR-012).",
+        "C kernels buy over the pure-NumPy twins (ADR-003).",
         "",
         header,
         rule,
@@ -185,11 +187,15 @@ def readme_block(merges):
 def merges_from_csv(path):
     """The last merges as (label, pygam ratios, numpy ratios) with the
     mean per operation read off the CSV; merges measured before the
-    NumPy column have empty NumPy ratios.
+    NumPy column have empty NumPy ratios. Expects the current schema -
+    call it only after append_csv has rewritten the file.
     """
     groups = {}
     with open(path, newline="") as fh:
-        for row in csv.DictReader(fh):
+        reader = csv.DictReader(fh)
+        if reader.fieldnames not in (list(COLUMNS), list(V1_COLUMNS)):
+            raise ValueError(f"unrecognized benchmarks.csv header: {reader.fieldnames}")
+        for row in reader:
             label = f"{row['date']} {row['commit']}"
             sides = groups.setdefault(label, {})
             for column, side in (("pygam_over_c", "pygam"), ("numpy_over_c", "numpy")):
@@ -227,11 +233,11 @@ def _numpy_pass(quick=False, repeats=None):
     if repeats is not None:
         cmd += ["--repeats", str(repeats)]
     env = os.environ | {"ORIGAM_DISABLE_NATIVE": "1"}
-    subprocess.run(cmd, check=True, env=env)  # noqa: S603 - fixed argv, no input
     try:
+        subprocess.run(cmd, check=True, env=env)  # noqa: S603 - fixed argv, no input
         return json.loads(out.read_text())
     finally:
-        out.unlink()
+        out.unlink(missing_ok=True)
 
 
 def main():
