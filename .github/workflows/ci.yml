@@ -95,10 +95,11 @@ jobs:
 
   test:
     # full matrix on every push: other compilers and another LAPACK
-    # (Accelerate on macOS) give other answers. Apple Silicon runs on
-    # Avrea (arm64 macOS only); Intel macOS, Linux, and Windows stay
-    # on GitHub-hosted runners. macos-15-intel is deprecated Aug 2027,
-    # unsupported Nov 2027.
+    # (Accelerate on macOS) give other answers. macOS runs on Avrea
+    # (arm64 macOS only); Linux and Windows stay on GitHub-hosted
+    # runners. No x86_64 macOS leg: Avrea serves arm64 only and the
+    # GitHub-hosted Intel image retires Nov 2027 - those wheels rely
+    # on cibuildwheel's test-command.
     strategy:
       fail-fast: false
       matrix:
@@ -107,7 +108,6 @@ jobs:
           ubuntu-latest,
           ubuntu-24.04-arm,
           avrea-macos-26-8-vcpu,
-          macos-15-intel,
           windows-latest,
         ]
     runs-on: ${{ matrix.os }}

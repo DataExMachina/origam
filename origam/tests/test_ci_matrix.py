@@ -1,11 +1,13 @@
 """Pin the platform matrix of .github/workflows/ci.yml.
 
-pypi.yml builds binary wheels for Apple Silicon, Intel macOS, and
-Windows; the ci.yml test matrix is what runs the full suite on every
-supported OS and architecture per push (a wheel build alone only runs
-cibuildwheel's short test-command). This test fails if the matrix
-silently loses a platform, e.g. by dropping the Intel image, or if
-the vendor leg is allowed to write the shared Actions cache.
+pypi.yml builds binary wheels for Linux, Apple Silicon, Intel macOS,
+and Windows; the ci.yml test matrix is what runs the full suite per push
+on the covered platforms (a wheel build alone only runs
+cibuildwheel's short test-command). x86_64 macOS is deliberately
+uncovered here - Avrea serves arm64 macOS only and the GitHub-hosted
+Intel image retires in 2027. This test fails if the matrix silently
+loses a platform, e.g. by dropping the Windows image, or if the
+vendor leg is allowed to write the shared Actions cache.
 """
 
 from pathlib import Path
@@ -31,7 +33,6 @@ def test_platform_matrix():
         "ubuntu-latest",
         "ubuntu-24.04-arm",
         "avrea-macos-26-8-vcpu",
-        "macos-15-intel",
         "windows-latest",
     ]
     assert matrix["python-version"] == ["3.11", "3.12", "3.13", "3.14", "3.15"]
