@@ -170,7 +170,11 @@ jobs:
     - run: uv pip install --system -e ".[dev]" "numpy==1.23.5" "scipy==1.15.0"
     # the golden references come from a recent NumPy: with 1.23.5 the AIC of
     # the weighted case differs by 4e-9, above their tolerance of 1e-9
+    # multithreaded OpenBLAS makes small-GAM PIRLS nondeterministic (the
+    # differential pins it for the same reason): green on one run, PIRLS
+    # divergence and eigenvalue failures on the next
     - run: >-
+        env OPENBLAS_NUM_THREADS=1
         pytest origam/tests -q
         --ignore=origam/tests/test_benchmarks.py
         --ignore=origam/tests/test_golden_outputs.py
