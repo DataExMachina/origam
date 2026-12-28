@@ -170,11 +170,13 @@ jobs:
     - run: uv pip install --system -e ".[dev]" "numpy==1.23.5" "scipy==1.15.0"
     # the golden references come from a recent NumPy: with 1.23.5 the AIC of
     # the weighted case differs by 4e-9, above their tolerance of 1e-9
-    # multithreaded OpenBLAS makes small-GAM PIRLS nondeterministic (the
-    # differential pins it for the same reason): green on one run, PIRLS
-    # divergence and eigenvalue failures on the next
+    # OpenBLAS picks its kernels from the CPU at runtime: the fleet's VMs
+    # differ, so the same single-threaded inputs (the threads are pinned
+    # below) reduce in a different order - marginal PIRLS fits converge on
+    # one host and diverge on the next (green->red->green observed with
+    # byte-identical inputs). CORETYPE forces one kernel path everywhere.
     - run: >-
-        env OPENBLAS_NUM_THREADS=1
+        env OPENBLAS_NUM_THREADS=1 OPENBLAS_CORETYPE=Haswell
         pytest origam/tests -q
         --ignore=origam/tests/test_benchmarks.py
         --ignore=origam/tests/test_golden_outputs.py
