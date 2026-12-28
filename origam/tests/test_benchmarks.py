@@ -239,6 +239,33 @@ def test_benchmark_csv_appends_one_group_per_merge(tmp_path):
     )
 
 
+def test_benchmark_csv_fails_loudly_on_empty_or_unknown_file(tmp_path):
+    """An empty or unrecognized stored CSV is a data-integrity problem -
+    refused instead of silently rewritten."""
+    from compare_pygam import append_csv
+
+    one = {"linear_8x20_n1e4": {"fit": {"time_s": 2.0, "peak_mem_mb": 120.0}}}
+    origam = {"linear_8x20_n1e4": {"fit": {"time_s": 0.5, "peak_mem_mb": 40.0}}}
+    out = tmp_path / "benchmarks.csv"
+    out.write_text("")
+    with pytest.raises(ValueError, match="empty"):
+        append_csv(out, "2026-12-28", "486740e", one, one, origam)
+    out.write_text("a,b,c\n1,2,3\n")
+    with pytest.raises(ValueError, match="unrecognized"):
+        append_csv(out, "2026-12-28", "486740e", one, one, origam)
+
+
+def test_benchmark_block_reader_rejects_unknown_header(tmp_path):
+    """merges_from_csv expects the current schema - refuse anything
+    else instead of rendering empty tables."""
+    from compare_pygam import merges_from_csv
+
+    out = tmp_path / "benchmarks.csv"
+    out.write_text("a,b,c\n1,2,3\n")
+    with pytest.raises(ValueError, match="unrecognized"):
+        merges_from_csv(out)
+
+
 def test_benchmark_readme_block():
     """The README exposes the last merges as mean ratios per operation,
     pyGAM against origam-C and the NumPy twins against the C kernels,
