@@ -330,14 +330,15 @@ after the tracking workflow lands; runner ratios compare merges with
 each other, not with the macOS/Accelerate table above.
 
 <!-- benchmarks:start -->
-Mean pyGAM/origam ratio per operation, measured on the ubuntu
-runners at every merge to `main` (`docs/benchmarks.csv`, best of
-3, `OPENBLAS_NUM_THREADS=1`): runner ratios compare merges with
-each other, not with the macOS/Accelerate table above.
+pyGAM and origam-NumPy measured against origam-C (1.0) at merge
+2026-12-28 bf304f2, on the ubuntu runners (best of 3,
+`OPENBLAS_NUM_THREADS=1`): runner ratios compare merges with each
+other, not with the macOS/Accelerate table above.
 
-| merge | fit | gridsearch | predict | confidence_intervals |
-|---|---|---|---|---|
-| 2026-12-28 1de1b65 | 33.35 | 46.47 | 37.24 | 20.88 |
+![benchmarks](docs/benchmarks.svg)
+
+History: `docs/benchmarks.csv`, one row per scenario x op per
+merge.
 <!-- benchmarks:end -->
 
 ## Acknowledgments
