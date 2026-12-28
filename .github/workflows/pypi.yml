@@ -2,6 +2,7 @@
 #   - stable-ABI wheels per platform (Python >= 3.11): manylinux and musllinux
 #     variants per Linux runner, plus one free-threaded wheel
 #   - one pure-Python wheel for every other platform (NumPy kernels)
+#   - no x86_64 macOS wheel: Intel Macs build from source (see the README)
 #   - the source distribution
 
 name: Publish to PyPI
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # configuration in pyproject.toml, [tool.cibuildwheel]; the tests of the
