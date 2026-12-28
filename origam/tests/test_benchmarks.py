@@ -126,9 +126,9 @@ def test_bench_pygam_mirrors_the_origam_scenarios():
 
 
 def test_benchmark_tracking_csv(tmp_path):
-    """One row per scenario x op per merge: date, commit, both sides and
-    the ratios pygam/origam - appended at every merge to
-    docs/benchmarks.csv."""
+    """One row per scenario x op per merge: date, commit, the three
+    sides (pygam, origam-NumPy, origam-C) and the ratios against C -
+    appended at every merge to docs/benchmarks.csv."""
     from compare_pygam import write_csv
 
     pygam = {
@@ -139,6 +139,16 @@ def test_benchmark_tracking_csv(tmp_path):
         "poisson_8x20_n1e5": {
             "fit": {"time_s": 3.0, "peak_mem_mb": 200.0},
             "predict": {"time_s": 0.6, "peak_mem_mb": 20.0},
+        },
+    }
+    numpy_k = {
+        "linear_8x20_n1e4": {
+            "fit": {"time_s": 0.9, "peak_mem_mb": 60.0},
+            "predict": {"time_s": 0.3, "peak_mem_mb": 9.0},
+        },
+        "poisson_8x20_n1e5": {
+            "fit": {"time_s": 2.5, "peak_mem_mb": 140.0},
+            "predict": {"time_s": 0.5, "peak_mem_mb": 15.0},
         },
     }
     origam = {
@@ -152,15 +162,46 @@ def test_benchmark_tracking_csv(tmp_path):
         },
     }
     out = tmp_path / "benchmarks.csv"
-    write_csv(out, "2026-12-27", "9306469", pygam, origam)
+    write_csv(out, "2026-12-28", "9460002", pygam, numpy_k, origam)
     assert out.read_text() == (
+        "date,commit,scenario,op,pygam_time_s,numpy_time_s,c_time_s,"
+        "pygam_over_c,numpy_over_c,pygam_mem_mb,numpy_mem_mb,c_mem_mb\n"
+        "2026-12-28,9460002,linear_8x20_n1e4,fit,2.0,0.9,0.5,4,1.8,"
+        "120.0,60.0,40.0\n"
+        "2026-12-28,9460002,linear_8x20_n1e4,predict,0.4,0.3,0.2,2,1.5,"
+        "10.0,9.0,8.0\n"
+        "2026-12-28,9460002,poisson_8x20_n1e5,fit,3.0,2.5,1.5,2,1.667,"
+        "200.0,140.0,80.0\n"
+        "2026-12-28,9460002,poisson_8x20_n1e5,predict,0.6,0.5,0.1,6,5,"
+        "20.0,15.0,6.0\n"
+    )
+
+
+def test_benchmark_csv_migrates_v1_rows(tmp_path):
+    """The v1 file (pygam vs origam-C only) keeps its rows under the v2
+    schema: the C side carries over, the NumPy cells stay empty, the
+    header is rewritten."""
+    from compare_pygam import append_csv
+
+    v1 = (
         "date,commit,scenario,op,pygam_time_s,origam_time_s,ratio_time,"
         "pygam_mem_mb,origam_mem_mb,ratio_mem\n"
-        "2026-12-27,9306469,linear_8x20_n1e4,fit,2.0,0.5,4,120.0,40.0,3\n"
-        "2026-12-27,9306469,linear_8x20_n1e4,predict,0.4,0.2,2,10.0,8.0,1.25\n"
-        "2026-12-27,9306469,poisson_8x20_n1e5,fit,3.0,1.5,2,200.0,80.0,2.5\n"
-        "2026-12-27,9306469,poisson_8x20_n1e5,predict,0.6,0.1,6,20.0,6.0,"
-        "3.333\n"
+        "2026-12-28,1de1b65,linear_8x20_n1e4,fit,0.279,0.0392,7.125,"
+        "99.8,7.38,13.52\n"
+    )
+    out = tmp_path / "benchmarks.csv"
+    out.write_text(v1)
+    one = {"linear_8x20_n1e4": {"fit": {"time_s": 2.0, "peak_mem_mb": 120.0}}}
+    numpy_k = {"linear_8x20_n1e4": {"fit": {"time_s": 0.9, "peak_mem_mb": 60.0}}}
+    origam = {"linear_8x20_n1e4": {"fit": {"time_s": 0.5, "peak_mem_mb": 40.0}}}
+    append_csv(out, "2026-12-29", "abc1234", one, numpy_k, origam)
+    assert out.read_text() == (
+        "date,commit,scenario,op,pygam_time_s,numpy_time_s,c_time_s,"
+        "pygam_over_c,numpy_over_c,pygam_mem_mb,numpy_mem_mb,c_mem_mb\n"
+        "2026-12-28,1de1b65,linear_8x20_n1e4,fit,0.279,,0.0392,7.125,,"
+        "99.8,,7.38\n"
+        "2026-12-29,abc1234,linear_8x20_n1e4,fit,2.0,0.9,0.5,4,1.8,"
+        "120.0,60.0,40.0\n"
     )
 
 
@@ -172,7 +213,7 @@ def test_benchmark_tracking_csv_rejects_mismatched_sides(tmp_path):
     one = {"linear_8x20_n1e4": {"fit": {"time_s": 1.0, "peak_mem_mb": 1.0}}}
     other = {"poisson_8x20_n1e5": {"fit": {"time_s": 1.0, "peak_mem_mb": 1.0}}}
     with pytest.raises(ValueError, match="scenario"):
-        write_csv(tmp_path / "benchmarks.csv", "2026-12-27", "9306469", one, other)
+        write_csv(tmp_path / "benchmarks.csv", "2026-12-27", "9306469", one, one, other)
 
 
 def test_benchmark_csv_appends_one_group_per_merge(tmp_path):
@@ -181,51 +222,158 @@ def test_benchmark_csv_appends_one_group_per_merge(tmp_path):
     from compare_pygam import append_csv, write_csv
 
     one = {"linear_8x20_n1e4": {"fit": {"time_s": 2.0, "peak_mem_mb": 120.0}}}
-    two = {"linear_8x20_n1e4": {"fit": {"time_s": 1.9, "peak_mem_mb": 118.0}}}
+    numpy_one = {"linear_8x20_n1e4": {"fit": {"time_s": 0.9, "peak_mem_mb": 60.0}}}
     origam = {"linear_8x20_n1e4": {"fit": {"time_s": 0.5, "peak_mem_mb": 40.0}}}
+    two = {"linear_8x20_n1e4": {"fit": {"time_s": 1.9, "peak_mem_mb": 118.0}}}
+    numpy_two = {"linear_8x20_n1e4": {"fit": {"time_s": 0.95, "peak_mem_mb": 59.0}}}
     out = tmp_path / "benchmarks.csv"
-    write_csv(out, "2026-12-27", "9306469", one, origam)
-    append_csv(out, "2026-12-28", "486740e", two, origam)
+    write_csv(out, "2026-12-27", "9306469", one, numpy_one, origam)
+    append_csv(out, "2026-12-28", "486740e", two, numpy_two, origam)
     assert out.read_text() == (
-        "date,commit,scenario,op,pygam_time_s,origam_time_s,ratio_time,"
-        "pygam_mem_mb,origam_mem_mb,ratio_mem\n"
-        "2026-12-27,9306469,linear_8x20_n1e4,fit,2.0,0.5,4,120.0,40.0,3\n"
-        "2026-12-28,486740e,linear_8x20_n1e4,fit,1.9,0.5,3.8,118.0,40.0,2.95\n"
+        "date,commit,scenario,op,pygam_time_s,numpy_time_s,c_time_s,"
+        "pygam_over_c,numpy_over_c,pygam_mem_mb,numpy_mem_mb,c_mem_mb\n"
+        "2026-12-27,9306469,linear_8x20_n1e4,fit,2.0,0.9,0.5,4,1.8,"
+        "120.0,60.0,40.0\n"
+        "2026-12-28,486740e,linear_8x20_n1e4,fit,1.9,0.95,0.5,3.8,1.9,"
+        "118.0,59.0,40.0\n"
     )
 
 
+def test_benchmark_csv_fails_loudly_on_empty_or_unknown_file(tmp_path):
+    """An empty or unrecognized stored CSV is a data-integrity problem -
+    refused instead of silently rewritten."""
+    from compare_pygam import append_csv
+
+    one = {"linear_8x20_n1e4": {"fit": {"time_s": 2.0, "peak_mem_mb": 120.0}}}
+    origam = {"linear_8x20_n1e4": {"fit": {"time_s": 0.5, "peak_mem_mb": 40.0}}}
+    out = tmp_path / "benchmarks.csv"
+    out.write_text("")
+    with pytest.raises(ValueError, match="empty"):
+        append_csv(out, "2026-12-28", "486740e", one, one, origam)
+    out.write_text("a,b,c\n1,2,3\n")
+    with pytest.raises(ValueError, match="unrecognized"):
+        append_csv(out, "2026-12-28", "486740e", one, one, origam)
+
+
+def test_benchmark_block_reader_rejects_unknown_header(tmp_path):
+    """merges_from_csv expects the current schema - refuse anything
+    else instead of rendering an empty chart."""
+    from compare_pygam import merges_from_csv
+
+    out = tmp_path / "benchmarks.csv"
+    out.write_text("a,b,c\n1,2,3\n")
+    with pytest.raises(ValueError, match="unrecognized"):
+        merges_from_csv(out)
+
+
+def test_benchmark_chart_svg(tmp_path):
+    """The chart shows the last merge's gap as horizontal bars per
+    operation - one pyGAM/C and one NumPy/C bar each, log scale, the
+    origam-C baseline labeled, every bar value annotated. A merge
+    without NumPy data gets no NumPy bars, and a hostile merge label
+    cannot break the XML. Hand-rolled SVG, no dependency."""
+    from compare_pygam import write_svg
+
+    merges = [
+        (
+            "2026-12-28 9460002",
+            {
+                "fit": 14.2,
+                "gridsearch": 9.8,
+                "predict": 3.1,
+                "confidence_intervals": 2.9,
+            },
+            {"fit": 2.3, "gridsearch": 4.1},
+        ),
+        (
+            "2026-12-29 abc1234",
+            {
+                "fit": 13.9,
+                "gridsearch": 10.1,
+                "predict": 3.0,
+                "confidence_intervals": 3.0,
+            },
+            {
+                "fit": 2.3,
+                "gridsearch": 4.1,
+                "predict": 1.6,
+                "confidence_intervals": 1.4,
+            },
+        ),
+    ]
+    out = tmp_path / "benchmarks.svg"
+    write_svg(out, merges)
+    import xml.etree.ElementTree as ET
+
+    root = ET.parse(out)  # noqa: S314 - parsing our own generated SVG
+    root = root.getroot()
+    local = lambda e: e.tag.rpartition("}")[2]
+    texts = " ".join(e.text or "" for e in root.iter() if local(e) == "text")
+    rects = [e for e in root.iter() if local(e) == "rect"]
+    assert "9460002" not in texts  # the chart shows the last merge only
+    assert "abc1234" in texts
+    for op in ("fit", "gridsearch", "predict", "confidence_intervals"):
+        assert op in texts
+    assert "origam-C = 1" in texts  # the baseline is labeled
+    for value in ("13.9", "10.1", "2.3", "4.1"):  # both sides, annotated
+        assert value in texts
+    for gone in ("14.2", "9.8"):  # earlier merges not drawn
+        assert gone not in texts
+    # 8 data bars (height 18) for the last merge + 2 legend swatches (12)
+    filled = [r for r in rects if r.get("fill") not in (None, "#ffffff")]
+    assert len([r for r in filled if r.get("height") == "18"]) == 8
+    assert len([r for r in filled if r.get("height") == "12"]) == 2
+
+    # a merge measured before the NumPy column existed: pyGAM bars only
+    pre_numpy = [
+        (
+            "2026-12-26 1111111",
+            {
+                "fit": 14.2,
+                "gridsearch": 9.8,
+                "predict": 3.1,
+                "confidence_intervals": 2.9,
+            },
+            {},
+        )
+    ]
+    write_svg(out, pre_numpy)
+    root = ET.parse(out).getroot()  # noqa: S314 - parsing our own SVG
+    filled = [e for e in root.iter() if local(e) == "rect" and e.get("height") == "18"]
+    assert len(filled) == 4
+
+    # a hostile merge label must stay inert text, not markup
+    hostile = [('</text><script>x</script><text x="', {"fit": 2.0}, {"fit": 1.5})]
+    write_svg(out, hostile)
+    root = ET.parse(out).getroot()  # noqa: S314 - parsing our own SVG
+    assert not [e for e in root.iter() if local(e) == "script"]
+    texts = " ".join(e.text or "" for e in root.iter() if local(e) == "text")
+    assert "</text>" in texts  # the label arrived escaped, as text
+
+
 def test_benchmark_readme_block():
-    """The README exposes the last merges as mean ratios per operation,
-    inside a delimited block the bot owns and regenerates."""
+    """The README exposes the comparison as the chart image inside the
+    delimited block the bot owns and regenerates - no tables, the
+    history lives in the CSV."""
     from compare_pygam import readme_block
 
     block = readme_block(
         [
             (
-                "2026-12-27 9306469",
-                {
-                    "fit": 14.2,
-                    "gridsearch": 9.8,
-                    "predict": 3.1,
-                    "confidence_intervals": 2.9,
-                },
-            ),
-            (
-                "2026-12-26 874765f",
-                {
-                    "fit": 13.9,
-                    "gridsearch": 10.1,
-                    "predict": 3.0,
-                    "confidence_intervals": 3.0,
-                },
-            ),
-        ]
+                "2026-12-28 9460002",
+                {"fit": 14.2, "gridsearch": 9.8, "predict": 3.1},
+                {"fit": 2.3, "gridsearch": 4.1},
+            )
+        ],
+        svg_ref="docs/benchmarks.svg",
     )
     assert block.startswith("<!-- benchmarks:start -->\n")
     assert block.endswith("<!-- benchmarks:end -->")
-    assert "| merge | fit | gridsearch | predict | confidence_intervals |" in block
-    assert "| 2026-12-27 9306469 | 14.2 | 9.8 | 3.1 | 2.9 |" in block
+    assert "![benchmarks](docs/benchmarks.svg)" in block
+    assert "9460002" in block  # which merge the chart shows
     assert "ubuntu" in block  # the caveat: runner ratios, not the macOS table
+    assert "benchmarks.csv" in block  # where the history lives
+    assert "| merge |" not in block  # the chart replaced the tables
 
 
 def test_compare_fails_on_inf_to_nan_and_sign_flips(tmp_path, capsys):
