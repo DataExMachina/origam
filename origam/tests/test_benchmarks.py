@@ -257,7 +257,7 @@ def test_benchmark_csv_fails_loudly_on_empty_or_unknown_file(tmp_path):
 
 def test_benchmark_block_reader_rejects_unknown_header(tmp_path):
     """merges_from_csv expects the current schema - refuse anything
-    else instead of rendering empty tables."""
+    else instead of rendering an empty chart."""
     from compare_pygam import merges_from_csv
 
     out = tmp_path / "benchmarks.csv"
@@ -270,8 +270,8 @@ def test_benchmark_chart_svg(tmp_path):
     """The chart shows the last merge's gap as horizontal bars per
     operation - one pyGAM/C and one NumPy/C bar each, log scale, the
     origam-C baseline labeled, every bar value annotated. A merge
-    without NumPy data gets no NumPy bars. Hand-rolled SVG, no
-    dependency."""
+    without NumPy data gets no NumPy bars, and a hostile merge label
+    cannot break the XML. Hand-rolled SVG, no dependency."""
     from compare_pygam import write_svg
 
     merges = [
@@ -293,7 +293,12 @@ def test_benchmark_chart_svg(tmp_path):
                 "predict": 3.0,
                 "confidence_intervals": 3.0,
             },
-            {},
+            {
+                "fit": 2.3,
+                "gridsearch": 4.1,
+                "predict": 1.6,
+                "confidence_intervals": 1.4,
+            },
         ),
     ]
     out = tmp_path / "benchmarks.svg"
@@ -310,15 +315,40 @@ def test_benchmark_chart_svg(tmp_path):
     for op in ("fit", "gridsearch", "predict", "confidence_intervals"):
         assert op in texts
     assert "origam-C = 1" in texts  # the baseline is labeled
-    for value in ("13.9", "10.1"):  # the last merge's bars, annotated
+    for value in ("13.9", "10.1", "2.3", "4.1"):  # both sides, annotated
         assert value in texts
-    for gone in ("14.2", "9.8", "2.3", "4.1"):  # earlier merges not drawn
+    for gone in ("14.2", "9.8"):  # earlier merges not drawn
         assert gone not in texts
-    # 4 pyGAM bars for the last merge (height 18), no NumPy bars and no
-    # legend swatches (height 12) among them
+    # 8 data bars (height 18) for the last merge + 2 legend swatches (12)
     filled = [r for r in rects if r.get("fill") not in (None, "#ffffff")]
-    assert len([r for r in filled if r.get("height") == "18"]) == 4
+    assert len([r for r in filled if r.get("height") == "18"]) == 8
     assert len([r for r in filled if r.get("height") == "12"]) == 2
+
+    # a merge measured before the NumPy column existed: pyGAM bars only
+    pre_numpy = [
+        (
+            "2026-12-26 1111111",
+            {
+                "fit": 14.2,
+                "gridsearch": 9.8,
+                "predict": 3.1,
+                "confidence_intervals": 2.9,
+            },
+            {},
+        )
+    ]
+    write_svg(out, pre_numpy)
+    root = ET.parse(out).getroot()  # noqa: S314 - parsing our own SVG
+    filled = [e for e in root.iter() if local(e) == "rect" and e.get("height") == "18"]
+    assert len(filled) == 4
+
+    # a hostile merge label must stay inert text, not markup
+    hostile = [('</text><script>x</script><text x="', {"fit": 2.0}, {"fit": 1.5})]
+    write_svg(out, hostile)
+    root = ET.parse(out).getroot()  # noqa: S314 - parsing our own SVG
+    assert not [e for e in root.iter() if local(e) == "script"]
+    texts = " ".join(e.text or "" for e in root.iter() if local(e) == "text")
+    assert "</text>" in texts  # the label arrived escaped, as text
 
 
 def test_benchmark_readme_block():
@@ -334,7 +364,8 @@ def test_benchmark_readme_block():
                 {"fit": 14.2, "gridsearch": 9.8, "predict": 3.1},
                 {"fit": 2.3, "gridsearch": 4.1},
             )
-        ]
+        ],
+        svg_ref="docs/benchmarks.svg",
     )
     assert block.startswith("<!-- benchmarks:start -->\n")
     assert block.endswith("<!-- benchmarks:end -->")
