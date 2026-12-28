@@ -1,8 +1,11 @@
 """Run the origam and pyGAM harnesses and write the benchmark tracking.
 
 Invoked by benchmarks.yml at every merge to main: docs/benchmarks.csv
-gains one row per scenario x op, and the README's delimited block shows
-the last merges as mean ratios per operation. The ratios measured on
+gains one row per scenario x op comparing three sides - pyGAM, origam
+on the NumPy twins (ORIGAM_DISABLE_NATIVE=1, run in a fresh interpreter
+because the kernels are chosen at import time) and origam on the C
+kernels - and the README's delimited block shows the last merges as
+mean ratios per operation, pyGAM/C and NumPy/C. The ratios measured on
 the ubuntu runners compare merges with each other, not with the
 macOS/Accelerate table in the README.
 """
@@ -10,12 +13,31 @@ macOS/Accelerate table in the README.
 import argparse
 import csv
 import datetime
+import json
 import os
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 COLUMNS = (
+    "date",
+    "commit",
+    "scenario",
+    "op",
+    "pygam_time_s",
+    "numpy_time_s",
+    "c_time_s",
+    "pygam_over_c",
+    "numpy_over_c",
+    "pygam_mem_mb",
+    "numpy_mem_mb",
+    "c_mem_mb",
+)
+# the original two-side schema; rows written before the NumPy column
+# existed are migrated to v2 on the next append, NumPy cells empty
+V1_COLUMNS = (
     "date",
     "commit",
     "scenario",
@@ -34,13 +56,17 @@ def _ratio(a, b):
     return a / b if b else float("inf")
 
 
-def _rows(date, commit, pygam, origam):
-    if pygam.keys() != origam.keys():
-        raise ValueError("scenario sets differ between the two harnesses")
+def _rows(date, commit, pygam, numpy_k, origam):
+    if pygam.keys() != numpy_k.keys() or pygam.keys() != origam.keys():
+        raise ValueError("scenario sets differ between the three sides")
     for scenario, ops in pygam.items():
-        if ops.keys() != origam[scenario].keys():
+        if (
+            ops.keys() != numpy_k[scenario].keys()
+            or ops.keys() != origam[scenario].keys()
+        ):
             raise ValueError(f"scenario {scenario}: op sets differ")
         for op, m in ops.items():
+            n = numpy_k[scenario][op]
             o = origam[scenario][op]
             yield [
                 date,
@@ -48,42 +74,88 @@ def _rows(date, commit, pygam, origam):
                 scenario,
                 op,
                 m["time_s"],
+                n["time_s"],
                 o["time_s"],
                 f"{_ratio(m['time_s'], o['time_s']):.4g}",
+                f"{_ratio(n['time_s'], o['time_s']):.4g}",
                 m["peak_mem_mb"],
+                n["peak_mem_mb"],
                 o["peak_mem_mb"],
-                f"{_ratio(m['peak_mem_mb'], o['peak_mem_mb']):.4g}",
             ]
 
 
-def write_csv(path, date, commit, pygam, origam):
+def _migrated_rows(header, rows):
+    """Stored rows under the v2 schema: v2 rows pass through, v1 rows
+    map onto it (the C side carries over, the NumPy cells stay empty),
+    anything else fails loudly.
+    """
+    if header == list(COLUMNS):
+        return rows
+    if header != list(V1_COLUMNS):
+        raise ValueError(f"unrecognized benchmarks.csv header: {header}")
+    # v1 positions: date, commit, scenario, op, pygam_time_s, origam_time_s,
+    # ratio_time, pygam_mem_mb, origam_mem_mb, ratio_mem - the C side carries
+    # over, ratio_mem has no v2 counterpart
+    return [
+        [
+            row[0],
+            row[1],
+            row[2],
+            row[3],
+            row[4],
+            "",
+            row[5],
+            row[6],
+            "",
+            row[7],
+            "",
+            row[8],
+        ]
+        for row in rows
+    ]
+
+
+def _stored_rows(path):
+    if not path.exists():
+        return []
+    with open(path, newline="") as fh:
+        reader = csv.reader(fh)
+        header = next(reader)
+        return _migrated_rows(header, list(reader))
+
+
+def write_csv(path, date, commit, pygam, numpy_k, origam):
     """The tracking CSV holding this merge's rows alone."""
     with open(path, "w", newline="") as fh:
         writer = csv.writer(fh, lineterminator="\n")
         writer.writerow(COLUMNS)
-        writer.writerows(_rows(date, commit, pygam, origam))
+        writer.writerows(_rows(date, commit, pygam, numpy_k, origam))
 
 
-def append_csv(path, date, commit, pygam, origam):
-    """Existing rows kept, this merge's rows appended below them."""
+def append_csv(path, date, commit, pygam, numpy_k, origam):
+    """Existing rows kept (migrated to the current schema if needed),
+    this merge's rows appended below them.
+    """
     path = Path(path)
-    old = []
-    if path.exists():
-        with open(path, newline="") as fh:
-            reader = csv.reader(fh)
-            next(reader)
-            old = list(reader)
+    old = _stored_rows(path)
     with open(path, "w", newline="") as fh:
         writer = csv.writer(fh, lineterminator="\n")
         writer.writerow(COLUMNS)
         writer.writerows(old)
-        writer.writerows(_rows(date, commit, pygam, origam))
+        writer.writerows(_rows(date, commit, pygam, numpy_k, origam))
+
+
+def _cells(ratios):
+    return " | ".join(f"{ratios[op]:.4g}" if op in ratios else "-" for op in OPS)
 
 
 def readme_block(merges):
     """The delimited README section, owned and regenerated by the bot:
-    the last merges as mean ratios per operation.
+    the last merges as mean ratios per operation, pyGAM against the C
+    kernels then the NumPy twins against the C kernels.
     """
+    header = "| merge | fit | gridsearch | predict | confidence_intervals |"
+    rule = "|---" * 5 + "|"
     lines = [
         "<!-- benchmarks:start -->",
         "Mean pyGAM/origam ratio per operation, measured on the ubuntu",
@@ -91,32 +163,75 @@ def readme_block(merges):
         "3, `OPENBLAS_NUM_THREADS=1`): runner ratios compare merges with",
         "each other, not with the macOS/Accelerate table above.",
         "",
-        "| merge | fit | gridsearch | predict | confidence_intervals |",
-        "|---" * 5 + "|",
+        header,
+        rule,
     ]
-    for label, ratios in merges:
-        cells = " | ".join(f"{ratios[op]:.4g}" if op in ratios else "-" for op in OPS)
-        lines.append(f"| {label} | {cells} |")
+    for label, pygam, _ in merges:
+        lines.append(f"| {label} | {_cells(pygam)} |")
+    lines += [
+        "",
+        "Mean origam-NumPy/origam-C ratio per operation: how much the",
+        "C kernels buy over the pure-NumPy twins (ADR-012).",
+        "",
+        header,
+        rule,
+    ]
+    for label, _, numpy_k in merges:
+        lines.append(f"| {label} | {_cells(numpy_k)} |")
     lines.append("<!-- benchmarks:end -->")
     return "\n".join(lines)
 
 
 def merges_from_csv(path):
-    """The last merges as (label, {op: mean ratio}) read off the CSV."""
+    """The last merges as (label, pygam ratios, numpy ratios) with the
+    mean per operation read off the CSV; merges measured before the
+    NumPy column have empty NumPy ratios.
+    """
     groups = {}
     with open(path, newline="") as fh:
         for row in csv.DictReader(fh):
             label = f"{row['date']} {row['commit']}"
-            ratios = groups.setdefault(label, {}).setdefault(row["op"], [])
-            ratios.append(float(row["ratio_time"]))
+            sides = groups.setdefault(label, {})
+            for column, side in (("pygam_over_c", "pygam"), ("numpy_over_c", "numpy")):
+                value = (row.get(column) or "").strip()
+                if value:
+                    sides.setdefault(side, {}).setdefault(row["op"], []).append(
+                        float(value)
+                    )
     merges = [
         (
             label,
-            {op: sum(values) / len(values) for op, values in ops.items()},
+            {op: sum(v) / len(v) for op, v in sides.get("pygam", {}).items()},
+            {op: sum(v) / len(v) for op, v in sides.get("numpy", {}).items()},
         )
-        for label, ops in groups.items()
+        for label, sides in groups.items()
     ]
     return merges[-5:]
+
+
+def _numpy_pass(quick=False, repeats=None):
+    """The NumPy-twin pass: the kernels are chosen at import time, so
+    this side runs bench.py in a fresh interpreter with the native
+    extension disabled.
+    """
+    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as fh:
+        out = Path(fh.name)
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve().parent / "bench.py"),
+        "--json",
+        str(out),
+    ]
+    if quick:
+        cmd.append("--quick")
+    if repeats is not None:
+        cmd += ["--repeats", str(repeats)]
+    env = os.environ | {"ORIGAM_DISABLE_NATIVE": "1"}
+    subprocess.run(cmd, check=True, env=env)  # noqa: S603 - fixed argv, no input
+    try:
+        return json.loads(out.read_text())
+    finally:
+        out.unlink()
 
 
 def main():
@@ -139,8 +254,9 @@ def main():
             [git, "rev-parse", "--short", "HEAD"], text=True
         ).strip()
     pygam_results = bench_pygam.run(quick=args.quick, repeats=args.repeats)
+    numpy_results = _numpy_pass(quick=args.quick, repeats=args.repeats)
     origam_results = bench.run(quick=args.quick, repeats=args.repeats)
-    append_csv(args.csv, date, commit, pygam_results, origam_results)
+    append_csv(args.csv, date, commit, pygam_results, numpy_results, origam_results)
     block = readme_block(merges_from_csv(args.csv))
     text = args.readme.read_text()
     start = text.index("<!-- benchmarks:start -->")

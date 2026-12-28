@@ -126,9 +126,9 @@ def test_bench_pygam_mirrors_the_origam_scenarios():
 
 
 def test_benchmark_tracking_csv(tmp_path):
-    """One row per scenario x op per merge: date, commit, both sides and
-    the ratios pygam/origam - appended at every merge to
-    docs/benchmarks.csv."""
+    """One row per scenario x op per merge: date, commit, the three
+    sides (pygam, origam-NumPy, origam-C) and the ratios against C -
+    appended at every merge to docs/benchmarks.csv."""
     from compare_pygam import write_csv
 
     pygam = {
@@ -136,9 +136,11 @@ def test_benchmark_tracking_csv(tmp_path):
             "fit": {"time_s": 2.0, "peak_mem_mb": 120.0},
             "predict": {"time_s": 0.4, "peak_mem_mb": 10.0},
         },
-        "poisson_8x20_n1e5": {
-            "fit": {"time_s": 3.0, "peak_mem_mb": 200.0},
-            "predict": {"time_s": 0.6, "peak_mem_mb": 20.0},
+    }
+    numpy_k = {
+        "linear_8x20_n1e4": {
+            "fit": {"time_s": 0.9, "peak_mem_mb": 60.0},
+            "predict": {"time_s": 0.3, "peak_mem_mb": 9.0},
         },
     }
     origam = {
@@ -146,21 +148,44 @@ def test_benchmark_tracking_csv(tmp_path):
             "fit": {"time_s": 0.5, "peak_mem_mb": 40.0},
             "predict": {"time_s": 0.2, "peak_mem_mb": 8.0},
         },
-        "poisson_8x20_n1e5": {
-            "fit": {"time_s": 1.5, "peak_mem_mb": 80.0},
-            "predict": {"time_s": 0.1, "peak_mem_mb": 6.0},
-        },
     }
     out = tmp_path / "benchmarks.csv"
-    write_csv(out, "2026-12-27", "9306469", pygam, origam)
+    write_csv(out, "2026-12-28", "9460002", pygam, numpy_k, origam)
     assert out.read_text() == (
+        "date,commit,scenario,op,pygam_time_s,numpy_time_s,c_time_s,"
+        "pygam_over_c,numpy_over_c,pygam_mem_mb,numpy_mem_mb,c_mem_mb\n"
+        "2026-12-28,9460002,linear_8x20_n1e4,fit,2.0,0.9,0.5,4,1.8,"
+        "120.0,60.0,40.0\n"
+        "2026-12-28,9460002,linear_8x20_n1e4,predict,0.4,0.3,0.2,2,1.5,"
+        "10.0,9.0,8.0\n"
+    )
+
+
+def test_benchmark_csv_migrates_v1_rows(tmp_path):
+    """The v1 file (pygam vs origam-C only) keeps its rows under the v2
+    schema: the C side carries over, the NumPy cells stay empty, the
+    header is rewritten."""
+    from compare_pygam import append_csv
+
+    v1 = (
         "date,commit,scenario,op,pygam_time_s,origam_time_s,ratio_time,"
         "pygam_mem_mb,origam_mem_mb,ratio_mem\n"
-        "2026-12-27,9306469,linear_8x20_n1e4,fit,2.0,0.5,4,120.0,40.0,3\n"
-        "2026-12-27,9306469,linear_8x20_n1e4,predict,0.4,0.2,2,10.0,8.0,1.25\n"
-        "2026-12-27,9306469,poisson_8x20_n1e5,fit,3.0,1.5,2,200.0,80.0,2.5\n"
-        "2026-12-27,9306469,poisson_8x20_n1e5,predict,0.6,0.1,6,20.0,6.0,"
-        "3.333\n"
+        "2026-12-28,1de1b65,linear_8x20_n1e4,fit,0.279,0.0392,7.125,"
+        "99.8,7.38,13.52\n"
+    )
+    out = tmp_path / "benchmarks.csv"
+    out.write_text(v1)
+    one = {"linear_8x20_n1e4": {"fit": {"time_s": 2.0, "peak_mem_mb": 120.0}}}
+    numpy_k = {"linear_8x20_n1e4": {"fit": {"time_s": 0.9, "peak_mem_mb": 60.0}}}
+    origam = {"linear_8x20_n1e4": {"fit": {"time_s": 0.5, "peak_mem_mb": 40.0}}}
+    append_csv(out, "2026-12-29", "abc1234", one, numpy_k, origam)
+    assert out.read_text() == (
+        "date,commit,scenario,op,pygam_time_s,numpy_time_s,c_time_s,"
+        "pygam_over_c,numpy_over_c,pygam_mem_mb,numpy_mem_mb,c_mem_mb\n"
+        "2026-12-28,1de1b65,linear_8x20_n1e4,fit,0.279,,0.0392,7.125,,"
+        "99.8,,7.38\n"
+        "2026-12-29,abc1234,linear_8x20_n1e4,fit,2.0,0.9,0.5,4,1.8,"
+        "120.0,60.0,40.0\n"
     )
 
 
@@ -172,7 +197,7 @@ def test_benchmark_tracking_csv_rejects_mismatched_sides(tmp_path):
     one = {"linear_8x20_n1e4": {"fit": {"time_s": 1.0, "peak_mem_mb": 1.0}}}
     other = {"poisson_8x20_n1e5": {"fit": {"time_s": 1.0, "peak_mem_mb": 1.0}}}
     with pytest.raises(ValueError, match="scenario"):
-        write_csv(tmp_path / "benchmarks.csv", "2026-12-27", "9306469", one, other)
+        write_csv(tmp_path / "benchmarks.csv", "2026-12-27", "9306469", one, one, other)
 
 
 def test_benchmark_csv_appends_one_group_per_merge(tmp_path):
@@ -181,51 +206,69 @@ def test_benchmark_csv_appends_one_group_per_merge(tmp_path):
     from compare_pygam import append_csv, write_csv
 
     one = {"linear_8x20_n1e4": {"fit": {"time_s": 2.0, "peak_mem_mb": 120.0}}}
-    two = {"linear_8x20_n1e4": {"fit": {"time_s": 1.9, "peak_mem_mb": 118.0}}}
+    numpy_one = {"linear_8x20_n1e4": {"fit": {"time_s": 0.9, "peak_mem_mb": 60.0}}}
     origam = {"linear_8x20_n1e4": {"fit": {"time_s": 0.5, "peak_mem_mb": 40.0}}}
+    two = {"linear_8x20_n1e4": {"fit": {"time_s": 1.9, "peak_mem_mb": 118.0}}}
+    numpy_two = {"linear_8x20_n1e4": {"fit": {"time_s": 0.95, "peak_mem_mb": 59.0}}}
     out = tmp_path / "benchmarks.csv"
-    write_csv(out, "2026-12-27", "9306469", one, origam)
-    append_csv(out, "2026-12-28", "486740e", two, origam)
+    write_csv(out, "2026-12-27", "9306469", one, numpy_one, origam)
+    append_csv(out, "2026-12-28", "486740e", two, numpy_two, origam)
     assert out.read_text() == (
-        "date,commit,scenario,op,pygam_time_s,origam_time_s,ratio_time,"
-        "pygam_mem_mb,origam_mem_mb,ratio_mem\n"
-        "2026-12-27,9306469,linear_8x20_n1e4,fit,2.0,0.5,4,120.0,40.0,3\n"
-        "2026-12-28,486740e,linear_8x20_n1e4,fit,1.9,0.5,3.8,118.0,40.0,2.95\n"
+        "date,commit,scenario,op,pygam_time_s,numpy_time_s,c_time_s,"
+        "pygam_over_c,numpy_over_c,pygam_mem_mb,numpy_mem_mb,c_mem_mb\n"
+        "2026-12-27,9306469,linear_8x20_n1e4,fit,2.0,0.9,0.5,4,1.8,"
+        "120.0,60.0,40.0\n"
+        "2026-12-28,486740e,linear_8x20_n1e4,fit,1.9,0.95,0.5,3.8,1.9,"
+        "118.0,59.0,40.0\n"
     )
 
 
 def test_benchmark_readme_block():
     """The README exposes the last merges as mean ratios per operation,
+    pyGAM against origam-C and the NumPy twins against the C kernels,
     inside a delimited block the bot owns and regenerates."""
     from compare_pygam import readme_block
 
     block = readme_block(
         [
             (
-                "2026-12-27 9306469",
+                "2026-12-28 9460002",
                 {
                     "fit": 14.2,
                     "gridsearch": 9.8,
                     "predict": 3.1,
                     "confidence_intervals": 2.9,
                 },
+                {
+                    "fit": 2.3,
+                    "gridsearch": 4.1,
+                    "predict": 1.6,
+                    "confidence_intervals": 1.4,
+                },
             ),
             (
-                "2026-12-26 874765f",
+                "2026-12-27 9306469",
                 {
                     "fit": 13.9,
                     "gridsearch": 10.1,
                     "predict": 3.0,
                     "confidence_intervals": 3.0,
                 },
+                {},  # measured before the NumPy column existed
             ),
         ]
     )
     assert block.startswith("<!-- benchmarks:start -->\n")
     assert block.endswith("<!-- benchmarks:end -->")
-    assert "| merge | fit | gridsearch | predict | confidence_intervals |" in block
-    assert "| 2026-12-27 9306469 | 14.2 | 9.8 | 3.1 | 2.9 |" in block
+    assert (
+        block.count("| merge | fit | gridsearch | predict | confidence_intervals |")
+        == 2
+    )
+    assert "| 2026-12-28 9460002 | 14.2 | 9.8 | 3.1 | 2.9 |" in block
+    assert "| 2026-12-28 9460002 | 2.3 | 4.1 | 1.6 | 1.4 |" in block
+    assert "| 2026-12-27 9306469 | - | - | - | - |" in block
     assert "ubuntu" in block  # the caveat: runner ratios, not the macOS table
+    assert "C kernels" in block  # the second table says what it measures
 
 
 def test_compare_fails_on_inf_to_nan_and_sign_flips(tmp_path, capsys):
