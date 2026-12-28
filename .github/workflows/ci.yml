@@ -98,8 +98,8 @@ jobs:
     # (Accelerate on macOS) give other answers. macOS runs on Avrea
     # (arm64 macOS only); Linux and Windows stay on GitHub-hosted
     # runners. No x86_64 macOS leg: Avrea serves arm64 only and the
-    # GitHub-hosted Intel image retires Nov 2027 - those wheels rely
-    # on cibuildwheel's test-command.
+    # GitHub-hosted Intel image retires Nov 2027 - no x86_64 macOS
+    # wheels either; Intel Macs build from source (see the README).
     strategy:
       fail-fast: false
       matrix:

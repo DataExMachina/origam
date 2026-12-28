@@ -65,6 +65,30 @@ pip install git+https://github.com/DataExMachina/origam.git
 
 The package installs and imports as `origam`.
 
+### Building from source on x86_64 macOS
+
+There are no x86_64 macOS wheels: the release pipeline builds wheels
+for Linux (x86_64, arm64), Apple Silicon, and Windows only — an
+Intel Mac builds from source:
+
+```
+git clone https://github.com/DataExMachina/origam.git
+cd origam
+pip install .
+```
+
+The C kernels compile with the Command Line Tools compiler
+(`xcode-select --install`). Without a compiler the install still
+succeeds and origam silently falls back to its slower NumPy kernels —
+check which ones you are running:
+
+```
+python -c "from origam import _design as d; assert d._kernels is not None, 'C kernels not built: running the NumPy fallback'"
+```
+
+If the assert fails, the kernels fell back to NumPy: install the
+Command Line Tools and run `pip install .` again.
+
 ## Documentation
 
 - The documentation site: <https://dataexmachina.github.io/origam/>
