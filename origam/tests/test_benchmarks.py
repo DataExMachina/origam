@@ -266,52 +266,83 @@ def test_benchmark_block_reader_rejects_unknown_header(tmp_path):
         merges_from_csv(out)
 
 
+def test_benchmark_chart_svg(tmp_path):
+    """The chart shows the last merge's gap as horizontal bars per
+    operation - one pyGAM/C and one NumPy/C bar each, log scale, the
+    origam-C baseline labeled, every bar value annotated. A merge
+    without NumPy data gets no NumPy bars. Hand-rolled SVG, no
+    dependency."""
+    from compare_pygam import write_svg
+
+    merges = [
+        (
+            "2026-12-28 9460002",
+            {
+                "fit": 14.2,
+                "gridsearch": 9.8,
+                "predict": 3.1,
+                "confidence_intervals": 2.9,
+            },
+            {"fit": 2.3, "gridsearch": 4.1},
+        ),
+        (
+            "2026-12-29 abc1234",
+            {
+                "fit": 13.9,
+                "gridsearch": 10.1,
+                "predict": 3.0,
+                "confidence_intervals": 3.0,
+            },
+            {},
+        ),
+    ]
+    out = tmp_path / "benchmarks.svg"
+    write_svg(out, merges)
+    import xml.etree.ElementTree as ET
+
+    root = ET.parse(out)  # noqa: S314 - parsing our own generated SVG
+    root = root.getroot()
+    local = lambda e: e.tag.rpartition("}")[2]
+    texts = " ".join(e.text or "" for e in root.iter() if local(e) == "text")
+    rects = [e for e in root.iter() if local(e) == "rect"]
+    assert "9460002" not in texts  # the chart shows the last merge only
+    assert "abc1234" in texts
+    for op in ("fit", "gridsearch", "predict", "confidence_intervals"):
+        assert op in texts
+    assert "origam-C = 1" in texts  # the baseline is labeled
+    for value in ("13.9", "10.1"):  # the last merge's bars, annotated
+        assert value in texts
+    for gone in ("14.2", "9.8", "2.3", "4.1"):  # earlier merges not drawn
+        assert gone not in texts
+    # 4 pyGAM bars for the last merge (height 18), no NumPy bars and no
+    # legend swatches (height 12) among them
+    filled = [r for r in rects if r.get("fill") not in (None, "#ffffff")]
+    assert len([r for r in filled if r.get("height") == "18"]) == 4
+    assert len([r for r in filled if r.get("height") == "12"]) == 2
+
+
 def test_benchmark_readme_block():
-    """The README exposes the last merges as mean ratios per operation,
-    pyGAM against origam-C and the NumPy twins against the C kernels,
-    inside a delimited block the bot owns and regenerates."""
+    """The README exposes the comparison as the chart image inside the
+    delimited block the bot owns and regenerates - no tables, the
+    history lives in the CSV."""
     from compare_pygam import readme_block
 
     block = readme_block(
         [
             (
                 "2026-12-28 9460002",
-                {
-                    "fit": 14.2,
-                    "gridsearch": 9.8,
-                    "predict": 3.1,
-                    "confidence_intervals": 2.9,
-                },
-                {
-                    "fit": 2.3,
-                    "gridsearch": 4.1,
-                    "predict": 1.6,
-                    "confidence_intervals": 1.4,
-                },
-            ),
-            (
-                "2026-12-27 9306469",
-                {
-                    "fit": 13.9,
-                    "gridsearch": 10.1,
-                    "predict": 3.0,
-                    "confidence_intervals": 3.0,
-                },
-                {},  # measured before the NumPy column existed
-            ),
+                {"fit": 14.2, "gridsearch": 9.8, "predict": 3.1},
+                {"fit": 2.3, "gridsearch": 4.1},
+            )
         ]
     )
     assert block.startswith("<!-- benchmarks:start -->\n")
     assert block.endswith("<!-- benchmarks:end -->")
-    assert (
-        block.count("| merge | fit | gridsearch | predict | confidence_intervals |")
-        == 2
-    )
-    assert "| 2026-12-28 9460002 | 14.2 | 9.8 | 3.1 | 2.9 |" in block
-    assert "| 2026-12-28 9460002 | 2.3 | 4.1 | 1.6 | 1.4 |" in block
-    assert "| 2026-12-27 9306469 | - | - | - | - |" in block
+    assert "![benchmarks](docs/benchmarks.svg)" in block
+    assert "9460002" in block  # which merge the chart shows
     assert "ubuntu" in block  # the caveat: runner ratios, not the macOS table
-    assert "C kernels" in block  # the second table says what it measures
+    assert "benchmarks.csv" in block  # where the history lives
+    assert "| merge |" not in block  # the chart replaced the tables
 
 
 def test_compare_fails_on_inf_to_nan_and_sign_flips(tmp_path, capsys):
