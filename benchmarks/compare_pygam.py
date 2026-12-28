@@ -4,11 +4,11 @@ Invoked by benchmarks.yml at every merge to main: docs/benchmarks.csv
 gains one row per scenario x op comparing three sides - pyGAM, origam
 on the NumPy twins (ORIGAM_DISABLE_NATIVE=1, run in a fresh interpreter
 because the kernels are chosen at import time) and origam on the C
-kernels - docs/benchmarks.svg draws the last merge's pyGAM/C and
-NumPy/C ratios as a bar chart, and the README's delimited block embeds
-it (the history lives in the CSV). The ratios measured on the ubuntu
-runners compare merges with each other, not with the macOS/Accelerate
-table in the README.
+kernels - docs/benchmarks.svg draws the last merge's origam-C/pyGAM
+and origam-NumPy/pyGAM ratios as a bar chart, and the README's
+delimited block embeds it (the history lives in the CSV). The ratios
+measured on the ubuntu runners compare merges with each other, not
+with the macOS/Accelerate table in the README.
 """
 
 import argparse
@@ -25,6 +25,22 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 COLUMNS = (
+    "date",
+    "commit",
+    "scenario",
+    "op",
+    "pygam_time_s",
+    "numpy_time_s",
+    "c_time_s",
+    "pygam_over_c",
+    "pygam_over_numpy",
+    "pygam_mem_mb",
+    "numpy_mem_mb",
+    "c_mem_mb",
+)
+# the three-side schema before the pyGAM-baseline ratios; rows written
+# before the NumPy column existed are migrated on the next append too
+V2_COLUMNS = (
     "date",
     "commit",
     "scenario",
@@ -57,7 +73,7 @@ OPS = ("fit", "gridsearch", "predict", "confidence_intervals")
 # the chart: hand-rolled SVG, a chart is not worth a dependency
 _BAR_H, _GROUP_GAP, _TOP = 18, 30, 56
 _X0, _X1, _TICKS = 170, 600, (1, 2, 5, 10, 20, 50)
-_PYGAM_COLOR, _NUMPY_COLOR, _TEXT = "#4472c4", "#ed7d31", "#24292f"
+_C_COLOR, _NUMPY_COLOR, _TEXT = "#4472c4", "#ed7d31", "#24292f"
 
 
 def _ratio(a, b):
@@ -85,7 +101,7 @@ def _rows(date, commit, pygam, numpy_k, origam):
                 n["time_s"],
                 o["time_s"],
                 f"{_ratio(m['time_s'], o['time_s']):.4g}",
-                f"{_ratio(n['time_s'], o['time_s']):.4g}",
+                f"{_ratio(m['time_s'], n['time_s']):.4g}",
                 m["peak_mem_mb"],
                 n["peak_mem_mb"],
                 o["peak_mem_mb"],
@@ -93,34 +109,63 @@ def _rows(date, commit, pygam, numpy_k, origam):
 
 
 def _migrated_rows(header, rows):
-    """Stored rows under the v2 schema: v2 rows pass through, v1 rows
-    map onto it, anything else fails loudly.
+    """Stored rows under the current schema: current rows pass through,
+    v1 rows carry the C side over with empty NumPy cells, v2 rows derive
+    pygam_over_numpy from the stored times, anything else fails loudly.
     """
     if header == list(COLUMNS):
         return rows
-    if header != list(V1_COLUMNS):
-        raise ValueError(f"unrecognized benchmarks.csv header: {header}")
-    # v1 positions: date, commit, scenario, op, pygam_time_s, origam_time_s,
-    # ratio_time, pygam_mem_mb, origam_mem_mb, ratio_mem - the C side lands
-    # in c_time_s/c_mem_mb/pygam_over_c, the NumPy cells stay empty,
-    # ratio_mem has no v2 counterpart
-    return [
-        [
-            row[0],
-            row[1],
-            row[2],
-            row[3],
-            row[4],
-            "",
-            row[5],
-            row[6],
-            "",
-            row[7],
-            "",
-            row[8],
+    if header == list(V1_COLUMNS):
+        # v1 positions: date, commit, scenario, op, pygam_time_s,
+        # origam_time_s, ratio_time, pygam_mem_mb, origam_mem_mb,
+        # ratio_mem - the C side lands in c_time_s/c_mem_mb/pygam_over_c,
+        # the NumPy cells stay empty, ratio_mem has no counterpart
+        return [
+            [
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+                "",
+                row[5],
+                row[6],
+                "",
+                row[7],
+                "",
+                row[8],
+            ]
+            for row in rows
         ]
-        for row in rows
-    ]
+    if header == list(V2_COLUMNS):
+        # v2 positions: ..., c_time_s(6), pygam_over_c(7), numpy_over_c(8)
+        return [
+            [
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+                row[5],
+                row[6],
+                row[7],
+                _py_over_np(row[4], row[5]),
+                row[9],
+                row[10],
+                row[11],
+            ]
+            for row in rows
+        ]
+    raise ValueError(f"unrecognized benchmarks.csv header: {header}")
+
+
+def _py_over_np(pygam_time, numpy_time):
+    """The pyGAM/NumPy ratio for a stored v2 row; '' when NumPy was not
+    measured.
+    """
+    if not numpy_time:
+        return ""
+    return f"{float(pygam_time) / float(numpy_time):.4g}"
 
 
 def _stored_rows(path):
@@ -161,9 +206,9 @@ def _x(v, log_min, log_max):
 
 def write_svg(path, merges):
     """The last merge's three-way gap as a horizontal bar chart: one
-    pyGAM/C and one NumPy/C bar per operation, log scale, bars drawn
-    from the origam-C baseline at 1. Bars are annotated with their
-    ratio; a merge without NumPy data draws no NumPy bars.
+    origam-C/pyGAM and one origam-NumPy/pyGAM bar per operation, log
+    scale, bars drawn from the pyGAM baseline at 1. Bars are annotated
+    with their ratio; a merge without NumPy data draws no NumPy bars.
     """
     label, pygam, numpy_k = merges[-1]
     measured = [
@@ -184,11 +229,12 @@ def write_svg(path, merges):
         )
 
     legend = [
-        f'<rect x="{_X1 - 210}" y="20" width="12" height="12" fill="{_PYGAM_COLOR}"/>'
-        f'<text x="{_X1 - 192}" y="30" font-size="12" fill="{_TEXT}">pyGAM/C</text>',
+        f'<rect x="{_X1 - 230}" y="20" width="12" height="12" fill="{_C_COLOR}"/>'
+        f'<text x="{_X1 - 212}" y="30" font-size="12" fill="{_TEXT}">'
+        "origam-C/pyGAM</text>",
         f'<rect x="{_X1 - 110}" y="20" width="12" height="12" fill="{_NUMPY_COLOR}"/>'
         f'<text x="{_X1 - 92}" y="30" font-size="12" fill="{_TEXT}">'
-        "origam-NumPy/C</text>",
+        "origam-NumPy/pyGAM</text>",
     ]
     rows = []
     top = _TOP
@@ -198,7 +244,7 @@ def write_svg(path, merges):
             f'text-anchor="end" fill="{_TEXT}">{op}</text>'
         )
         if op in pygam:
-            rows.append(bar(top, pygam[op], _PYGAM_COLOR))
+            rows.append(bar(top, pygam[op], _C_COLOR))
         top += _BAR_H
         if op in numpy_k:
             rows.append(bar(top, numpy_k[op], _NUMPY_COLOR))
@@ -218,12 +264,12 @@ def write_svg(path, merges):
         f'height="{height}" viewBox="0 0 {_X1 + 40} {height}">'
         f'<rect width="100%" height="100%" fill="#ffffff"/>'
         f'<text x="10" y="26" font-size="13" fill="{_TEXT}">'
-        f"slower than origam-C (log scale), merge {escape(label)}</text>"
+        f"faster than pyGAM (log scale), merge {escape(label)}</text>"
         + "".join(legend)
         + f'<line x1="{base:.1f}" y1="{_TOP - 10}" x2="{base:.1f}" '
         f'y2="{height - 24}" stroke="{_TEXT}"/>'
         f'<text x="{base:.1f}" y="{_TOP - 16}" font-size="11" '
-        f'text-anchor="middle" fill="{_TEXT}">origam-C = 1</text>'
+        f'text-anchor="middle" fill="{_TEXT}">pygam = 1</text>'
         + "".join(ticks)
         + "".join(rows)
         + "</svg>"
@@ -238,7 +284,7 @@ def readme_block(merges, svg_ref="docs/benchmarks.svg"):
     label = merges[-1][0]
     lines = [
         "<!-- benchmarks:start -->",
-        "pyGAM and origam-NumPy measured against origam-C (1.0) at merge",
+        "origam-C and origam-NumPy measured against pyGAM (1.0) at merge",
         f"{label}, on the ubuntu runners (best of 3,",
         "`OPENBLAS_NUM_THREADS=1`): runner ratios compare merges with each",
         "other, not with the macOS/Accelerate table above.",
@@ -261,12 +307,15 @@ def merges_from_csv(path):
     groups = {}
     with open(path, newline="") as fh:
         reader = csv.DictReader(fh)
-        if reader.fieldnames not in (list(COLUMNS), list(V1_COLUMNS)):
+        if reader.fieldnames != list(COLUMNS):
             raise ValueError(f"unrecognized benchmarks.csv header: {reader.fieldnames}")
         for row in reader:
             label = f"{row['date']} {row['commit']}"
             sides = groups.setdefault(label, {})
-            for column, side in (("pygam_over_c", "pygam"), ("numpy_over_c", "numpy")):
+            for column, side in (
+                ("pygam_over_c", "pygam"),
+                ("pygam_over_numpy", "numpy"),
+            ):
                 value = (row.get(column) or "").strip()
                 if value:
                     sides.setdefault(side, {}).setdefault(row["op"], []).append(
