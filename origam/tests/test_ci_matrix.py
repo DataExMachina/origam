@@ -1,12 +1,11 @@
-"""Pin the platform matrix of .github/workflows/platform-tests.yml.
+"""Pin the platform matrix of .github/workflows/ci.yml.
 
 pypi.yml builds binary wheels for Apple Silicon, Intel macOS, and
-Windows; the platform-tests jobs are what run the full suite on those
-platforms (a wheel build alone only runs cibuildwheel's short
-test-command). This test fails if the matrix silently loses a
-platform, e.g. by dropping the Intel image or following macos-latest
-onto an architecture the wheels do not cover, or if the vendor leg is
-allowed to write the shared Actions cache.
+Windows; the ci.yml test matrix is what runs the full suite on every
+supported OS and architecture per push (a wheel build alone only runs
+cibuildwheel's short test-command). This test fails if the matrix
+silently loses a platform, e.g. by dropping the Intel image, or if
+the vendor leg is allowed to write the shared Actions cache.
 """
 
 from pathlib import Path
@@ -18,9 +17,7 @@ try:
 except ModuleNotFoundError:  # installed trees without the dev extras
     yaml = None
 
-WORKFLOW = (
-    Path(__file__).resolve().parents[2] / ".github" / "workflows" / "platform-tests.yml"
-)
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
 
 
 def test_platform_matrix():
@@ -31,11 +28,13 @@ def test_platform_matrix():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     matrix = workflow["jobs"]["test"]["strategy"]["matrix"]
     assert matrix["os"] == [
+        "ubuntu-latest",
+        "ubuntu-24.04-arm",
         "avrea-macos-26-8-vcpu",
         "macos-15-intel",
         "windows-latest",
     ]
-    assert matrix["python-version"] == ["3.11", "3.15"]
+    assert matrix["python-version"] == ["3.11", "3.12", "3.13", "3.14", "3.15"]
     assert workflow["jobs"]["test"]["runs-on"] == "${{ matrix.os }}"
     # the Avrea leg must not write into the shared Actions cache
     steps = workflow["jobs"]["test"]["steps"]
@@ -47,3 +46,11 @@ def test_platform_matrix():
     assert setup_uv["with"]["enable-cache"] == (
         "${{ matrix.os != 'avrea-macos-26-8-vcpu' }}"
     )
+    # the vendor leg is only safe behind these two properties
+    on = workflow.get("on", workflow.get(True))  # yaml 1.1 parses on: as True
+    assert "pull_request" in on and "pull_request_target" not in on
+    assert workflow["permissions"] == {"contents": "read"}
+    for name, job in workflow["jobs"].items():
+        assert job.get("permissions", workflow["permissions"]) == {
+            "contents": "read"
+        }, name
