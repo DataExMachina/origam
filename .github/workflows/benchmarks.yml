@@ -60,7 +60,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh pr view bot/benchmarks --json url > /dev/null 2>&1; then
+          if gh pr list --head bot/benchmarks --state open --json url | grep -q url; then
             echo "tracking PR already open - updated by the push"
           else
             gh pr create --head bot/benchmarks \
