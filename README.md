@@ -45,16 +45,18 @@ Each feature contributes to the model through its own learned smooth
 function. These contributions are then added together to produce the model
 prediction.
 
-```mermaid
-flowchart TD
-    A["Input features"] --> B["Smooth function f₁(x₁)"]
-    A --> C["Smooth function f₂(x₂)"]
-    A --> D["Smooth function f₃(x₃)"]
-    B --> E["Additive predictor"]
-    C --> E
-    D --> E
-    E --> F["Link function"]
-    F --> G["Prediction"]
+```text
+              input features
+              /      |      \
+             /       |       \
+        f₁(x₁)    f₂(x₂)    f₃(x₃)     learned smooth functions
+             \       |       /
+              \      |      /
+           additive predictor
+                   |
+             link function g
+                   |
+              prediction
 ```
 
 ### Why use GAMs?
@@ -189,31 +191,21 @@ rendered examples and additional explanations.
 
 ## Performance
 
-origam includes a redesigned numerical implementation, with a focus on both
-statistical correctness and computational efficiency. Benchmarks against
-pyGAM 0.12.0, measured on macOS 2026-12-25 (Python 3.13.7, NumPy 2.5.5,
-SciPy 1.16.3):
+origam tracks its performance advantage continuously: every merge to
+`main` is benchmarked against `pygam==0.12.0` on the ubuntu runners
+(best of 3, `OPENBLAS_NUM_THREADS=1`), and the chart below is
+regenerated from the recorded measurements in
+[docs/benchmarks.csv](docs/benchmarks.csv).
 
-| Operation            | Model    | Samples | pyGAM  | origam | Speedup |
-| -------------------- | -------- | ------- | -----: | -----: | ------: |
-| Fit                  | Gaussian | 10k     | 0.097 s | 0.018 s | 5.4× |
-| Fit                  | Gaussian | 100k    | 1.14 s  | 0.049 s | 23×  |
-| Fit                  | Poisson  | 100k    | 3.95 s  | 0.18 s  | 22×  |
-| Fit                  | Logistic | 100k    | 2.68 s  | 0.15 s  | 18×  |
-| GridSearch           | Gaussian | 100k    | 7.58 s  | 0.31 s  | 24×  |
-| GridSearch           | Poisson  | 100k    | 11.28 s | 0.58 s  | 19×  |
-| GridSearch           | Logistic | 100k    | 11.06 s | 0.68 s  | 16×  |
-| Prediction           | Gaussian | 100k    | 0.23 s  | 0.008 s | 29×  |
-| Confidence intervals | Gaussian | 100k    | 0.57 s  | 0.023 s | 25×  |
+![Performance per operation, faster than pyGAM (log scale)](docs/benchmarks.svg)
 
 Memory usage is also substantially reduced, with approximately 20× lower
 peak memory on large fitting workloads.
 
 Results depend on dataset size, model configuration, hardware and numerical
 libraries: these figures are measurements of specific workloads, not
-universal performance guarantees. The full measurements, the CI tracking
-across merges and the benchmark methodology live in
-[docs/benchmarks.md](docs/benchmarks.md).
+universal performance guarantees. The full measured tables, the benchmark
+history and the methodology live in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Documentation
 
