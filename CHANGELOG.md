@@ -105,10 +105,11 @@ fixtures.
   over time); the raw `summary()` output (fit statistics, per-term
   p-values, the p-value caveat) lives on the documentation site's
   examples page, keeping the README light. The performance summary
-  returns to the main body; the detailed benchmarks stay in the
-  collapsed pyGAM heritage block next to the CI tracking, whose
-  recorded numbers are unchanged and whose CI-owned benchmarks block
-  is preserved byte-identical.
+  returns to the main body as a single representative table; the
+  detailed benchmarks, the CI tracking block and the benchmark
+  methodology moved to docs/benchmarks.md, whose recorded numbers are
+  unchanged and whose CI-owned benchmarks block is preserved
+  byte-identical.
 
 ### Fixed
 

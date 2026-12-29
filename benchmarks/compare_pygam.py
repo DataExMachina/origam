@@ -5,10 +5,10 @@ gains one row per scenario x op comparing three sides - pyGAM, origam
 on the NumPy twins (ORIGAM_DISABLE_NATIVE=1, run in a fresh interpreter
 because the kernels are chosen at import time) and origam on the C
 kernels - docs/benchmarks.svg draws the last merge's origam-C/pyGAM
-and origam-NumPy/pyGAM ratios as a bar chart, and the README's
-delimited block embeds it (the history lives in the CSV). The ratios
-measured on the ubuntu runners compare merges with each other, not
-with the macOS/Accelerate table in the README.
+and origam-NumPy/pyGAM ratios as a bar chart, and the delimited block
+in docs/benchmarks.md embeds it (the history lives in the CSV). The
+ratios measured on the ubuntu runners compare merges with each other,
+not with the macOS/Accelerate table in docs/benchmarks.md.
 """
 
 import argparse
@@ -361,7 +361,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", type=Path, default=Path("docs/benchmarks.csv"))
     parser.add_argument("--svg", type=Path, default=Path("docs/benchmarks.svg"))
-    parser.add_argument("--readme", type=Path, default=Path("README.md"))
+    parser.add_argument("--readme", type=Path, default=Path("docs/benchmarks.md"))
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--repeats", type=int, default=None)
     args = parser.parse_args()
@@ -390,7 +390,9 @@ def main():
     start = text.index("<!-- benchmarks:start -->")
     end = text.index("<!-- benchmarks:end -->") + len("<!-- benchmarks:end -->")
     args.readme.write_text(text[:start] + block + text[end:])
-    print(f"{args.csv}, {args.svg} and the README block updated for {date} {commit}")
+    print(
+        f"{args.csv}, {args.svg} and the docs/benchmarks.md block updated for {date} {commit}"
+    )
 
 
 if __name__ == "__main__":
