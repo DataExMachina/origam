@@ -1,11 +1,11 @@
 """Pin the platform matrices of the CI workflows.
 
-pypi.yml builds release wheels for Linux, Apple Silicon, and Windows;
-x86_64 macOS is deliberately uncovered - the GitHub-hosted Intel image
-retires in 2027 and Intel Macs build from source (see the README).
-ci.yml runs the full test suite per push on the covered platforms (a
-wheel build alone only runs cibuildwheel's short test-command). These
-tests fail if a matrix silently loses a platform.
+pypi.yml builds release wheels for Linux x86_64 and arm64 only - the C
+kernels ship for Linux; every other platform installs the pure wheel or
+from source and runs the NumPy kernels. ci.yml runs the full test suite
+per push on the covered platforms (a wheel build alone only runs
+cibuildwheel's short test-command). These tests fail if a matrix
+silently loses a platform.
 """
 
 from pathlib import Path
@@ -35,8 +35,6 @@ def test_platform_matrix():
     assert matrix["os"] == [
         "ubuntu-latest",
         "ubuntu-24.04-arm",
-        "macos-15",
-        "windows-latest",
     ]
     assert matrix["python-version"] == ["3.11", "3.12", "3.13", "3.14", "3.15"]
     assert workflow["jobs"]["test"]["runs-on"] == "${{ matrix.os }}"
@@ -63,7 +61,5 @@ def test_wheel_matrix():
     assert matrix["os"] == [
         "ubuntu-latest",
         "ubuntu-24.04-arm",
-        "macos-latest",
-        "windows-latest",
     ]
     assert workflow["jobs"]["binary_wheels"]["runs-on"] == "${{ matrix.os }}"

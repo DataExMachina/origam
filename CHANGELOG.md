@@ -38,6 +38,9 @@ fixtures.
 
 ### Changed
 
+- **Breaking**: binary wheels ship for Linux (x86_64, arm64) only - the
+  C kernels are built and CI-tested on Linux; every other platform
+  installs the pure wheel or from source and runs the NumPy kernels.
 - `gridsearch` computes the full statistics of the winner only, and
   `fit_fs`, `TGAM`, `ZeroInflatedPoissonGAM` and `fit_quantile` evaluate the
   basis once for all their refits. With `n_jobs`, every candidate now starts

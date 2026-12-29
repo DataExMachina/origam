@@ -94,12 +94,10 @@ jobs:
         shell: bash
 
   test:
-    # full matrix on every push: other compilers and another LAPACK
-    # (Accelerate on macOS) give other answers. macOS runs on the
-    # GitHub-hosted arm64 image; Linux and Windows stay on GitHub-hosted
-    # runners too. No x86_64 macOS leg: the GitHub-hosted Intel image
-    # retires Nov 2027 - no x86_64 macOS wheels either; Intel Macs build
-    # from source (see the README).
+    # full matrix on every push: other compilers and another kernel set
+    # (the NumPy twins) give other answers. Linux only - the C kernels
+    # are built and shipped for Linux; every other platform runs the
+    # NumPy kernels (see pypi.yml).
     strategy:
       fail-fast: false
       matrix:
@@ -107,8 +105,6 @@ jobs:
         os: [
           ubuntu-latest,
           ubuntu-24.04-arm,
-          macos-15,
-          windows-latest,
         ]
     runs-on: ${{ matrix.os }}
 
