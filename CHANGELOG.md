@@ -99,7 +99,7 @@ fixtures.
   content removed; the documentation site uses the new logo; two unreferenced
   images removed.
 - The README becomes a reader-facing landing page: a "What is a GAM?"
-  explainer with the model equation and a mermaid overview, a "Why
+  explainer with the model equation and an ASCII flow diagram, a "Why
   origam?" capability list, and a quick start whose fit is shown in a
   figure. The examples sit behind a summary table and a collapsed
   accordion, each with a new fit-quality figure written by the example
@@ -108,10 +108,12 @@ fixtures.
   over time); the raw `summary()` output (fit statistics, per-term
   p-values, the p-value caveat) lives on the documentation site's
   examples page, keeping the README light. The performance summary
-  returns to the main body; the detailed benchmarks stay in the
-  collapsed pyGAM heritage block next to the CI tracking, whose
-  recorded numbers are unchanged and whose CI-owned benchmarks block
-  is preserved byte-identical.
+  returns to the main body, driven by the CI-tracked measurements: a
+  chart regenerated from docs/benchmarks.csv at every merge, with the
+  detailed benchmarks, the CI tracking block and the benchmark
+  methodology living in docs/benchmarks.md, whose recorded numbers are
+  unchanged and whose CI-owned benchmarks block is preserved
+  byte-identical.
 
 ### Fixed
 

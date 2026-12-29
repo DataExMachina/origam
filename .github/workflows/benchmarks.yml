@@ -1,6 +1,6 @@
 # Benchmark tracking: at every merge to main, measure origam against
 # pygam==0.12.0 on the runner and open a PR with the updated
-# docs/benchmarks.csv and README block. Informational - nothing gates,
+# docs/benchmarks.csv and the docs/benchmarks.md block. Informational - nothing gates,
 # and PRs opened by GITHUB_TOKEN do not re-trigger workflows.
 
 name: Benchmarks vs pyGAM
@@ -47,7 +47,7 @@ jobs:
       - name: commit and push the tracking
         id: track
         run: |
-          git add docs/benchmarks.csv docs/benchmarks.svg README.md
+          git add docs/benchmarks.csv docs/benchmarks.svg docs/benchmarks.md
           if git diff --cached --quiet; then
             echo "no measurement change to publish"
           else
@@ -65,5 +65,5 @@ jobs:
           else
             gh pr create --head bot/benchmarks \
               --title "bench: the pyGAM gap at ${GITHUB_SHA::7}" \
-              --body "Automated tracking: docs/benchmarks.csv gained one row per scenario and operation, and the README block shows the last merges. Ratios are measured on the ubuntu runners - comparable between merges, not with the macOS table."
+              --body "Automated tracking: docs/benchmarks.csv gained one row per scenario and operation, and the docs/benchmarks.md block shows the last merges. Ratios are measured on the ubuntu runners - comparable between merges, not with the macOS table."
           fi

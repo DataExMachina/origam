@@ -45,16 +45,18 @@ Each feature contributes to the model through its own learned smooth
 function. These contributions are then added together to produce the model
 prediction.
 
-```mermaid
-flowchart TD
-    A["Input features"] --> B["Smooth function f₁(x₁)"]
-    A --> C["Smooth function f₂(x₂)"]
-    A --> D["Smooth function f₃(x₃)"]
-    B --> E["Additive predictor"]
-    C --> E
-    D --> E
-    E --> F["Link function"]
-    F --> G["Prediction"]
+```text
+              input features
+              /      |      \
+             /       |       \
+        f₁(x₁)    f₂(x₂)    f₃(x₃)     learned smooth functions
+             \       |       /
+              \      |      /
+           additive predictor
+                   |
+             link function g
+                   |
+              prediction
 ```
 
 ### Why use GAMs?
@@ -98,6 +100,10 @@ Install origam from the repository (it is not published to PyPI):
 pip install git+https://github.com/DataExMachina/origam.git
 ```
 
+Wheels ship for Linux only: on macOS and Windows, install from source and
+run the NumPy kernels — the [platform notes](#wheels-and-kernels-per-platform)
+at the bottom of this page.
+
 Fit your first GAM:
 
 ```python
@@ -135,9 +141,6 @@ Three worked examples, each a runnable script in [`examples/`](examples/):
 | Wage regression   | `LinearGAM`  | ISLR `Wage` (2003–2009 survey)             | smooth terms for `year` and `age`, factor term `education` |
 | Credit default    | `LogisticGAM`| ISLR `Default` (10,000 records, 333 defaults) | default probability from `student`, `balance`, `income` |
 | Chicago mortality | `PoissonGAM` | NMMAPS Chicago (via R `gamair`)            | daily deaths as smooths of time, temperature, PM10, ozone  |
-
-<details>
-<summary><strong>The figures — partial dependence and fit quality</strong></summary>
 
 ### Wage regression
 
@@ -186,57 +189,23 @@ python examples/<name>.py
 See the [documentation](https://dataexmachina.github.io/origam/) for
 rendered examples and additional explanations.
 
-</details>
-
 ## Performance
 
-origam includes a redesigned numerical implementation, with a focus on both
-statistical correctness and computational efficiency. Benchmarks against
-pyGAM 0.12.0, measured 2026-12-25 (Python 3.13.7, NumPy 2.5.5, SciPy
-1.16.3), show substantial improvements on the tested workloads.
+origam tracks its performance advantage continuously: every merge to
+`main` is benchmarked against `pygam==0.12.0` on the ubuntu runners
+(best of 3, `OPENBLAS_NUM_THREADS=1`), and the chart below is
+regenerated from the recorded measurements in
+[docs/benchmarks.csv](docs/benchmarks.csv).
 
-| Scenario            |   pyGAM |  origam | Improvement |
-| ------------------- | ------: | ------: | ----------: |
-| Fit, n=10⁴          | 0.097 s | 0.018 s | 5.4× faster |
-| Fit, n=10⁵          |  1.14 s | 0.049 s |  23× faster |
-| GridSearch, n=10⁵   |  7.58 s |  0.31 s |  24× faster |
-| Prediction, n=10⁵   |  0.23 s | 0.008 s |  29× faster |
-| Fit Poisson, n=10⁵  |  3.95 s |  0.18 s |  22× faster |
-| Fit Logistic, n=10⁵ |  2.68 s |  0.15 s |  18× faster |
+![Performance per operation, faster than pyGAM (log scale)](docs/benchmarks.svg)
 
 Memory usage is also substantially reduced, with approximately 20× lower
 peak memory on large fitting workloads.
 
 Results depend on dataset size, model configuration, hardware and numerical
-libraries. These figures should therefore be interpreted as measurements of
-specific workloads, not universal performance guarantees.
-
-Detailed methodology and additional measurements are in the benchmarks
-section at the bottom of this page.
-
-### Building from source on x86_64 macOS
-
-There are no x86_64 macOS wheels: the release pipeline builds wheels
-for Linux (x86_64, arm64), Apple Silicon, and Windows only — an
-Intel Mac builds from source:
-
-```
-git clone https://github.com/DataExMachina/origam.git
-cd origam
-pip install .
-```
-
-The C kernels compile with the Command Line Tools compiler
-(`xcode-select --install`). Without a compiler the install still
-succeeds and origam silently falls back to its slower NumPy kernels —
-check which ones you are running:
-
-```
-python -c "from origam import _design as d; assert d._kernels is not None, 'C kernels not built: running the NumPy fallback'"
-```
-
-If the assert fails, the kernels fell back to NumPy: install the
-Command Line Tools and run `pip install .` again.
+libraries: these figures are measurements of specific workloads, not
+universal performance guarantees. The full measured tables, the benchmark
+history and the methodology live in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Documentation
 
@@ -257,7 +226,25 @@ instructions and contribution guidelines.
 ---
 
 <details>
-<summary><strong>Project history, comparison with pyGAM, benchmarks and references</strong></summary>
+<summary><strong>Project history, platform notes, acknowledgments and references</strong></summary>
+
+## Wheels and kernels per platform
+
+Binary wheels ship for Linux (x86_64, arm64) only, with the C kernels.
+On macOS and Windows, install from source — no compiler is required,
+because origam runs its NumPy kernels there by decision:
+
+```
+git clone https://github.com/DataExMachina/origam.git
+cd origam
+pip install .
+```
+
+Check which kernels you are running:
+
+```
+python -c "from origam import _design as d; print('C kernels' if d._kernels is not None else 'NumPy kernels')"
+```
 
 ## Project history
 
@@ -272,8 +259,6 @@ its numerical solver, statistical methods and API.
 The goal was to address correctness and stability issues while providing a
 more efficient implementation.
 
-## origam vs pyGAM
-
 origam 1.0.0 introduces several changes compared with pyGAM 0.12.0:
 
 | Area                    | Improvements                                                                  |
@@ -284,62 +269,6 @@ origam 1.0.0 introduces several changes compared with pyGAM 0.12.0:
 | Scikit-learn            | Fixed configuration preservation with `clone()` and `GridSearchCV`.           |
 | Offsets                 | Added standard GLM offset support for fitting and prediction.                 |
 | Serialization           | Introduced version-stamped NPZ archives instead of pickle-based persistence.  |
-
-### Detailed benchmarks
-
-Benchmarks measured on macOS on 2026-12-25, Python 3.13.7, NumPy 2.5.5 and
-SciPy 1.16.3, using 8 features and 20 splines per feature (best-of-3 wall
-time, tracemalloc peak):
-
-| Scenario                    | pyGAM 0.12.0 | origam 1.0.0 | Speedup |
-| --------------------------- | -----------: | -----------: | ------: |
-| Fit, n=10⁴                  |      0.097 s |      0.018 s |    5.4× |
-| GridSearch, n=10⁴           |       0.70 s |       0.12 s |    5.8× |
-| Confidence intervals, n=10⁴ |      0.036 s |      0.003 s |     12× |
-| Fit, n=10⁵                  |       1.14 s |      0.049 s |     23× |
-| GridSearch, n=10⁵           |       7.58 s |       0.31 s |     24× |
-| Confidence intervals, n=10⁵ |       0.57 s |      0.023 s |     25× |
-| Predict, n=10⁵              |       0.23 s |      0.008 s |     29× |
-| Fit Poisson, n=10⁵          |       3.95 s |       0.18 s |     22× |
-| GridSearch Poisson, n=10⁵   |      11.28 s |       0.58 s |     19× |
-| Fit Logistic, n=10⁵         |       2.68 s |       0.15 s |     18× |
-| GridSearch Logistic, n=10⁵  |      11.06 s |       0.68 s |     16× |
-
-Peak memory on the n=10⁵ fits: 49–56 MB for origam versus 988–995 MB for
-pyGAM — approximately 20× lower peak memory on large fitting workloads.
-
-Results depend on dataset size, model configuration, hardware and numerical
-libraries. These figures should therefore be interpreted as measurements of
-specific workloads, not universal performance guarantees.
-
-Reproduce the origam benchmarks with `benchmarks/bench.py`. The pyGAM
-comparison uses the equivalent scenarios in a separate environment with
-`pygam==0.12.0` and `OPENBLAS_NUM_THREADS=1`.
-
-The implementation uses optimized B-spline evaluation, a dedicated design
-matrix representation and more efficient statistical calculations. Results
-are validated against equivalence tests and differential comparisons.
-
-### Benchmark tracking (CI)
-
-Every merge to `main` measures the same scenarios against
-`pygam==0.12.0` on the ubuntu runners and appends one row per scenario
-and operation to [docs/benchmarks.csv](docs/benchmarks.csv) (best of 3,
-`OPENBLAS_NUM_THREADS=1`). The table below fills at the first merge
-after the tracking workflow lands; runner ratios compare merges with
-each other, not with the macOS/Accelerate table above.
-
-<!-- benchmarks:start -->
-pyGAM and origam-NumPy measured against origam-C (1.0) at merge
-2026-12-28 bf304f2, on the ubuntu runners (best of 3,
-`OPENBLAS_NUM_THREADS=1`): runner ratios compare merges with each
-other, not with the macOS/Accelerate table above.
-
-![benchmarks](docs/benchmarks.svg)
-
-History: `docs/benchmarks.csv`, one row per scenario x op per
-merge.
-<!-- benchmarks:end -->
 
 ## Acknowledgments
 
