@@ -95,11 +95,11 @@ jobs:
 
   test:
     # full matrix on every push: other compilers and another LAPACK
-    # (Accelerate on macOS) give other answers. macOS runs on Avrea
-    # (arm64 macOS only); Linux and Windows stay on GitHub-hosted
-    # runners. No x86_64 macOS leg: Avrea serves arm64 only and the
-    # GitHub-hosted Intel image retires Nov 2027 - no x86_64 macOS
-    # wheels either; Intel Macs build from source (see the README).
+    # (Accelerate on macOS) give other answers. macOS runs on the
+    # GitHub-hosted arm64 image; Linux and Windows stay on GitHub-hosted
+    # runners too. No x86_64 macOS leg: the GitHub-hosted Intel image
+    # retires Nov 2027 - no x86_64 macOS wheels either; Intel Macs build
+    # from source (see the README).
     strategy:
       fail-fast: false
       matrix:
@@ -107,7 +107,7 @@ jobs:
         os: [
           ubuntu-latest,
           ubuntu-24.04-arm,
-          avrea-macos-26-8-vcpu,
+          macos-15,
           windows-latest,
         ]
     runs-on: ${{ matrix.os }}
@@ -118,8 +118,7 @@ jobs:
     - name: Install uv
       uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       with:
-        # a vendor runner must not write entries into the shared Actions cache
-        enable-cache: ${{ matrix.os != 'avrea-macos-26-8-vcpu' }}
+        enable-cache: true
 
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
