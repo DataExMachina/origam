@@ -100,8 +100,8 @@ Install origam from the repository (it is not published to PyPI):
 pip install git+https://github.com/DataExMachina/origam.git
 ```
 
-No x86_64 macOS wheels ship: on an Intel Mac, install the Command Line
-Tools and build from source — the [platform notes](#building-from-source-on-x86_64-macos)
+Wheels ship for Linux only: on macOS and Windows, install from source and
+run the NumPy kernels — the [platform notes](#wheels-and-kernels-per-platform)
 at the bottom of this page.
 
 Fit your first GAM:
@@ -228,11 +228,11 @@ instructions and contribution guidelines.
 <details>
 <summary><strong>Project history, platform notes, acknowledgments and references</strong></summary>
 
-## Building from source on x86_64 macOS
+## Wheels and kernels per platform
 
-There are no x86_64 macOS wheels: the release pipeline builds wheels
-for Linux (x86_64, arm64), Apple Silicon, and Windows only — an
-Intel Mac builds from source:
+Binary wheels ship for Linux (x86_64, arm64) only, with the C kernels.
+On macOS and Windows, install from source — no compiler is required,
+because origam runs its NumPy kernels there by decision:
 
 ```
 git clone https://github.com/DataExMachina/origam.git
@@ -240,17 +240,11 @@ cd origam
 pip install .
 ```
 
-The C kernels compile with the Command Line Tools compiler
-(`xcode-select --install`). Without a compiler the install still
-succeeds and origam silently falls back to its slower NumPy kernels —
-check which ones you are running:
+Check which kernels you are running:
 
 ```
-python -c "from origam import _design as d; assert d._kernels is not None, 'C kernels not built: running the NumPy fallback'"
+python -c "from origam import _design as d; print('C kernels' if d._kernels is not None else 'NumPy kernels')"
 ```
-
-If the assert fails, the kernels fell back to NumPy: install the
-Command Line Tools and run `pip install .` again.
 
 ## Project history
 
