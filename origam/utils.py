@@ -1,4 +1,4 @@
-"""pyGAM Utilities"""
+"""origam utilities"""
 
 import numbers
 import sys
