@@ -1,5 +1,11 @@
 # Usage
 
+An origam model reads like a formula you'd sketch on a whiteboard — a sum
+of terms over your feature columns — and fits with a scikit-learn-style
+`.fit(X, y)`. This page is the working reference: the terms, the model
+families, fitting, interpretation and the statistical fine print. New to
+the model family? Start with [Why GAMs?](why-gams.md).
+
 ## Terms
 
 A model is specified as a sum of terms over the feature columns:

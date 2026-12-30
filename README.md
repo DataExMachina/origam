@@ -17,6 +17,12 @@ analysis.
 
 ---
 
+![Linear model vs GAM on the same data](docs/figures/linear_vs_gam.png)
+
+*The same data, two models: a straight line explains a quarter of the
+variation; a GAM recovers the true effect — and stays just as readable.
+That is the whole idea.*
+
 ## What is a Generalized Additive Model?
 
 A Generalized Additive Model (GAM) is a statistical model that captures

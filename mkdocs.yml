@@ -36,6 +36,7 @@ plugins:
 
 nav:
   - Home: index.md
+  - Why GAMs?: why-gams.md
   - Usage: usage.md
   - Quick start: notebooks/quick_start.ipynb
   - Examples: examples.md
@@ -49,6 +50,7 @@ nav:
 exclude_docs: |
   /*
   !index.md
+  !why-gams.md
   !usage.md
   !examples.md
   !api.md
