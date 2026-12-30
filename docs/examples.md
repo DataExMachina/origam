@@ -3,7 +3,10 @@
 Three worked examples on the bundled datasets. Every script lives in
 [`examples/`](https://github.com/DataExMachina/origam/tree/main/examples) and
 writes its figures with matplotlib — regenerate any of them with
-`python examples/<name>.py`.
+`python examples/<name>.py`. The summaries below were verified against
+the current scripts with origam 1.0.0 (Python 3.13.7, 2026-12-30). The
+p-value caveat repeated in each summary is discussed once in
+[Usage → Statistical considerations](usage.md#statistical-considerations).
 
 | Example | Dataset | Task | Model | n |
 |---|---|---|---|---|

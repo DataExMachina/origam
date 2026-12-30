@@ -373,9 +373,10 @@ def test_benchmark_chart_svg(tmp_path):
 
 
 def test_benchmark_readme_block():
-    """The README exposes the comparison as the chart image inside the
-    delimited block the bot owns and regenerates - no tables, the
-    history lives in the CSV."""
+    """The benchmarks page exposes the two generated charts (time and
+    memory) plus the generated measurement table inside the delimited
+    block the bot owns and regenerates - the history lives in the
+    CSV."""
     from compare_pygam import readme_block
 
     block = readme_block(
@@ -386,16 +387,23 @@ def test_benchmark_readme_block():
                 {"fit": 2.3, "gridsearch": 4.1},
             )
         ],
+        pygam_version="0.12.0",
         svg_ref="docs/benchmarks.svg",
+        memory_svg_ref="docs/benchmarks-memory.svg",
+        table="| Operation | Model | Samples |\n|---|\n| Fit | Linear | 10k |",
     )
     assert block.startswith("<!-- benchmarks:start -->\n")
     assert block.endswith("<!-- benchmarks:end -->")
-    assert "![benchmarks](docs/benchmarks.svg)" in block
+    assert "![speedup](docs/benchmarks.svg)" in block
+    assert "![memory](docs/benchmarks-memory.svg)" in block
+    assert "| Fit | Linear | 10k |" in block  # the generated table
     assert "9460002" in block  # which merge the chart shows
-    assert "against pyGAM (1.0)" in block  # pyGAM is the reference
-    assert "ubuntu" in block  # the caveat: runner ratios, not the macOS table
+    assert (
+        "against pyGAM" in block and "0.12.0" in block
+    )  # the measured version, from the import
+    assert "baseline 1.0" in block  # pyGAM is the reference
+    assert "ubuntu" in block  # the caveat: runner ratios
     assert "benchmarks.csv" in block  # where the history lives
-    assert "| merge |" not in block  # the chart replaced the tables
 
 
 def test_compare_fails_on_inf_to_nan_and_sign_flips(tmp_path, capsys):
@@ -408,3 +416,31 @@ def test_compare_fails_on_inf_to_nan_and_sign_flips(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "1 inf->NaN" in out
     assert "1 inf->inf sign flip" in out
+
+
+def test_benchmark_memory_ratios_and_tables(tmp_path):
+    """The CI CSV carries peak memory per side: the memory reader turns
+    it into the same per-operation ratio shape as the time reader
+    (pyGAM memory over origam memory - above 1 = origam used less), and
+    the table builder renders the last merge's rows with the model and
+    sample count parsed from the scenario name."""
+    from compare_pygam import benchmarks_table, memory_ratios_from_csv, write_csv
+
+    pygam = {"linear_8x20_n1e4": {"fit": {"time_s": 2.0, "peak_mem_mb": 100.0}}}
+    numpy_k = {"linear_8x20_n1e4": {"fit": {"time_s": 0.5, "peak_mem_mb": 50.0}}}
+    origam = {"linear_8x20_n1e4": {"fit": {"time_s": 0.25, "peak_mem_mb": 20.0}}}
+    out = tmp_path / "benchmarks.csv"
+    write_csv(out, "2026-12-28", "9460002", pygam, numpy_k, origam)
+
+    memory = memory_ratios_from_csv(out)
+    assert memory[-1][0] == "2026-12-28 9460002"
+    assert memory[-1][1] == {"fit": 5.0}  # pyGAM used 5x the C build's memory
+    assert memory[-1][2] == {"fit": 2.0}  # ... and 2x the NumPy twins'
+
+    table = benchmarks_table(out)
+    assert "| Operation | Model | Samples |" in table
+    assert "| Fit | Linear | 10k |" in table
+    assert "| 2 | 0.5 | 0.25 |" in table  # at most 3 decimals
+    assert "| 8 |" in table and "| 4 |" in table  # the time speedups vs C and NumPy
+    assert "| 100 | 50 | 20 |" in table  # the memory columns
+    assert "| 5 |" in table and "| 2 |" in table  # the memory savings

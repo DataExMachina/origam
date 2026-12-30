@@ -78,9 +78,12 @@ understanding why a model makes a prediction is equally important.
 
 Key capabilities include:
 
-- **Multiple model families:** Gaussian, logistic and Poisson models.
+- **Multiple model families:** Gaussian, logistic and Poisson among
+  others — Gamma, Tweedie, quantile regression, zero-inflated Poisson
+  and more (see the [documentation](https://dataexmachina.github.io/origam/usage/)).
 - **Smooth terms:** model non-linear relationships using penalized
   B-splines.
+- **Linear terms:** plain linear effects alongside smooths (`l()`).
 - **Factor terms:** handle categorical predictors.
 - **Tensor interactions:** model interactions between multiple features
   with `te()` and `ti()`.
@@ -103,6 +106,9 @@ pip install git+https://github.com/DataExMachina/origam.git
 Wheels ship for Linux only: on macOS and Windows, install from source and
 run the NumPy kernels — the [platform notes](#wheels-and-kernels-per-platform)
 at the bottom of this page.
+
+Requires Python 3.11–3.15, NumPy ≥ 1.23.5 and SciPy ≥ 1.15 (Python 3.15
+uses a separate SciPy range).
 
 Fit your first GAM:
 
@@ -191,16 +197,20 @@ rendered examples and additional explanations.
 
 ## Performance
 
-origam tracks its performance advantage continuously: every merge to
-`main` is benchmarked against `pygam==0.12.0` on the ubuntu runners
-(best of 3, `OPENBLAS_NUM_THREADS=1`), and the chart below is
-regenerated from the recorded measurements in
+origam's performance is measured continuously: every merge to `main` is
+benchmarked against `pygam==0.12.0` on the ubuntu runners (best of 3,
+`OPENBLAS_NUM_THREADS=1`), and the two charts below are regenerated from
+the recorded measurements in
 [docs/benchmarks.csv](docs/benchmarks.csv).
 
 ![Performance per operation, faster than pyGAM (log scale)](docs/benchmarks.svg)
 
-Memory usage is also substantially reduced, with approximately 20× lower
-peak memory on large fitting workloads.
+![Peak memory, pyGAM relative to origam (log scale)](docs/benchmarks-memory.svg)
+
+On the measured workloads pyGAM needs a multiple of origam's peak
+memory — the exact per-operation factors live in the generated
+[benchmark report](docs/benchmarks.md). Results are specific to the
+measured workloads, not universal guarantees.
 
 Results depend on dataset size, model configuration, hardware and numerical
 libraries: these figures are measurements of specific workloads, not
