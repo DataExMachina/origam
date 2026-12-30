@@ -91,6 +91,15 @@ def test_solve_matches_legacy_svd_oracle():
     assert np.allclose(coef, coef_leg, rtol=1e-8)
 
 
+def test_solve_does_not_depend_on_the_units():
+    """Features in other units: the same solution, in the inverse units. The
+    raw spectrum then spans 36 decades, and the mask used to eat most of it."""
+    *_, A, rhs = _gam_like_system(seed=3)
+    units = 10.0 ** np.linspace(-9, 9, len(rhs))
+    coef = solve_normal_equations(A * units * units[:, None], rhs * units)
+    assert np.allclose(coef * units, solve_normal_equations(A, rhs), rtol=1e-5)
+
+
 def test_near_degenerate_with_ridge_matches_oracle():
     """A rank-deficient design with the production sqrt(EPS) ridge (the
     regime _pirls actually builds) must match the legacy oracle: A is
