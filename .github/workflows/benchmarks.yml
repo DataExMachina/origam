@@ -8,6 +8,12 @@ name: Benchmarks vs pyGAM
 on:
   push:
     branches: ["main"]
+    # a bot data merge changes docs only: re-measuring it would open the
+    # next data PR and loop forever - only code merges are measured
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "CHANGELOG.md"
   workflow_dispatch:
 
 jobs:
