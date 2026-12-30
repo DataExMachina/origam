@@ -311,7 +311,9 @@ def homepage_block(merge_label, pygam_version, table):
     lines = [
         "<!-- performance:start -->",
         "Every cell is pyGAM divided by origam - above 1\u00d7, origam is the",
-        "faster (resp. leaner) side. Best of 3, `OPENBLAS_NUM_THREADS=1`,",
+        "faster (resp. leaner) side. Timing = best of 3 wall clock; memory =",
+        "Python/NumPy tracked peak allocated memory (`tracemalloc`, not",
+        "total process RSS). `OPENBLAS_NUM_THREADS=1`,",
         f"pyGAM {pygam_version}, at merge {merge_label}. Full history:",
         "`docs/benchmarks.csv`; the per-operation detail lives in",
         "[docs/benchmarks.md](docs/benchmarks.md).",

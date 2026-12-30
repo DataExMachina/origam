@@ -1,11 +1,13 @@
 # Benchmarks
 
-origam's performance is tracked continuously: every merge to `main`
-runs the benchmark harness against `pygam==0.12.0` on the ubuntu
+origam's performance is tracked continuously: every **code** merge to
+`main` runs the benchmark harness against `pygam==0.12.0` on the ubuntu
 runners and appends one row per scenario and operation to
-[benchmarks.csv](benchmarks.csv). This page is generated from that
-data - the charts and the tables below are bot-owned output, not
-hand-maintained numbers.
+[benchmarks.csv](benchmarks.csv); the updated data is published through
+an automated pull request. Docs-only merges (README, CHANGELOG, these
+pages) change no code and are not measured. This page is generated from
+that data - the tables below are bot-owned output, not hand-maintained
+numbers.
 
 ## Methodology
 
@@ -14,10 +16,11 @@ hand-maintained numbers.
   per feature; 4 operations per scenario (`fit`, `gridsearch`,
   `predict`, `confidence_intervals`).
 - **Timing**: best of 3 wall-clock repeats per operation.
-- **Memory**: `tracemalloc` peak allocated memory on one pass. This
-  captures every Python and NumPy allocation; the C kernels allocate
-  nothing themselves (all their scratch and output buffers belong to
-  the caller, per the design contract in `origam/_kernels.c`), so the
+- **Memory**: Python/NumPy **tracked peak allocated memory** (the
+  `tracemalloc` metric), not total process RSS. This captures every
+  Python and NumPy allocation; the C kernels allocate nothing
+  themselves (all their scratch and output buffers belong to the
+  caller, per the design contract in `origam/_kernels.c`), so the
   metric is directly comparable between the C and NumPy sides.
 - **Environment**: the ubuntu runners, `OPENBLAS_NUM_THREADS=1`, one
   interpreter per side (the kernels are chosen at import time, so the
