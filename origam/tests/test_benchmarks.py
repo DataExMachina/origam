@@ -359,8 +359,8 @@ def test_benchmarks_table_filters_operation(tmp_path):
     assert "| Model | Samples |" in table
     assert "| Operation" not in table
     assert "| Linear | 10k |" in table
-    assert "| 4× | 8× |" in table
-    assert "| 2× | 5× |" in table  # the memory savings
+    assert "| 4\u00d7 | 8\u00d7 |" in table
+    assert "| 2\u00d7 | 5\u00d7 |" in table  # the memory savings
 
 
 def test_homepage_block():
@@ -371,7 +371,7 @@ def test_homepage_block():
     block = homepage_block(
         "2026-12-28 9460002",
         "0.12.0",
-        "| Model | Samples | Speed-up (NumPy) | Speed-up (C) | Memory saving (NumPy) | Memory saving (C) |\n|---|---|---|---|---|---|\n| Linear | 10k | 4× | 8× | 2× | 5× |",
+        "| Model | Samples | Speed-up (NumPy) | Speed-up (C) | Memory saving (NumPy) | Memory saving (C) |\n|---|---|---|---|---|---|\n| Linear | 10k | 4\u00d7 | 8\u00d7 | 2\u00d7 | 5\u00d7 |",
     )
     assert block.startswith("<!-- performance:start -->\n")
     assert block.endswith("<!-- performance:end -->")
