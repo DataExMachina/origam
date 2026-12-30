@@ -2769,6 +2769,13 @@ class TiTerm(TensorTerm):
         K = self._kron_range_Q()
         return sp.sparse.csc_array(K.T.dot(P).dot(K))
 
+    def build_constraints(self, coef, constraint_lam, constraint_l2):
+        """Nothing: compile() refuses a constraint on a ti() term.
+
+        The model still asks for this matrix when another term has one.
+        """
+        return sp.sparse.csc_array((self.n_coefs, self.n_coefs))
+
 
 def ti(*args, **kwargs):
     """
