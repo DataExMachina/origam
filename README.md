@@ -217,16 +217,16 @@ Every cell is pyGAM divided by origam - above 1×, origam is the
 faster (resp. leaner) side. Timing = best of 3 wall clock; memory =
 Python/NumPy tracked peak allocated memory (`tracemalloc`, not
 total process RSS). `OPENBLAS_NUM_THREADS=1`,
-pyGAM 0.12.0, at merge 2026-12-30 d09ebfa. Full history:
+pyGAM 0.12.0, at merge 2026-12-30 8414f3f. Full history:
 `docs/benchmarks.csv`; the per-operation detail lives in
 [docs/benchmarks.md](docs/benchmarks.md).
 
 | Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
 |---|---|---|---|---|---|
-| Linear | 10k | 5.715× | 7.91× | 9.93× | 13.521× |
-| Linear | 100k | 15.259× | 40.041× | 20.152× | 20.151× |
-| Logistic | 100k | 10.247× | 33.607× | 18.287× | 18.285× |
-| Poisson | 100k | 10.987× | 42.198× | 18.988× | 18.987× |
+| Linear | 10k | 6.239× | 8.111× | 9.928× | 13.522× |
+| Linear | 100k | 16.212× | 40.506× | 20.152× | 20.151× |
+| Logistic | 100k | 11.928× | 35.812× | 18.286× | 18.285× |
+| Poisson | 100k | 12.698× | 45.012× | 18.989× | 18.987× |
 <!-- performance:end -->
 
 origam ships two interchangeable kernel sets — **origam-C** (the Linux
