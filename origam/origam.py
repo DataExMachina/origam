@@ -974,6 +974,25 @@ class GAM(Core, MetaTermMixin):
 
         raise NotPositiveDefiniteError("Matrix is not positive \ndefinite.")
 
+    def _ridge(self):
+        """What the ridge on the normal equations weighs on each coefficient.
+
+        A slope counts per standard deviation, like in its penalty. Next to a
+        linear term, the intercept hardly counts: it is the value at zero, as
+        large as the slope times the mean, and a ridge on it drags the slope of
+        a timestamp to zero.
+        """
+        linear = any(isinstance(t, LinearTerm) for t in self.terms)
+        return np.concatenate(
+            [
+                np.full(
+                    t.n_coefs,
+                    EPS if linear and t.isintercept else getattr(t, "variance_", 1.0),
+                )
+                for t in self.terms
+            ]
+        )
+
     def _P(self):
         """
         Builds the GAM block-diagonal penalty matrix in quadratic form
@@ -1478,9 +1497,9 @@ class GAM(Core, MetaTermMixin):
         estimable; _compute_p_value excludes them from the Wald score
         and reference df.
 
-        Tolerance 1e-10 on the equilibrated (correlation-scale)
-        residual spectrum, i.e. rounding: an exact confound lands at
-        ~1e-16. A direction that the other terms merely predict well
+        Tolerance 1e-12 on the equilibrated (correlation-scale)
+        residual spectrum, i.e. rounding: an exact confound lands
+        below 1e-14. A direction that the other terms merely predict well
         stays testable - its variance already says how little the data
         know about it. The spectra are read off the inverse of
         the R factor itself, never off a pseudo-inverse of N_rr: near
@@ -1507,7 +1526,7 @@ class GAM(Core, MetaTermMixin):
                 bases.append(None)
                 continue
             U, sv, _ = np.linalg.svd(K[start:stop], full_matrices=False)
-            Z = U[:, sv**-2.0 <= 1e-10]
+            Z = U[:, sv**-2.0 <= 1e-12]
             if not Z.shape[1]:
                 bases.append(None)
                 continue
@@ -1562,7 +1581,7 @@ class GAM(Core, MetaTermMixin):
         )
 
         P = self._P()
-        S = sp.sparse.diags(np.ones(m) * np.sqrt(EPS))  # improve condition
+        S = sp.sparse.diags(self._ridge() * np.sqrt(EPS))  # improve condition
         # S += self._H # add any user-chosen minimum penalty to the diagonal
 
         # if we don't have any constraints, the penalty-side cholesky is
@@ -2438,12 +2457,14 @@ class GAM(Core, MetaTermMixin):
         beta_P_beta = float(coef @ (Pd @ coef))
 
         A = N + Pd
-        p_vals = np.linalg.eigvalsh(Pd)
-        p_max = p_vals.max()
-        if p_max > 0:
-            Lam = p_vals[p_vals > 1e-10 * p_max]
-        else:
-            Lam = p_vals[:0]  # exactly unpenalized: no Occam term
+        # term by term: the penalty of l() is in the unit of its feature, and a
+        # cutoff relative to the largest of all would drop the other terms
+        ends = np.cumsum([t.n_coefs for t in self.terms])
+        spectra = [
+            np.linalg.eigvalsh(Pd[start:end, start:end])
+            for start, end in zip([0, *ends], ends, strict=False)
+        ]
+        Lam = np.concatenate([v[v > 1e-10 * v.max(initial=0.0)] for v in spectra])
 
         # a singular A has no determinant, only rounding noise of either sign:
         # decide on the condition number of the unit-diagonal matrix
