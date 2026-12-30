@@ -373,9 +373,9 @@ def test_benchmark_chart_svg(tmp_path):
 
 
 def test_benchmark_readme_block():
-    """The README exposes the comparison as the chart image inside the
-    delimited block the bot owns and regenerates - no tables, the
-    history lives in the CSV."""
+    """The benchmarks page exposes the comparison as the chart image
+    inside the delimited block the bot owns and regenerates - no
+    tables, the history lives in the CSV."""
     from compare_pygam import readme_block
 
     block = readme_block(
@@ -386,13 +386,17 @@ def test_benchmark_readme_block():
                 {"fit": 2.3, "gridsearch": 4.1},
             )
         ],
+        pygam_version="0.12.0",
         svg_ref="docs/benchmarks.svg",
     )
     assert block.startswith("<!-- benchmarks:start -->\n")
     assert block.endswith("<!-- benchmarks:end -->")
     assert "![benchmarks](docs/benchmarks.svg)" in block
     assert "9460002" in block  # which merge the chart shows
-    assert "against pyGAM (1.0)" in block  # pyGAM is the reference
+    assert (
+        "against pyGAM" in block and "0.12.0" in block
+    )  # the measured version, from the import
+    assert "baseline 1.0" in block  # pyGAM is the reference
     assert "ubuntu" in block  # the caveat: runner ratios, not the macOS table
     assert "benchmarks.csv" in block  # where the history lives
     assert "| merge |" not in block  # the chart replaced the tables
