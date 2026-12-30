@@ -30,7 +30,7 @@ hand-maintained numbers.
 
 <!-- benchmarks:start -->
 origam-C and origam-NumPy measured against pyGAM
-0.12.0, baseline 1.0, at merge 2026-12-30 00576bd, on the
+0.12.0, baseline 1.0, at merge 2026-12-30 5d7e34a, on the
 ubuntu runners (best of 3, `OPENBLAS_NUM_THREADS=1`): every cell
 is pyGAM divided by origam - a speed-up above 1× means origam is
 faster, a memory saving above 1× means origam is leaner. Runner
@@ -38,22 +38,22 @@ ratios compare merges with each other.
 
 | Operation | Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
 |---|---|---|---|---|---|---|
-| Confidence intervals | Linear | 10k | 3.84× | 12.8× | 1.78× | 4.84× |
-| Fit | Linear | 10k | 6.37× | 8.6× | 9.93× | 13.5× |
-| Gridsearch | Linear | 10k | 11.8× | 14.9× | 10× | 11.8× |
-| Predict | Linear | 10k | 10.6× | 23.3× | 2.39× | 2.47× |
-| Confidence intervals | Linear | 100k | 5.97× | 21.9× | 15.1× | 32.9× |
-| Fit | Linear | 100k | 17.9× | 41.2× | 20.2× | 20.2× |
-| Gridsearch | Linear | 100k | 38.2× | 85× | 20.5× | 20.5× |
-| Predict | Linear | 100k | 15.3× | 44.9× | 17.4× | 17.9× |
-| Confidence intervals | Logistic | 100k | 5.31× | 19.6× | 15.1× | 32.9× |
-| Fit | Logistic | 100k | 12.9× | 36.7× | 18.3× | 18.3× |
-| Gridsearch | Logistic | 100k | 14.6× | 44.5× | 18.1× | 18.9× |
-| Predict | Logistic | 100k | 14.1× | 41.1× | 17.4× | 17.9× |
-| Confidence intervals | Poisson | 100k | 5.78× | 21.4× | 15.1× | 32.9× |
-| Fit | Poisson | 100k | 14.5× | 48.5× | 19× | 19× |
-| Gridsearch | Poisson | 100k | 16× | 52.2× | 17.7× | 19.3× |
-| Predict | Poisson | 100k | 14.8× | 42.7× | 16.6× | 17× |
+| Confidence intervals | Linear | 10k | 3.827× | 11.958× | 1.783× | 4.844× |
+| Fit | Linear | 10k | 5.73× | 7.293× | 9.93× | 13.521× |
+| Gridsearch | Linear | 10k | 10.421× | 12.948× | 9.999× | 11.762× |
+| Predict | Linear | 10k | 12.198× | 20.676× | 2.394× | 2.472× |
+| Confidence intervals | Linear | 100k | 8.868× | 30.641× | 15.107× | 32.923× |
+| Fit | Linear | 100k | 15.285× | 38.444× | 20.152× | 20.152× |
+| Gridsearch | Linear | 100k | 31.965× | 72.347× | 20.485× | 20.481× |
+| Predict | Linear | 100k | 18.326× | 41.194× | 17.377× | 17.858× |
+| Confidence intervals | Logistic | 100k | 8.969× | 27.012× | 15.107× | 32.923× |
+| Fit | Logistic | 100k | 10.563× | 32.289× | 18.287× | 18.285× |
+| Gridsearch | Logistic | 100k | 12.338× | 37.81× | 18.053× | 18.913× |
+| Predict | Logistic | 100k | 18.004× | 36.372× | 17.377× | 17.858× |
+| Confidence intervals | Poisson | 100k | 10.068× | 31.144× | 15.107× | 32.923× |
+| Fit | Poisson | 100k | 11.048× | 42.286× | 18.989× | 18.987× |
+| Gridsearch | Poisson | 100k | 12.465× | 44.427× | 17.717× | 19.293× |
+| Predict | Poisson | 100k | 19.424× | 40.483× | 16.605× | 17.041× |
 
 History: `benchmarks.csv`, one row per scenario x op per
 merge.
