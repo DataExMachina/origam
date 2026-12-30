@@ -920,9 +920,23 @@ class GAM(Core, MetaTermMixin):
         return self.terms.build_columns(X, term=term)
 
     def _term_design(self, X, term=-1):
-        """The design of the model, or of one term, evaluated on the fly."""
-        terms = self.terms if term == -1 else [self.terms[term]]
-        return Design(terms, X, store=False)
+        """The design of the model, or of one term, evaluated on the fly.
+
+        Only the basis values depend on X. The rest costs far more than the
+        values of a few rows: it is kept as long as the coefficients.
+        """
+        if self.__dict__.get("_designs_", (None,))[0] is not self.coef_:
+            self._designs_ = (self.coef_, {})
+        designs = self._designs_[1]
+        if term not in designs:
+            terms = self.terms if term == -1 else [self.terms[term]]
+            # copies: set_params may change a term before the next fit
+            designs[term] = Design(deepcopy(list(terms)), X[:0], store=False)
+        return designs[term].on(X)
+
+    def __getstate__(self):
+        # _designs_ is rebuilt by the first prediction
+        return {k: v for k, v in self.__dict__.items() if k != "_designs_"}
 
     def _design(self, X, chunk_size=None):
         """The structured model matrix of X (origam/_design.py).
