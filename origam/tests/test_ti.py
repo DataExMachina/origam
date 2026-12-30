@@ -116,6 +116,30 @@ def test_ti_rejects_constraints():
         LinearGAM(s(0) + s(1) + ti(0, 1, constraints="monotonic_inc")).fit(X, y)
 
 
+def test_ti_next_to_a_constrained_spline():
+    """The constraint of s(0) says nothing about ti(0, 1), but the fit raised
+    IndexError. s(0) increases on its own here: the constraint changes nothing."""
+    X, _, _, f2, g = _fixture(600)
+    y = 4 * X[:, 0] + f2 + g + np.random.default_rng(1).normal(0, 0.1, 600)
+    free, tied = (
+        LinearGAM(s(0, constraints=c) + s(1) + ti(0, 1)).fit(X, y)
+        for c in (None, "monotonic_inc")
+    )
+    np.testing.assert_allclose(tied.predict(X), free.predict(X), rtol=1e-6)
+
+
+@pytest.mark.parametrize("constraint", ["monotonic_inc", "concave"])
+def test_a_constraint_holds_next_to_ti(constraint):
+    """The data go the other way: decreasing, and convex."""
+    X, *_ = _fixture(600)
+    y = (1 - X[:, 0]) ** 2 + X[:, 1] + X[:, 0] * X[:, 1]
+    gam = LinearGAM(s(0, constraints=constraint) + s(1) + ti(0, 1)).fit(X, y)
+    grid = np.column_stack([np.linspace(0, 1, 200), np.full(200, 0.5)])
+    effect = gam.partial_dependence(0, grid)
+    order, sign = {"monotonic_inc": (1, 1), "concave": (2, -1)}[constraint]
+    assert (sign * np.diff(effect, order)).min() > -1e-6
+
+
 def test_range_q_does_not_depend_on_which_lambda_ran_first():
     """ADR-010: the gridsearch compiles once and _range_Q_ stays cached
     from whichever candidate ran first, while a plain refit recomputes

@@ -744,6 +744,9 @@ class LinearTerm(Term):
         Strength of smoothing penalty. Must be a positive float.
         Larger values enforce stronger smoothing.
 
+        It is a ridge on the slope per standard deviation of the feature: the
+        unit of the feature plays no part.
+
         If single value is passed, it will be repeated for every penalty.
 
         If iterable is passed, the length of `lam` must be equal to the
@@ -830,10 +833,28 @@ class LinearTerm(Term):
                 f"term requires feature {self.feature}, but X has only {X.shape[1]} dimensions"
             )
 
-        self.edge_knots_ = gen_edge_knots(
-            dense_col(X[:, self.feature]), self.dtype, verbose=verbose
-        )
+        x = dense_col(X[:, self.feature])
+        self.edge_knots_ = gen_edge_knots(x, self.dtype, verbose=verbose)
+        self.variance_ = 1.0
+        if np.ptp(x) > 0:
+            self.variance_ = float(np.var(x))
+            if self.variance_ < 1e-12 * np.mean(x) ** 2:
+                warnings.warn(
+                    f"feature {self.feature} varies by less than a millionth of "
+                    "its mean: its slope is imprecise. Subtract the mean first.",
+                    stacklevel=2,
+                )
         return self
+
+    def build_penalties(self, verbose=False):
+        """The penalty of the term, on the slope per standard deviation.
+
+        On the raw slope, the same lam would leave a feature in bytes alone
+        and flatten a rate.
+        """
+        return super().build_penalties(verbose=verbose) * getattr(
+            self, "variance_", 1.0
+        )
 
     def build_columns(self, X, verbose=False):
         """Construct the model matrix columns for the term.
@@ -2747,6 +2768,13 @@ class TiTerm(TensorTerm):
         P = sp.sparse.csc_array(super().build_penalties())
         K = self._kron_range_Q()
         return sp.sparse.csc_array(K.T.dot(P).dot(K))
+
+    def build_constraints(self, coef, constraint_lam, constraint_l2):
+        """Nothing: compile() refuses a constraint on a ti() term.
+
+        The model still asks for this matrix when another term has one.
+        """
+        return sp.sparse.csc_array((self.n_coefs, self.n_coefs))
 
 
 def ti(*args, **kwargs):

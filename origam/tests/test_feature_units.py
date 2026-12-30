@@ -1,12 +1,15 @@
-"""A linear feature may come in any unit: bytes, euros, a year, a timestamp.
+"""A linear feature may come in any unit: bytes, euros, a rate, a timestamp.
 
 The solver zeroes the directions it takes for singular. It used to judge them
 on the raw columns: next to a feature in bytes, the intercept looked singular
 and was dropped without a word (an R2 of -15 instead of 0.79 below).
 """
 
+import warnings
+
 import numpy as np
 import pytest
+from scipy import stats
 
 from origam import GammaGAM, LinearGAM, LogisticGAM, PoissonGAM, f, l, s
 
@@ -23,7 +26,7 @@ def respond(family, rng, eta):
     return eta + rng.normal(scale=0.3, size=N)
 
 
-@pytest.mark.parametrize("unit", [1e9, 1e18])
+@pytest.mark.parametrize("unit", [1e-9, 1e-3, 1e9, 1e18])
 @pytest.mark.parametrize("family", [LinearGAM, LogisticGAM, PoissonGAM, GammaGAM])
 def test_the_unit_of_a_linear_feature_changes_nothing(family, unit):
     rng = np.random.default_rng(4)
@@ -31,10 +34,10 @@ def test_the_unit_of_a_linear_feature_changes_nothing(family, unit):
     y = respond(family, rng, 0.6 * x + np.sin(6 * u) + 0.2 * k)
 
     def fit(x):
-        # lam=0: the penalty of l() is the only thing that has a unit
-        terms = l(0, lam=0) + s(1, n_splines=8) + f(2)
+        terms = l(0) + s(1, n_splines=8) + f(2)
         X = np.column_stack([x, u, k])
-        gam = family(terms).fit(X, y)
+        # tol: the stopping rule still looks at the raw coefficients
+        gam = family(terms, tol=1e-8).fit(X, y)
         return gam, gam.predict_mu(X), gam.confidence_intervals(X)
 
     gam, mu, ci = fit(x)
@@ -47,20 +50,75 @@ def test_the_unit_of_a_linear_feature_changes_nothing(family, unit):
     np.testing.assert_allclose(
         scaled.statistics_["p_values"], gam.statistics_["p_values"], atol=1e-6
     )
+    if family is LinearGAM:
+        np.testing.assert_allclose(
+            scaled.statistics_["REML"], gam.statistics_["REML"], rtol=1e-6
+        )
 
 
+@pytest.mark.parametrize("lam", [0, 0.6, 150])
 @pytest.mark.parametrize(
     "low, width",
-    [(0, 1e9), (1e8, 1e8), (1.7e9, 3.15e7), (1.7e18, 3.15e16)],
-    ids=["bytes", "revenue", "unix seconds", "unix nanoseconds"],
+    [
+        (0, 1e9),
+        (1e8, 1e8),
+        (1.7e9, 3.15e7),
+        (1.7e18, 3.15e16),
+        (1.7e9, 86400),
+        (0, 0.01),
+        (0, 1e-6),
+        (46.2, 1e-3),
+    ],
+    ids=[
+        "bytes",
+        "revenue",
+        "unix seconds",
+        "unix nanoseconds",
+        "a day of unix seconds",
+        "a rate",
+        "a millionth",
+        "a latitude",
+    ],
 )
-def test_linear_term_is_the_least_squares_line(low, width):
+def test_linear_term_is_the_least_squares_line(low, width, lam):
+    """lam is a ridge on the slope per standard deviation: whatever the unit
+    and the origin, it shrinks the slope of least squares by N / (N + lam)."""
     rng = np.random.default_rng(1)
     z = rng.uniform(size=N)
     y = 5 + 2 * z + rng.normal(scale=0.3, size=N)
     line = np.polynomial.Polynomial.fit(z, y, 1)(z)
+    expected = y.mean() + N / (N + lam) * (line - y.mean())
     X = (low + width * z)[:, None]
-    np.testing.assert_allclose(LinearGAM(l(0)).fit(X, y).predict(X), line, atol=1e-4)
+    gam = LinearGAM(l(0, lam=lam)).fit(X, y)
+    np.testing.assert_allclose(gam.predict(X), expected, atol=1e-4)
+
+
+@pytest.mark.parametrize(
+    "low, width", [(0, 1), (0, 1e-6), (2000, 19), (1.7e9, 86400), (1.7e9, 21600)]
+)
+def test_p_value_of_a_slope_is_the_exact_t_test(low, width):
+    """Next to the intercept, 1e-11 of six hours of unix seconds is left. An
+    exact confound leaves less than 1e-14: the slope is still testable."""
+    rng = np.random.default_rng(1)
+    z = rng.uniform(size=N)
+    y = 0.2 * z + rng.normal(size=N)
+    gam = LinearGAM(l(0, lam=0)).fit((low + width * z)[:, None], y)
+    exact = stats.linregress(z, y).pvalue
+    # double precision leaves two or three digits of the p-value on six hours
+    np.testing.assert_allclose(gam.statistics_["p_values"][0], exact, rtol=0.02)
+
+
+def test_a_feature_that_hardly_varies_warns():
+    """Ten minutes of unix seconds: double precision cannot tell the slope
+    from the intercept. A constant feature has no slope to lose."""
+    rng = np.random.default_rng(1)
+    z = rng.uniform(size=N)
+    y = 2 * z + rng.normal(scale=0.3, size=N)
+    with pytest.warns(UserWarning, match="Subtract the mean"):
+        LinearGAM(l(0)).fit((1.7e9 + 600 * z)[:, None], y)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        LinearGAM(l(0) + s(1)).fit(np.column_stack([np.full(N, 1.7e9), z]), y)
 
 
 def test_glm_starts_with_two_equal_timestamps():

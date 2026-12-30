@@ -77,6 +77,16 @@ def test_compare_accepts_the_same_non_finite_values(tmp_path):
     assert differential.compare(str(ref), str(new)) is False
 
 
+def test_compare_counts_the_fits_that_raise_on_both_sides(tmp_path, capsys):
+    """The same error on both sides is no difference, but nothing was compared:
+    11 of the 300 models raised IndexError without anyone seeing it."""
+    ref, new = tmp_path / "ref.npz", tmp_path / "new.npz"
+    for path in (ref, new):
+        np.savez(path, **{"1/search:error": np.array("IndexError")})
+    assert differential.compare(str(ref), str(new)) is False
+    assert "1 fit(s) raise on both sides: IndexError 1" in capsys.readouterr().out
+
+
 def test_compare_reports_an_unknown_output_without_raising(tmp_path, capsys):
     """An output with no tolerance entry is reported as a failure with
     its name - never a TypeError from judging against a None
@@ -342,6 +352,27 @@ def test_benchmark_table(tmp_path):
     # every cell is pyGAM / origam: time 2.0/0.5 = 4x (NumPy), 2.0/0.25 =
     # 8x (C); memory 100/50 = 2x (NumPy), 100/20 = 5x (C)
     assert "| Fit | Linear | 10k | 4\u00d7 | 8\u00d7 | 2\u00d7 | 5\u00d7 |" in table
+
+
+def test_benchmark_table_is_the_median_of_the_last_merges(tmp_path):
+    """The runner's CPU changes from one merge to the next: the same code went
+    from 35x to 48x. A row without a NumPy time (the first merges) is left out."""
+    from compare_pygam import MERGES, append_csv, benchmarks_table, write_csv
+
+    def side(time_s):
+        return {"linear_8x20_n1e4": {"fit": {"time_s": time_s, "peak_mem_mb": 10.0}}}
+
+    out = tmp_path / "benchmarks.csv"
+    write_csv(out, "2026-12-01", "too_old", side(9000.0), side(1.0), side(1.0))
+    speedups = [35.0, 36.0, 37.0, 48.0, 90.0]
+    for i in range(MERGES):
+        ratio = speedups[i % len(speedups)]
+        append_csv(out, "2026-12-28", f"{i:07d}", side(ratio), side(2.0), side(1.0))
+    with open(out, "a") as fh:
+        fh.write("2026-12-29,partial,linear_8x20_n1e4,fit,500.0,,1.0,500,,10.0,,10.0\n")
+
+    table = benchmarks_table(out, operation="fit")
+    assert "| Linear | 10k | 18\u00d7 | 37\u00d7 | 1\u00d7 | 1\u00d7 |" in table
 
 
 def test_benchmarks_table_filters_operation(tmp_path):

@@ -79,13 +79,34 @@ def test_load_malformed_meta_raises_value_error(tmp_path):
         {"term_knots": "not-a-list"},  # non-iterable knots
     ]:
         path = _save_with_meta(gam, override, tmp_path)
-        with pytest.raises(ValueError, match="not a valid pyGAM archive"):
+        with pytest.raises(ValueError, match="not a valid origam archive"):
             GAM.load(path)
 
     # structurally present but inconsistent values fail closed as well
     path = _save_with_meta(gam, {"classes_": 5}, tmp_path)
     with pytest.raises(ValueError, match="inconsistent"):
         GAM.load(path)
+
+
+def test_load_tells_a_missing_file_from_a_damaged_one(tmp_path):
+    """Both came out as "not a valid archive", and an empty file as EOFError."""
+    path = tmp_path / "model.npz"
+    with pytest.raises(FileNotFoundError):
+        LinearGAM.load(path)
+
+    X, y = _data()
+    LinearGAM(s(0)).fit(X, y).save(path)
+    saved = path.read_bytes()
+    for damaged in (b"", b"not an archive", saved[: len(saved) // 2]):
+        path.write_bytes(damaged)
+        with pytest.raises(ValueError, match="not a valid origam archive"):
+            LinearGAM.load(path)
+
+
+def test_unknown_objective_is_named():
+    X, y = _data()
+    with pytest.raises(ValueError, match="objective must be in .* found REML"):
+        LinearGAM(s(0)).gridsearch(X, y, objective="REML", progress=False)
 
 
 def test_set_params_terms_then_clone_no_keyerror():

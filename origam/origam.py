@@ -1,4 +1,4 @@
-"""pyGAM Model Clases"""
+"""origam model classes"""
 
 import html
 import importlib.metadata
@@ -411,7 +411,7 @@ class GAM(Core, MetaTermMixin):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -988,6 +988,25 @@ class GAM(Core, MetaTermMixin):
 
         raise NotPositiveDefiniteError("Matrix is not positive \ndefinite.")
 
+    def _ridge(self):
+        """What the ridge on the normal equations weighs on each coefficient.
+
+        A slope counts per standard deviation, like in its penalty. Next to a
+        linear term, the intercept hardly counts: it is the value at zero, as
+        large as the slope times the mean, and a ridge on it drags the slope of
+        a timestamp to zero.
+        """
+        linear = any(isinstance(t, LinearTerm) for t in self.terms)
+        return np.concatenate(
+            [
+                np.full(
+                    t.n_coefs,
+                    EPS if linear and t.isintercept else getattr(t, "variance_", 1.0),
+                )
+                for t in self.terms
+            ]
+        )
+
     def _P(self):
         """
         Builds the GAM block-diagonal penalty matrix in quadratic form
@@ -1492,9 +1511,9 @@ class GAM(Core, MetaTermMixin):
         estimable; _compute_p_value excludes them from the Wald score
         and reference df.
 
-        Tolerance 1e-10 on the equilibrated (correlation-scale)
-        residual spectrum, i.e. rounding: an exact confound lands at
-        ~1e-16. A direction that the other terms merely predict well
+        Tolerance 1e-12 on the equilibrated (correlation-scale)
+        residual spectrum, i.e. rounding: an exact confound lands
+        below 1e-14. A direction that the other terms merely predict well
         stays testable - its variance already says how little the data
         know about it. The spectra are read off the inverse of
         the R factor itself, never off a pseudo-inverse of N_rr: near
@@ -1521,7 +1540,7 @@ class GAM(Core, MetaTermMixin):
                 bases.append(None)
                 continue
             U, sv, _ = np.linalg.svd(K[start:stop], full_matrices=False)
-            Z = U[:, sv**-2.0 <= 1e-10]
+            Z = U[:, sv**-2.0 <= 1e-12]
             if not Z.shape[1]:
                 bases.append(None)
                 continue
@@ -1576,7 +1595,7 @@ class GAM(Core, MetaTermMixin):
         )
 
         P = self._P()
-        S = sp.sparse.diags(np.ones(m) * np.sqrt(EPS))  # improve condition
+        S = sp.sparse.diags(self._ridge() * np.sqrt(EPS))  # improve condition
         # S += self._H # add any user-chosen minimum penalty to the diagonal
 
         # if we don't have any constraints, the penalty-side cholesky is
@@ -2452,12 +2471,14 @@ class GAM(Core, MetaTermMixin):
         beta_P_beta = float(coef @ (Pd @ coef))
 
         A = N + Pd
-        p_vals = np.linalg.eigvalsh(Pd)
-        p_max = p_vals.max()
-        if p_max > 0:
-            Lam = p_vals[p_vals > 1e-10 * p_max]
-        else:
-            Lam = p_vals[:0]  # exactly unpenalized: no Occam term
+        # term by term: the penalty of l() is in the unit of its feature, and a
+        # cutoff relative to the largest of all would drop the other terms
+        ends = np.cumsum([t.n_coefs for t in self.terms])
+        spectra = [
+            np.linalg.eigvalsh(Pd[start:end, start:end])
+            for start, end in zip([0, *ends], ends, strict=False)
+        ]
+        Lam = np.concatenate([v[v > 1e-10 * v.max(initial=0.0)] for v in spectra])
 
         # a singular A has no determinant, only rounding noise of either sign:
         # decide on the condition number of the unit-diagonal matrix
@@ -3519,15 +3540,14 @@ class GAM(Core, MetaTermMixin):
         # validate objective
         if objective not in ["auto", "GCV", "UBRE", "AIC", "AICc"]:
             raise ValueError(
-                "objective mut be in "
-                f"['auto', 'GCV', 'UBRE', 'AIC', 'AICc'], '\
-                             'but found objective = {objective}"
+                "objective must be in ['auto', 'GCV', 'UBRE', 'AIC', 'AICc'], "
+                f"but found {objective}"
             )
 
         # check objective
         if self.distribution._known_scale:
             if objective == "GCV":
-                raise ValueError("GCV should be used for models withunknown scale")
+                raise ValueError("GCV should be used for models with unknown scale")
             if objective == "auto":
                 objective = "UBRE"
 
@@ -4160,23 +4180,33 @@ class GAM(Core, MetaTermMixin):
         Raises
         ------
         ValueError
-            if the file is not a pyGAM archive, or was saved from a
+            if the file is not an origam archive, or was saved from a
             different model class than the one load was called on
+        OSError
+            if the file cannot be read, e.g. FileNotFoundError
         """
-        try:
-            with np.load(path, allow_pickle=False) as data:
-                meta = json.loads(str(data["meta"]))
-                coef_ = data["coef_"]
-                stats_arrays = {
-                    "edof_per_coef": data["stat__edof_per_coef"],
-                    "cov": data["stat__cov"],
-                    "se": data["stat__se"],
-                }
-        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
-            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+        with open(path, "rb") as fh:  # a missing file raises FileNotFoundError
+            try:
+                with np.load(fh, allow_pickle=False) as data:
+                    meta = json.loads(str(data["meta"]))
+                    coef_ = data["coef_"]
+                    stats_arrays = {
+                        "edof_per_coef": data["stat__edof_per_coef"],
+                        "cov": data["stat__cov"],
+                        "se": data["stat__se"],
+                    }
+            except (
+                OSError,
+                EOFError,
+                ValueError,
+                KeyError,
+                TypeError,
+                zipfile.BadZipFile,
+            ) as error:
+                raise ValueError(f"{path} is not a valid origam archive") from error
 
         if not isinstance(meta, dict):
-            raise ValueError(f"{path} is not a valid pyGAM archive")
+            raise ValueError(f"{path} is not a valid origam archive")
         try:
             class_name = meta["class"]
             classes_meta = meta["classes_"]
@@ -4186,9 +4216,9 @@ class GAM(Core, MetaTermMixin):
             statistics_meta = meta["statistics"]
             params = meta["params"]
         except (KeyError, TypeError) as error:
-            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+            raise ValueError(f"{path} is not a valid origam archive") from error
         if not isinstance(class_name, str) or not isinstance(statistics_meta, dict):
-            raise ValueError(f"{path} is not a valid pyGAM archive")
+            raise ValueError(f"{path} is not a valid origam archive")
 
         if cls is not GAM:
             if class_name != cls.__name__:
@@ -4230,7 +4260,7 @@ class GAM(Core, MetaTermMixin):
             gam.link = link
             gam._validate_params()
         except (KeyError, TypeError, ValueError, RecursionError) as error:
-            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+            raise ValueError(f"{path} is not a valid origam archive") from error
 
         if coef_.ndim != 1 or len(coef_) != gam.terms.n_coefs:
             raise ValueError(
@@ -4442,7 +4472,7 @@ class LinearGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -4876,7 +4906,7 @@ class LogisticGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -5135,7 +5165,7 @@ class PoissonGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -5879,7 +5909,7 @@ class GammaGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -5998,7 +6028,7 @@ class InvGaussGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -6127,7 +6157,7 @@ class ExpectileGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
