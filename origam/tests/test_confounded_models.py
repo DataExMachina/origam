@@ -29,7 +29,7 @@ def exact_confounds(gam, X):
         fitted = np.linalg.lstsq(A[:, rest], A[:, own], rcond=1e-9)[0]
         residual = A[:, own] - A[:, rest] @ fitted
         ev, U = np.linalg.eigh(residual.T @ residual)
-        Z = U[:, ev <= 0.08]
+        Z = U[:, ev <= 1e-10]
         bases.append(np.linalg.qr(Z / d[own, None])[0] if Z.shape[1] else None)
     return bases
 
