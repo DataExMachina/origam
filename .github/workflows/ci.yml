@@ -15,10 +15,9 @@ on:
       - "CHANGELOG.md"
   pull_request:
     branches: [ "main" ]
-    paths-ignore:
-      - "docs/**"
-      - "README.md"
-      - "CHANGELOG.md"
+    # no paths-ignore here: on this repository GitHub applied the PR
+    # evaluation over-broadly and skipped CI on code PRs too (PR #53 ran
+    # zero checks). The waste on docs-only PRs is cheaper than a blind CI.
 
 permissions:
   contents: read

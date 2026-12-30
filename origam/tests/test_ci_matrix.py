@@ -57,21 +57,25 @@ def test_platform_matrix():
 
 def test_docs_only_pushes_skip_ci_and_benchmarks():
     """Merging a bot benchmark PR pushes docs-only changes to main; a
-    docs-only change must not re-run the CI matrix or the benchmark
-    measurement, or every data merge would trigger the next one (the
-    infinite loop observed across #38/#42/#43). Both workflows declare
-    the same paths-ignore so docs-only pushes run neither."""
+    docs-only change must not re-run the benchmark measurement, or every
+    data merge would trigger the next one (the infinite loop observed
+    across #38/#42/#43). The benchmarks workflow declares the
+    paths-ignore so a docs-only push measures nothing. The CI's push
+    trigger carries the same skip; its pull_request trigger deliberately
+    does NOT - GitHub applied the PR paths evaluation over-broadly and
+    skipped CI on code PRs too (PR #53 ran zero checks)."""
     ignore = {"docs/**", "README.md", "CHANGELOG.md"}
-    for name in ("ci.yml", "benchmarks.yml"):
-        workflow = _load_workflow(
-            Path(__file__).resolve().parents[2] / ".github" / "workflows" / name
-        )
-        on = workflow.get("on", workflow.get(True))
-        for event in ("push", "pull_request"):
-            if event in on:
-                assert set(on[event].get("paths-ignore", [])) == ignore, (
-                    f"{name}: {event} paths-ignore drifted"
-                )
+    ci = _load_workflow(
+        Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    )
+    on_ci = ci.get("on", ci.get(True))
+    assert set(on_ci["push"].get("paths-ignore", [])) == ignore
+    assert "paths-ignore" not in on_ci["pull_request"]
+    benchmarks = _load_workflow(
+        Path(__file__).resolve().parents[2] / ".github" / "workflows" / "benchmarks.yml"
+    )
+    on_bench = benchmarks.get("on", benchmarks.get(True))
+    assert set(on_bench["push"].get("paths-ignore", [])) == ignore
 
 
 def test_wheel_matrix():
