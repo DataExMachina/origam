@@ -61,8 +61,6 @@ def test_docs_only_pushes_skip_ci_and_benchmarks():
     measurement, or every data merge would trigger the next one (the
     infinite loop observed across #38/#42/#43). Both workflows declare
     the same paths-ignore so docs-only pushes run neither."""
-    import yaml
-
     ignore = {"docs/**", "README.md", "CHANGELOG.md"}
     for name in ("ci.yml", "benchmarks.yml"):
         workflow = _load_workflow(
