@@ -122,3 +122,6 @@ predict.
 gam.save("model.npz")            # pickle-free npz archive
 gam2 = LinearGAM.load("model.npz")
 ```
+
+Every class, term and method above is documented exhaustively in the
+[API reference](api.md).
