@@ -1,30 +1,62 @@
 # origam
 
-Generalized Additive Models in Python.
+**Generalized Additive Models in Python — the flexibility of machine
+learning with the interpretability of a straight line.**
 
-**origam is a modern Python implementation of Generalized Additive Models**,
-focused on interpretability, statistical rigor and computational efficiency —
-flexible non-linear modeling for regression, classification, and statistical
-analysis. The API is designed for users of `scikit-learn` or `scipy`.
+Most models make you choose. Linear and logistic regression are
+transparent, but they assume every effect is a straight line. Gradient
+boosting and neural networks capture the curves, but hand you a black
+box. A **Generalized Additive Model (GAM)** refuses the trade-off: it
+learns a smooth, possibly non-linear effect for *each* feature and adds
+them up — so you get the accuracy that comes from letting the data pick
+the shape, and you keep one readable curve per predictor.
 
-It carries the [pyGAM](https://github.com/dswah/pyGAM) codebase forward with
-a reworked solver, statistics and API — see
-[Project history](https://github.com/DataExMachina/origam#project-history) in
-the README and the
-[changelog](https://github.com/DataExMachina/origam/blob/main/CHANGELOG.md)
-for what changed. The measured performance: the README's
-[Performance](https://github.com/DataExMachina/origam#performance) section
-and the [benchmarks report](benchmarks.md).
+![Linear model vs GAM on the same data](figures/linear_vs_gam.png)
+
+*The same data, two models. A straight line bends nowhere and explains a
+quarter of the variation; the GAM recovers the true effect almost
+perfectly — and you can still point at exactly what it learned.*
+
+origam is a modern implementation focused on interpretability,
+statistical rigor and computational efficiency, with an API built for
+users of [`scikit-learn`](https://scikit-learn.org) or
+[`scipy`](https://scipy.org). It carries the
+[pyGAM](https://github.com/dswah/pyGAM) codebase forward with a reworked
+solver, statistics and API (see
+[Project history](https://github.com/DataExMachina/origam#project-history)),
+and is benchmarked against pyGAM on every merge — often **an order of
+magnitude faster and leaner** on the measured workloads, and more on the
+large fits ([details](benchmarks.md)).
+
+```python
+import numpy as np
+from origam import LinearGAM, s
+
+rng = np.random.default_rng(0)
+X = np.linspace(0, 5, 100).reshape(-1, 1)
+y = np.sin(X[:, 0]) + rng.normal(scale=0.2, size=100)
+
+gam = LinearGAM(s(0, n_splines=20)).fit(X, y)   # one smooth term
+y_pred = gam.predict(np.linspace(0, 5, 200).reshape(-1, 1))
+```
+
+With no hint about the sine's shape, the fit recovered it — that curve
+is the learned smooth term, read straight off the model.
+
+![Basic GAM regression — the data and the learned smooth](figures/basic_gam_fit.png)
+
+**New here?** The [Why GAMs?](why-gams.md) page makes the full case in
+five minutes. Ready to build? Jump to the
+[quick-start notebook](notebooks/quick_start.ipynb) or the
+[worked examples](examples.md).
 
 ## What is a Generalized Additive Model?
 
-A Generalized Additive Model (GAM) is a statistical model that captures
-potentially non-linear relationships between input features and an outcome,
-while remaining interpretable.
-
-Unlike traditional linear models, GAMs don't assume that each feature has a
-linear effect. Instead, they learn smooth functions for individual features.
-A simplified standard representation:
+A GAM captures potentially non-linear relationships between input
+features and an outcome while staying interpretable. Unlike a linear
+model, it does not assume each feature has a straight-line effect;
+instead it learns a smooth function for each one. A simplified standard
+form:
 
 $$Y \mid X \sim F(\mu(X), \varphi)$$
 
@@ -38,20 +70,9 @@ Where:
 - $g$ is a link function relating the expected outcome to the predictors.
 - $f_j$ are feature functions describing each feature's effect.
 
-This is the simplest standard GAM shape: origam also supports **linear
-terms**, **factor terms**, **tensor interactions** (`te()`, `ti()`) and
-**offsets** alongside the univariate smooths. The $f_j$ are typically
-represented using penalized B-splines, allowing the model to automatically
-capture non-linear relationships without requiring manual feature
-transformations. Each term's smoothness can be estimated from the data via
-GCV/UBRE gridsearch, and terms can carry shape constraints (monotonicity,
-concavity).
-
-### How does it work?
-
-Each feature contributes to the model through its own learned smooth
-function. These contributions are then added together to produce the model
-prediction.
+Each feature contributes through its own learned function; the
+contributions are summed into an additive predictor, passed through the
+link function, and turned into a prediction:
 
 ```text
               input features
@@ -67,65 +88,50 @@ prediction.
               prediction
 ```
 
-### Why use GAMs?
+Because the effects stay separate and additive, you can plot $f_j$ for
+any feature and read exactly how the model uses it — the partial
+dependence. origam builds these functions from **penalized B-splines**;
+each term's smoothness is estimated from the data (GCV/UBRE gridsearch,
+or REML / Fellner-Schall), and terms can carry shape constraints such as
+monotonicity or concavity. Beyond univariate smooths it also supports
+**linear terms**, **factor terms**, **tensor interactions** (`te()`,
+`ti()`) and **offsets**.
 
-- **Model non-linearity:** capture complex relationships without manually
-  engineering transformations.
-- **Stay interpretable:** understand how individual features influence
-  predictions through their estimated effects.
-- **Control complexity:** smoothing penalties help prevent overfitting.
-- **Statistical flexibility:** support different response distributions and
-  link functions.
-- **Balance performance and transparency:** offer a practical middle ground
-  between simple linear models and complex black-box models.
+## Why GAMs?
 
-GAMs are particularly useful when predictive performance matters, but
-understanding why a model makes a prediction is equally important.
+- **Model non-linearity** without hand-engineering transformations — the
+  data chooses the shape.
+- **Stay interpretable**: every feature's effect is a curve you can plot
+  and explain to a stakeholder, a regulator, or yourself.
+- **Quantify uncertainty** with confidence and prediction intervals, not
+  just a point estimate.
+- **Control complexity** through smoothing penalties that resist
+  overfitting.
+- **Fit the right response** with a range of distributions and links —
+  Gaussian, binomial, Poisson, Gamma, Tweedie and more.
+
+GAMs are the practical middle ground between a model that is too simple
+to be accurate and one too opaque to trust. → **[The full case for
+GAMs](why-gams.md)**.
 
 ## Why origam?
 
-Key capabilities include:
-
-- **Multiple model families:** Gaussian, logistic and Poisson among
+- **Many model families:** Gaussian, logistic and Poisson among
   others — Gamma, inverse Gaussian, Student-t, Tweedie, quantile,
-  expectile, negative binomial and zero-inflated Poisson too (see
+  expectile, negative binomial and zero-inflated Poisson (see
   [Usage](usage.md)).
-- **Smooth terms:** model non-linear relationships using penalized
-  B-splines.
-- **Factor terms:** handle categorical predictors.
-- **Tensor interactions:** model interactions between multiple features
-  with `te()` and `ti()`.
-- **Offsets:** support standard GLM offset terms.
-- **Statistical inference:** model statistics, confidence intervals and
-  smoothing parameter estimation.
-- **Scikit-learn compatibility:** integrate with `clone()`, `GridSearchCV`
-  and sklearn workflows.
-- **Efficient computation:** optimized numerical routines for fitting,
-  prediction and statistical calculations.
-
-## Quick start
-
-```python
-import numpy as np
-from origam import LinearGAM, s
-
-rng = np.random.default_rng(0)
-X = np.linspace(0, 5, 100).reshape(-1, 1)
-y = np.sin(X[:, 0]) + rng.normal(scale=0.2, size=100)
-
-gam = LinearGAM(s(0, n_splines=20)).fit(X, y)
-
-y_pred = gam.predict(np.linspace(0, 5, 200).reshape(-1, 1))
-```
-
-The model automatically learns a smooth non-linear relationship between the
-input feature and the target: with no hint about the sine's shape, the fit
-recovered it. That curve is the estimated first smooth term, f₁.
-
-![Basic GAM regression — the data and the learned smooth](figures/basic_gam_fit.png)
-
-The full walk-through lives in the
-[quick-start notebook](notebooks/quick_start.ipynb).
+- **Rich terms:** penalized B-spline smooths, linear and factor terms,
+  tensor interactions with `te()`/`ti()`, GLM offsets, and per-level
+  `by=` smooths.
+- **Shape constraints:** monotonic, concave and convex effects when the
+  science demands them.
+- **Statistical inference:** model statistics, confidence and prediction
+  intervals, and automatic smoothing-parameter estimation.
+- **scikit-learn compatible:** works with `clone()`, `GridSearchCV` and
+  the usual pipelines.
+- **Fast and lean:** optimized C kernels (with pure-NumPy twins
+  everywhere else), benchmarked against pyGAM on every merge
+  ([Performance](benchmarks.md)).
 
 ## Installation
 
@@ -144,19 +150,26 @@ development, see
 
 ## Where to go next
 
+- [Why GAMs?](why-gams.md) — the case for the model family, and when
+  *not* to reach for it
 - [Usage](usage.md) — the term API, the families, the fit statistics
 - [Quick start](notebooks/quick_start.ipynb) — the end-to-end walkthrough
 - [Examples](examples.md) — wage, credit-default and pollution-mortality
   models with graphs and model summaries
+- [Performance](benchmarks.md) — the measured speed and memory tables
 - [API reference](api.md) — every public class and function
 
-## References
+## Further reading
 
-The method's foundations: Wood (2006), *Generalized Additive Models:
-An Introduction with R*, and Eilers & Marx (1996), *Flexible Smoothing
-with B-splines and Penalties* — the P-splines behind every smooth
-term. The full list, each reference tied to the feature it backs, is
-on the [References](references.md) page.
+The foundations, with the full list on the [References](references.md)
+page:
+
+1. Simon N. Wood (2006). *Generalized Additive Models: An Introduction
+   with R* — the foundational text.
+2. Hastie & Tibshirani (1990). *Generalized Additive Models* — where the
+   framework began.
+3. Eilers & Marx (1996). *Flexible Smoothing with B-splines and
+   Penalties* — the P-splines origam's smooths build on.
 
 origam is a fork of [pyGAM](https://github.com/dswah/pyGAM): Daniel
 Servén, & Charlie Brummitt. (2018). *pyGAM: Generalized Additive Models

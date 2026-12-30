@@ -4,25 +4,23 @@ Invoked by benchmarks.yml at every merge to main: docs/benchmarks.csv
 gains one row per scenario x op comparing three sides - pyGAM, origam
 on the NumPy twins (ORIGAM_DISABLE_NATIVE=1, run in a fresh interpreter
 because the kernels are chosen at import time) and origam on the C
-kernels - docs/benchmarks.svg draws the last merge's origam-C/pyGAM
-and origam-NumPy/pyGAM ratios as a bar chart, and the delimited block
-in docs/benchmarks.md embeds it (the history lives in the CSV). The
-ratios measured on the ubuntu runners compare merges with each other,
-not with the macOS/Accelerate table in docs/benchmarks.md.
+kernels - and the delimited block in docs/benchmarks.md renders the
+last merge as a ratio table: origam-NumPy and origam-C speed-ups and
+memory savings against pyGAM (the history lives in the CSV). The ratios
+measured on the ubuntu runners compare merges with each other, not with
+absolute numbers on other hardware.
 """
 
 import argparse
 import csv
 import datetime
 import json
-import math
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from xml.sax.saxutils import escape
 
 COLUMNS = (
     "date",
@@ -69,11 +67,6 @@ V1_COLUMNS = (
     "ratio_mem",
 )
 OPS = ("fit", "gridsearch", "predict", "confidence_intervals")
-
-# the chart: hand-rolled SVG, a chart is not worth a dependency
-_BAR_H, _GROUP_GAP, _TOP = 18, 30, 56
-_X0, _X1, _TICKS = 170, 600, (1, 2, 5, 10, 20, 50)
-_C_COLOR, _NUMPY_COLOR, _TEXT = "#4472c4", "#ed7d31", "#24292f"
 
 
 def _ratio(a, b):
@@ -200,156 +193,29 @@ def append_csv(path, date, commit, pygam, numpy_k, origam):
         writer.writerows(_rows(date, commit, pygam, numpy_k, origam))
 
 
-def _x(v, log_min, log_max):
-    return _X0 + (math.log10(v) - log_min) / (log_max - log_min) * (_X1 - _X0)
-
-
-def write_svg(path, merges, kind="time"):
-    """The last merge's gap as a horizontal bar chart, log scale, bars
-    drawn from the pyGAM baseline at 1. The time kind draws origam-C
-    and origam-NumPy speedups; the memory kind draws how many times
-    pyGAM's peak memory exceeds each build's. Bars are annotated; a
-    merge without NumPy data draws no NumPy bars.
-    """
-    label, pygam, numpy_k = merges[-1]
-    if kind == "memory":
-        title = "pyGAM peak memory relative to origam"
-        legend_c, legend_numpy = "vs C kernels", "vs NumPy twins"
-    else:
-        title = "faster than pyGAM"
-        legend_c, legend_numpy = "origam-C/pyGAM", "origam-NumPy/pyGAM"
-    measured = [
-        r for side in (pygam, numpy_k) for r in side.values() if 0 < r < float("inf")
-    ]
-    log_min, log_max = math.log10(0.5), math.log10(max(measured, default=2) * 1.25)
-    base = _x(1.0, log_min, log_max)
-
-    def bar(y, ratio, color):
-        if not 0 < ratio < float("inf"):
-            return ""
-        x = _x(ratio, log_min, log_max)
-        return (
-            f'<rect x="{base:.1f}" y="{y}" width="{max(x - base, 2):.1f}" '
-            f'height="{_BAR_H}" fill="{color}"/>'
-            f'<text x="{x + 6:.1f}" y="{y + _BAR_H - 5}" font-size="12" '
-            f'fill="{_TEXT}">{ratio:.4g}\u00d7</text>'
-        )
-
-    legend = [
-        f'<rect x="{_X1 - 230}" y="20" width="12" height="12" fill="{_C_COLOR}"/>'
-        f'<text x="{_X1 - 212}" y="30" font-size="12" fill="{_TEXT}">'
-        f"{legend_c}</text>",
-        f'<rect x="{_X1 - 110}" y="20" width="12" height="12" fill="{_NUMPY_COLOR}"/>'
-        f'<text x="{_X1 - 92}" y="30" font-size="12" fill="{_TEXT}">'
-        f"{legend_numpy}</text>",
-    ]
-    rows = []
-    top = _TOP
-    for op in OPS:
-        rows.append(
-            f'<text x="{_X0 - 10}" y="{top + _BAR_H + 3}" font-size="12" '
-            f'text-anchor="end" fill="{_TEXT}">{op}</text>'
-        )
-        if op in pygam:
-            rows.append(bar(top, pygam[op], _C_COLOR))
-        top += _BAR_H
-        if op in numpy_k:
-            rows.append(bar(top, numpy_k[op], _NUMPY_COLOR))
-        top += _BAR_H + _GROUP_GAP
-    height = top - _GROUP_GAP + 30
-    ticks = [
-        f'<line x1="{_x(t, log_min, log_max):.1f}" y1="{_TOP - 10}" '
-        f'x2="{_x(t, log_min, log_max):.1f}" y2="{height - 24}" '
-        f'stroke="#d0d7de"/>'
-        f'<text x="{_x(t, log_min, log_max):.1f}" y="{height - 8}" font-size="11" '
-        f'text-anchor="middle" fill="{_TEXT}">{t}</text>'
-        for t in _TICKS
-        if log_min <= math.log10(t) <= log_max
-    ]
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{_X1 + 40}" '
-        f'height="{height}" viewBox="0 0 {_X1 + 40} {height}">'
-        f'<rect width="100%" height="100%" fill="#ffffff"/>'
-        f'<text x="10" y="26" font-size="13" fill="{_TEXT}">'
-        f"{title} (log scale), merge {escape(label)}</text>"
-        + "".join(legend)
-        + f'<line x1="{base:.1f}" y1="{_TOP - 10}" x2="{base:.1f}" '
-        f'y2="{height - 24}" stroke="{_TEXT}"/>'
-        f'<text x="{base:.1f}" y="{_TOP - 16}" font-size="11" '
-        f'text-anchor="middle" fill="{_TEXT}">pygam = 1</text>'
-        + "".join(ticks)
-        + "".join(rows)
-        + "</svg>\n"
-    )
-    path.write_text(svg, encoding="utf-8")
-
-
-def readme_block(merges, pygam_version, svg_ref, memory_svg_ref, table):
+def readme_block(merge_label, pygam_version, table):
     """The delimited benchmarks block in docs/benchmarks.md, owned and
-    regenerated by the bot: the two charts (time and memory) plus the
-    last merge's generated tables. The pyGAM version comes from the
-    imported package, so the report cannot drift from the benchmark
-    environment.
+    regenerated by the bot: the caveat line plus the last merge's ratio
+    table (origam-NumPy and origam-C speed-ups and memory savings against
+    pyGAM). The pyGAM version comes from the imported package, so the
+    report cannot drift from the benchmark environment.
     """
-    label = merges[-1][0]
     lines = [
         "<!-- benchmarks:start -->",
         "origam-C and origam-NumPy measured against pyGAM",
-        f"{pygam_version}, baseline 1.0, at merge {label}, on the ubuntu",
-        "runners (best of 3, `OPENBLAS_NUM_THREADS=1`): the ratios are",
-        "pyGAM's time (resp. peak memory) divided by origam's - above 1,",
-        "origam is faster (resp. leaner). Runner ratios compare merges",
-        "with each other.",
-        "",
-        "### Execution performance",
-        "",
-        f"![speedup]({svg_ref})",
+        f"{pygam_version}, baseline 1.0, at merge {merge_label}, on the",
+        "ubuntu runners (best of 3, `OPENBLAS_NUM_THREADS=1`): every cell",
+        "is pyGAM divided by origam - a speed-up above 1\u00d7 means origam is",
+        "faster, a memory saving above 1\u00d7 means origam is leaner. Runner",
+        "ratios compare merges with each other.",
         "",
         table,
-        "",
-        "### Peak memory",
-        "",
-        f"![memory]({memory_svg_ref})",
         "",
         "History: `benchmarks.csv`, one row per scenario x op per",
         "merge.",
         "<!-- benchmarks:end -->",
     ]
     return "\n".join(lines)
-
-
-def merges_from_csv(path):
-    """The last merges as (label, pygam ratios, numpy ratios) with the
-    mean per operation read off the CSV; merges measured before the
-    NumPy column have empty NumPy ratios. Expects the current schema -
-    call it only after append_csv has rewritten the file.
-    """
-    groups = {}
-    with open(path, newline="") as fh:
-        reader = csv.DictReader(fh)
-        if reader.fieldnames != list(COLUMNS):
-            raise ValueError(f"unrecognized benchmarks.csv header: {reader.fieldnames}")
-        for row in reader:
-            label = f"{row['date']} {row['commit']}"
-            sides = groups.setdefault(label, {})
-            for column, side in (
-                ("pygam_over_c", "pygam"),
-                ("pygam_over_numpy", "numpy"),
-            ):
-                value = (row.get(column) or "").strip()
-                if value:
-                    sides.setdefault(side, {}).setdefault(row["op"], []).append(
-                        float(value)
-                    )
-    merges = [
-        (
-            label,
-            {op: sum(v) / len(v) for op, v in sides.get("pygam", {}).items()},
-            {op: sum(v) / len(v) for op, v in sides.get("numpy", {}).items()},
-        )
-        for label, sides in groups.items()
-    ]
-    return merges[-5:]
 
 
 def _grouped_rows(path):
@@ -369,55 +235,51 @@ def _mean(values):
     return sum(values) / len(values)
 
 
-def memory_ratios_from_csv(path):
-    """The last merges as (label, pyGAM-memory-over-C ratios,
-    pyGAM-memory-over-NumPy ratios), mean per operation: above 1, the
-    C build or the NumPy twins used less peak memory than pyGAM.
-    """
-    merges = []
-    for label, rows in _grouped_rows(path)[-5:]:
-        per_op = {}
-        for row in rows:
-            per_op.setdefault(row["op"], []).append(row)
-        over_c, over_numpy = {}, {}
-        for op, op_rows in per_op.items():
-            over_c[op] = _mean(
-                float(r["pygam_mem_mb"]) / float(r["c_mem_mb"]) for r in op_rows
-            )
-            numpy_rows = [r for r in op_rows if r["numpy_mem_mb"]]
-            if numpy_rows:
-                over_numpy[op] = _mean(
-                    float(r["pygam_mem_mb"]) / float(r["numpy_mem_mb"])
-                    for r in numpy_rows
-                )
-        merges.append((label, over_c, over_numpy))
-    return merges
-
-
 def _scenario_meta(scenario):
     """('Linear', '10k') out of 'linear_8x20_n1e4'."""
     model, _, rest = scenario.partition("_")
     samples = {"1e+04": "10k", "1e+05": "100k"}.get(
-        f"{float(rest.rsplit('n', 1)[1]):.0e}"
+        f"{float(rest.rsplit('n', 1)[1]):.0e}", rest.rsplit("n", 1)[1]
     )
     return model.capitalize(), samples
 
 
-def benchmarks_table(path):
-    """The last merge's rows as a markdown table: the times, the speedups
-    (pyGAM time over origam time), the peak memories and the memory
-    savings (pyGAM memory over origam memory) - means over the group's
-    rows, the model and sample count parsed from the scenario name.
+def _speedup(numerator, denominator):
+    """A pyGAM-over-origam ratio formatted for the table: at most three
+    decimal places, trailing zeros trimmed. Above 1× origam is faster
+    (time) or leaner (memory).
+    """
+    value = f"{numerator / denominator:.3f}".rstrip("0").rstrip(".")
+    return f"{value}\u00d7"
+
+
+def benchmarks_table(path, operation=None):
+    """The last merge's rows as a markdown ratio table: per operation, the
+    origam-NumPy and origam-C speed-ups (pyGAM time over origam time) and
+    memory savings (pyGAM peak memory over origam peak memory) - means
+    over the group's rows, the model and sample count parsed from the
+    scenario name. Every cell is pyGAM divided by origam, so above 1\u00d7
+    origam is the faster (resp. leaner) side. operation='fit' renders
+    the fit rows only, without the Operation column - the homepage
+    table's shape.
     """
     _, rows = _grouped_rows(path)[-1]
     per_op = {}
     for row in rows:
         per_op.setdefault((row["scenario"], row["op"]), []).append(row)
+    if operation is not None:
+        per_op = {
+            (scenario, op): op_rows
+            for (scenario, op), op_rows in per_op.items()
+            if op == operation
+        }
+    show_operation = operation is None
     lines = [
-        "| Operation | Model | Samples | pyGAM (s) | origam-NumPy (s) |"
-        " origam-C (s) | pyGAM/C | pyGAM/NumPy | pyGAM (MB) | NumPy (MB)"
-        " | C (MB) | saving vs C | saving vs NumPy |",
-        "|---" * 13 + "|",
+        ("| Operation | Model | Samples |" if show_operation else "| Model | Samples |")
+        + " origam-NumPy speed-up |"
+        " origam-C speed-up | origam-NumPy memory saving |"
+        " origam-C memory saving |",
+        "|---" * (7 if show_operation else 6) + "|",
     ]
     for scenario, op in sorted(per_op):
         op_rows = per_op[(scenario, op)]
@@ -426,18 +288,37 @@ def benchmarks_table(path):
         def mean(column, _rows=op_rows):
             return _mean(float(r[column]) for r in _rows)
 
-        def num(value):
-            return f"{value:.3f}".rstrip("0").rstrip(".")
-
-        lines.append(
-            f"| {op.capitalize()} | {model} | {samples} | {num(mean('pygam_time_s'))} |"
-            f" {num(mean('numpy_time_s'))} | {num(mean('c_time_s'))} |"
-            f" {mean('pygam_time_s') / mean('c_time_s'):.4g} |"
-            f" {mean('pygam_time_s') / mean('numpy_time_s'):.4g} |"
-            f" {num(mean('pygam_mem_mb'))} | {num(mean('numpy_mem_mb'))} | {num(mean('c_mem_mb'))} |"
-            f" {mean('pygam_mem_mb') / mean('c_mem_mb'):.4g} |"
-            f" {mean('pygam_mem_mb') / mean('numpy_mem_mb'):.4g} |"
+        prefix = (
+            f"| {op.replace('_', ' ').capitalize()} | {model} | {samples} |"
+            if show_operation
+            else f"| {model} | {samples} |"
         )
+        lines.append(
+            prefix + f" {_speedup(mean('pygam_time_s'), mean('numpy_time_s'))} |"
+            f" {_speedup(mean('pygam_time_s'), mean('c_time_s'))} |"
+            f" {_speedup(mean('pygam_mem_mb'), mean('numpy_mem_mb'))} |"
+            f" {_speedup(mean('pygam_mem_mb'), mean('c_mem_mb'))} |"
+        )
+    return "\n".join(lines)
+
+
+def homepage_block(merge_label, pygam_version, table):
+    """The README's delimited performance block, regenerated by the bot
+    at every merge: the caveat line plus the generated fit table. The
+    pyGAM version comes from the imported package, so the homepage
+    numbers can never drift from the benchmark environment.
+    """
+    lines = [
+        "<!-- performance:start -->",
+        "Every cell is pyGAM divided by origam - above 1\u00d7, origam is the",
+        "faster (resp. leaner) side. Best of 3, `OPENBLAS_NUM_THREADS=1`,",
+        f"pyGAM {pygam_version}, at merge {merge_label}. Full history:",
+        "`docs/benchmarks.csv`; the per-operation detail lives in",
+        "[docs/benchmarks.md](docs/benchmarks.md).",
+        "",
+        table,
+        "<!-- performance:end -->",
+    ]
     return "\n".join(lines)
 
 
@@ -469,8 +350,8 @@ def _numpy_pass(quick=False, repeats=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", type=Path, default=Path("docs/benchmarks.csv"))
-    parser.add_argument("--svg", type=Path, default=Path("docs/benchmarks.svg"))
     parser.add_argument("--readme", type=Path, default=Path("docs/benchmarks.md"))
+    parser.add_argument("--homepage", type=Path, default=Path("README.md"))
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--repeats", type=int, default=None)
     args = parser.parse_args()
@@ -491,26 +372,20 @@ def main():
     numpy_results = _numpy_pass(quick=args.quick, repeats=args.repeats)
     origam_results = bench.run(quick=args.quick, repeats=args.repeats)
     append_csv(args.csv, date, commit, pygam_results, numpy_results, origam_results)
-    merges = merges_from_csv(args.csv)
-    write_svg(args.svg, merges)
-    memory_merges = memory_ratios_from_csv(args.csv)
-    memory_svg = args.svg.with_stem(args.svg.stem + "-memory")
-    write_svg(memory_svg, memory_merges, kind="memory")
-    block = readme_block(
-        merges,
-        pygam_version=pygam.__version__,
-        svg_ref=Path(os.path.relpath(args.svg, args.readme.parent)).as_posix(),
-        memory_svg_ref=Path(os.path.relpath(memory_svg, args.readme.parent)).as_posix(),
-        table=benchmarks_table(args.csv),
-    )
+    merge_label = _grouped_rows(args.csv)[-1][0]
+    block = readme_block(merge_label, pygam.__version__, benchmarks_table(args.csv))
     text = args.readme.read_text()
     start = text.index("<!-- benchmarks:start -->")
     end = text.index("<!-- benchmarks:end -->") + len("<!-- benchmarks:end -->")
     args.readme.write_text(text[:start] + block + text[end:])
-    print(
-        f"{args.csv}, {args.svg}, {memory_svg.name} and the"
-        f" docs/benchmarks.md block updated for {date} {commit}"
+    homepage = homepage_block(
+        merge_label, pygam.__version__, benchmarks_table(args.csv, operation="fit")
     )
+    text = args.homepage.read_text()
+    start = text.index("<!-- performance:start -->")
+    end = text.index("<!-- performance:end -->") + len("<!-- performance:end -->")
+    args.homepage.write_text(text[:start] + homepage + text[end:])
+    print(f"{args.csv}, {args.readme} and {args.homepage} updated for {date} {commit}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 # Examples
 
-Three worked examples on the bundled datasets. Every script lives in
+Three worked examples on the bundled datasets — each fits a model and
+then *reads* it, because the learned per-feature effects are the whole
+point of a GAM. Every script lives in
 [`examples/`](https://github.com/DataExMachina/origam/tree/main/examples) and
 writes its figures with matplotlib — regenerate any of them with
 `python examples/<name>.py`. The summaries below were verified against
