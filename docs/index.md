@@ -2,14 +2,19 @@
 
 Generalized Additive Models in Python.
 
-**origam is a fork of [pyGAM](https://github.com/dswah/pyGAM)**, carrying the
-upstream library forward with a reworked solver, statistics, and API. The API
-is designed for users of `scikit-learn` or `scipy`.
+**origam is a modern Python implementation of Generalized Additive Models**,
+focused on interpretability, statistical rigor and computational efficiency —
+flexible non-linear modeling for regression, classification, and statistical
+analysis. The API is designed for users of `scikit-learn` or `scipy`.
 
-See the [README](https://github.com/DataExMachina/origam#origam-vs-pygam) for
-the full `origam` vs `pyGAM` comparison — including the measured performance
-table — and the [changelog](https://github.com/DataExMachina/origam/blob/main/CHANGELOG.md)
-for everything this fork changes and fixes.
+It carries the [pyGAM](https://github.com/dswah/pyGAM) codebase forward with
+a reworked solver, statistics and API — see
+[Project history](https://github.com/DataExMachina/origam#project-history) in
+the README and the
+[changelog](https://github.com/DataExMachina/origam/blob/main/CHANGELOG.md)
+for what changed. The measured performance: the README's
+[Performance](https://github.com/DataExMachina/origam#performance) section
+and the [benchmarks report](benchmarks.md).
 
 ## What is a Generalized Additive Model?
 
@@ -18,29 +23,29 @@ potentially non-linear relationships between input features and an outcome,
 while remaining interpretable.
 
 Unlike traditional linear models, GAMs don't assume that each feature has a
-linear effect. Instead, they learn smooth functions for individual features:
+linear effect. Instead, they learn smooth functions for individual features.
+A simplified standard representation:
 
-```
-y | X ~ ExponentialFamily(μ)
+$$Y \mid X \sim F(\mu(X), \varphi)$$
 
-g(μ | X) = β₀ + f₁(X₁) + f₂(X₂) + … + fₚ(Xₚ)
-```
+$$g(\mu(X)) = \beta_0 + \sum_j f_j(X_j)$$
 
 Where:
 
-- `Y` is the target variable.
-- `X₁ … Xₚ` are the input features.
-- `g` is a link function relating the expected outcome to the predictors.
-- `fᵢ` are smooth functions describing the effect of each feature.
+- $Y$ is the target variable.
+- $X_1 \dots X_p$ are the input features.
+- $F$ is a distribution from the exponential family (with dispersion $\varphi$).
+- $g$ is a link function relating the expected outcome to the predictors.
+- $f_j$ are feature functions describing each feature's effect.
 
-These functions are typically represented using penalized splines, allowing
-the model to automatically capture non-linear relationships without
-requiring manual feature transformations. Three components define the
-model: a distribution from the exponential family, a link function `g(·)`,
-and the additive functional form. origam builds the feature functions fᵢ
-from **penalized B-splines**; each term's smoothness can be estimated from
-the data via GCV/UBRE gridsearch, and terms can carry shape constraints
-(monotonicity, concavity).
+This is the simplest standard GAM shape: origam also supports **linear
+terms**, **factor terms**, **tensor interactions** (`te()`, `ti()`) and
+**offsets** alongside the univariate smooths. The $f_j$ are typically
+represented using penalized B-splines, allowing the model to automatically
+capture non-linear relationships without requiring manual feature
+transformations. Each term's smoothness can be estimated from the data via
+GCV/UBRE gridsearch, and terms can carry shape constraints (monotonicity,
+concavity).
 
 ### How does it work?
 
@@ -48,16 +53,18 @@ Each feature contributes to the model through its own learned smooth
 function. These contributions are then added together to produce the model
 prediction.
 
-```mermaid
-flowchart TD
-    A["Input features"] --> B["Smooth function f₁(x₁)"]
-    A --> C["Smooth function f₂(x₂)"]
-    A --> D["Smooth function f₃(x₃)"]
-    B --> E["Additive predictor"]
-    C --> E
-    D --> E
-    E --> F["Link function"]
-    F --> G["Prediction"]
+```text
+              input features
+              /      |      \
+             /       |       \
+        f₁(x₁)    f₂(x₂)    f₃(x₃)     learned smooth functions
+             \       |       /
+              \      |      /
+           additive predictor
+                   |
+             link function g
+                   |
+              prediction
 ```
 
 ### Why use GAMs?
@@ -79,7 +86,10 @@ understanding why a model makes a prediction is equally important.
 
 Key capabilities include:
 
-- **Multiple model families:** Gaussian, logistic and Poisson models.
+- **Multiple model families:** Gaussian, logistic and Poisson among
+  others — Gamma, inverse Gaussian, Student-t, Tweedie, quantile,
+  expectile, negative binomial and zero-inflated Poisson too (see
+  [Usage](usage.md)).
 - **Smooth terms:** model non-linear relationships using penalized
   B-splines.
 - **Factor terms:** handle categorical predictors.
@@ -125,7 +135,11 @@ origam is not published to PyPI; install from the repository:
 pip install git+https://github.com/DataExMachina/origam.git
 ```
 
-The package installs and imports as `origam`. For development, see
+Requirements: Python 3.11–3.15, NumPy ≥ 1.23.5 and SciPy ≥ 1.15 (Python
+3.15 uses a separate SciPy range — see `pyproject.toml`). Binary wheels
+with the C kernels ship for Linux (x86_64, arm64); every other platform
+runs the NumPy kernels. The package installs and imports as `origam`. For
+development, see
 [CONTRIBUTING.md](https://github.com/DataExMachina/origam/blob/main/CONTRIBUTING.md).
 
 ## Where to go next

@@ -1,5 +1,5 @@
 site_name: origam
-site_description: Generalized Additive Models in Python — a fork of pyGAM.
+site_description: Generalized Additive Models in Python.
 site_url: https://dataexmachina.github.io/origam/
 repo_url: https://github.com/DataExMachina/origam
 repo_name: DataExMachina/origam
@@ -39,7 +39,9 @@ nav:
   - Usage: usage.md
   - Quick start: notebooks/quick_start.ipynb
   - Examples: examples.md
+  - Performance: benchmarks.md
   - API reference: api.md
+  - References: references.md
 
 # Fail-closed allowlist: everything in docs/ is excluded unless listed.
 # docs/ also holds internal records (identity notes, session recaps, the
@@ -50,16 +52,27 @@ exclude_docs: |
   !usage.md
   !examples.md
   !api.md
+  !benchmarks.md
+  !benchmarks.csv
+  !benchmarks.svg
+  !references.md
   !notebooks/
   !assets/
   !figures/
+  !javascripts/
 
 markdown_extensions:
+  - pymdownx.arithmatex:
+      generic: true
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
 
 watch:
   - origam

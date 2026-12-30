@@ -1,61 +1,69 @@
 # Benchmarks
 
-Measured performance of origam against [pyGAM](https://github.com/dswah/pyGAM)
-0.12.0, and the continuous tracking that runs at every merge to `main`.
+origam's performance is tracked continuously: every merge to `main`
+runs the benchmark harness against `pygam==0.12.0` on the ubuntu
+runners and appends one row per scenario and operation to
+[benchmarks.csv](benchmarks.csv). This page is generated from that
+data - the charts and the tables below are bot-owned output, not
+hand-maintained numbers.
 
-## Detailed results
+## Methodology
 
-Benchmarks measured on macOS on 2026-12-25, Python 3.13.7, NumPy 2.5.5 and
-SciPy 1.16.3, using 8 features and 20 splines per feature (best-of-3 wall
-time, tracemalloc peak):
-
-| Scenario                    | pyGAM 0.12.0 | origam 1.0.0 | Speedup |
-| --------------------------- | -----------: | -----------: | ------: |
-| Fit, n=10⁴                  |      0.097 s |      0.018 s |    5.4× |
-| GridSearch, n=10⁴           |       0.70 s |       0.12 s |    5.8× |
-| Confidence intervals, n=10⁴ |      0.036 s |      0.003 s |     12× |
-| Fit, n=10⁵                  |       1.14 s |      0.049 s |     23× |
-| GridSearch, n=10⁵           |       7.58 s |       0.31 s |     24× |
-| Confidence intervals, n=10⁵ |       0.57 s |      0.023 s |     25× |
-| Predict, n=10⁵              |       0.23 s |      0.008 s |     29× |
-| Fit Poisson, n=10⁵          |       3.95 s |       0.18 s |     22× |
-| GridSearch Poisson, n=10⁵   |      11.28 s |       0.58 s |     19× |
-| Fit Logistic, n=10⁵         |       2.68 s |       0.15 s |     18× |
-| GridSearch Logistic, n=10⁵  |      11.06 s |       0.68 s |     16× |
-
-Peak memory on the n=10⁵ fits: 49–56 MB for origam versus 988–995 MB for
-pyGAM — approximately 20× lower peak memory on large fitting workloads.
-
-Results depend on dataset size, model configuration, hardware and numerical
-libraries. These figures should therefore be interpreted as measurements of
-specific workloads, not universal performance guarantees.
-
-The implementation uses optimized B-spline evaluation, a dedicated design
-matrix representation and more efficient statistical calculations. Results
-are validated against equivalence tests and differential comparisons.
-
-## Benchmark tracking (CI)
-
-Every merge to `main` measures the same scenarios against
-`pygam==0.12.0` on the ubuntu runners and appends one row per scenario
-and operation to [benchmarks.csv](benchmarks.csv) (best of 3,
-`OPENBLAS_NUM_THREADS=1`). Runner ratios compare merges with each
-other, not with the macOS table above.
+- **Workloads**: 4 scenarios - linear, logistic and Poisson fits at
+  n=100k plus a linear fit at n=10k - with 8 features and 20 splines
+  per feature; 4 operations per scenario (`fit`, `gridsearch`,
+  `predict`, `confidence_intervals`).
+- **Timing**: best of 3 wall-clock repeats per operation.
+- **Memory**: `tracemalloc` peak allocated memory on one pass.
+- **Environment**: the ubuntu runners, `OPENBLAS_NUM_THREADS=1`, one
+  interpreter per side (the kernels are chosen at import time, so the
+  NumPy-twin pass runs in a fresh interpreter with the native
+  extension disabled).
+- **Ratios**: the speedup = pyGAM's time divided by origam's; the
+  memory saving = pyGAM's peak memory divided by origam's. Above 1,
+  origam is faster (resp. leaner). Both kernel sets are measured:
+  origam-C (the Linux binary wheels) and origam-NumPy (the pure-NumPy
+  twins).
+- **Comparability**: runner ratios compare merges with each other -
+  the same machines and environment - not absolute numbers on other
+  hardware.
 
 <!-- benchmarks:start -->
-origam-C and origam-NumPy measured against pyGAM (1.0) at merge
-2026-12-30 00576bd, on the ubuntu runners (best of 3,
-`OPENBLAS_NUM_THREADS=1`): runner ratios compare merges with each
-other, not with the macOS/Accelerate table above.
+origam-C and origam-NumPy measured against pyGAM
+0.12.0, baseline 1.0, at merge 2026-12-29 c775ad1, on the ubuntu
+runners (best of 3, `OPENBLAS_NUM_THREADS=1`): the ratios are
+pyGAM's time (resp. peak memory) divided by origam's - above 1,
+origam is faster (resp. leaner). Runner ratios compare merges
+with each other.
 
-![benchmarks](benchmarks.svg)
+### Execution performance
+
+![speedup](benchmarks.svg)
+
+| Operation | Model | Samples | pyGAM (s) | origam-NumPy (s) | origam-C (s) | pyGAM/C | pyGAM/NumPy | pyGAM (MB) | NumPy (MB) | C (MB) | saving vs C | saving vs NumPy |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| fit | Linear | 10k | 0.266 | 0.051 | 0.037 | 7.226 | 5.193 | 99.808 | 10.051 | 7.381 | 13.52 | 9.93 |
+
+### Peak memory
+
+![memory](benchmarks-memory.svg)
 
 History: `benchmarks.csv`, one row per scenario x op per
 merge.
 <!-- benchmarks:end -->
 
+## Versions
+
+- **origam 1.0.0** - the C kernels for the origam-C side, the pure
+  NumPy twins for the origam-NumPy side (both measured per merge).
+- **pyGAM 0.12.0** - installed from the lockfile's benchmarks group;
+  the version is read from the imported package and written into the
+  block above, so the report cannot drift from the environment.
+
 ## Reproducing
 
-Reproduce the origam benchmarks with `benchmarks/bench.py`. The pyGAM
-comparison uses the equivalent scenarios in a separate environment with
-`pygam==0.12.0` and `OPENBLAS_NUM_THREADS=1`.
+The harness: `benchmarks/bench.py` (origam) and
+`benchmarks/bench_pygam.py` (the pyGAM mirror). The full pipeline:
+`benchmarks/compare_pygam.py`, invoked by
+[.github/workflows/benchmarks.yml](https://github.com/DataExMachina/origam/blob/main/.github/workflows/benchmarks.yml)
+at every merge to `main`.
