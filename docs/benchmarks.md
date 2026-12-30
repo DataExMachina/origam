@@ -30,8 +30,8 @@ the NumPy-kernel side is covered by the CI tracking below.
 | Fit                  | Logistic | 100k    |       2.68 s |           0.15 s |     18× |
 | GridSearch           | Logistic | 100k    |      11.06 s |           0.68 s |     16× |
 
-Peak memory on the n=100k fits (the three Fit and GridSearch rows at
-100k): **49–56 MB for origam versus 988–995 MB for pyGAM** —
+Peak memory on the n=100k fits (the three Fit rows: Gaussian, Poisson,
+Logistic): **49–56 MB for origam versus 988–995 MB for pyGAM** — up to
 approximately 20× lower peak memory on large fitting workloads.
 
 Results depend on dataset size, model configuration, hardware and
