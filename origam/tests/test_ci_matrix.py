@@ -55,6 +55,27 @@ def test_platform_matrix():
         }, name
 
 
+def test_docs_only_pushes_skip_ci_and_benchmarks():
+    """Merging a bot benchmark PR pushes docs-only changes to main; a
+    docs-only change must not re-run the CI matrix or the benchmark
+    measurement, or every data merge would trigger the next one (the
+    infinite loop observed across #38/#42/#43). Both workflows declare
+    the same paths-ignore so docs-only pushes run neither."""
+    import yaml
+
+    ignore = {"docs/**", "README.md", "CHANGELOG.md"}
+    for name in ("ci.yml", "benchmarks.yml"):
+        workflow = _load_workflow(
+            Path(__file__).resolve().parents[2] / ".github" / "workflows" / name
+        )
+        on = workflow.get("on", workflow.get(True))
+        for event in ("push", "pull_request"):
+            if event in on:
+                assert set(on[event].get("paths-ignore", [])) == ignore, (
+                    f"{name}: {event} paths-ignore drifted"
+                )
+
+
 def test_wheel_matrix():
     workflow = _load_workflow(WHEELS)
     matrix = workflow["jobs"]["binary_wheels"]["strategy"]["matrix"]
