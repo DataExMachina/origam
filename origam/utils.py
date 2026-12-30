@@ -687,7 +687,7 @@ def gen_edge_knots(data, dtype, verbose=True):
     """
     Generate uniform knots from data including the edges of the data.
 
-    for discrete data, assumes k categories in [0, k-1] interval
+    for discrete data, the range of the codes with a margin of one half
 
     Parameters
     ----------
