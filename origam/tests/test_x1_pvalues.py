@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from origam import LinearGAM, l, f, s
+from origam import LinearGAM, f, l, s
 
 
 def _median_p_under_null(reps=200, lam=0.6, seed=42):
@@ -72,6 +72,23 @@ def _ols_factor_pvalue(X, y):
     q = Design.shape[1] - D_r.shape[1]
     F = (rss_red - rss_full) / q / (rss_full / df_full)
     return 1 - st.f.cdf(F, q, df_full)
+
+
+def _ols_t_pvalues(X, y):
+    """Exact two-sided t-tests of y ~ X + 1, the intercept last."""
+    from scipy import stats as st
+
+    # solved on centered columns, then carried back to the raw ones
+    mean = X.mean(axis=0)
+    Z = X - mean
+    cov = np.linalg.inv(Z.T @ Z)
+    slopes = cov @ (Z.T @ y)
+    residuals = y - y.mean() - Z @ slopes
+    df = len(y) - X.shape[1] - 1
+    sigma2 = residuals @ residuals / df
+    estimates = np.append(slopes, y.mean() - mean @ slopes)
+    variances = np.append(np.diag(cov), 1 / len(y) + mean @ cov @ mean)
+    return 2 * st.t.sf(np.abs(estimates) / np.sqrt(sigma2 * variances), df)
 
 
 def test_factor_term_pvalue_matches_ols_oracle():
@@ -167,6 +184,33 @@ def test_mixed_scale_linear_terms_get_exact_pvalues():
         F = (rss_r - rss_f) / q / (rss_f / (300 - rank_f))
         p_ols = 1 - st.f.cdf(F, q, 300 - rank_f)
         assert np.allclose(p[ti], p_ols, rtol=0.05), (p[ti], p_ols)
+
+
+@pytest.mark.parametrize("rho", [0.9, 0.97, 0.9999])
+def test_correlated_linear_terms_get_exact_pvalues(rho):
+    """A term that the other terms predict very well is still testable: only
+    an exact combination of them is not. The verdict used to fall at 92%,
+    that is a correlation of 0.96, and both terms were reported at 1.0."""
+    rng = np.random.default_rng(3)
+    a, b = rng.normal(size=(2, 500))
+    X = np.column_stack([a, rho * a + np.sqrt(1 - rho**2) * b])
+    y = X @ [0.1, 0.1] + rng.normal(size=500)
+    gam = LinearGAM(l(0) + l(1), lam=0).fit(X, y)
+    np.testing.assert_allclose(
+        gam.statistics_["p_values"], _ols_t_pvalues(X, y), rtol=1e-4
+    )
+
+
+@pytest.mark.parametrize("low, width", [(2000, 20), (150, 40)])
+def test_feature_far_from_zero_gets_exact_pvalues(low, width):
+    """Next to an intercept, a year or a height is a constant plus a small
+    deviation: the slope and the intercept both came out at 1.0."""
+    rng = np.random.default_rng(3)
+    x = low + width * rng.uniform(size=(500, 1))
+    y = 0.6 * (x[:, 0] - low) / width + rng.normal(size=500)
+    gam = LinearGAM(l(0), lam=0).fit(x, y)
+    slope, _ = _ols_t_pvalues(x, y)
+    np.testing.assert_allclose(gam.statistics_["p_values"][0], slope, rtol=1e-3)
 
 
 # ---------------------------------------------------------------------------

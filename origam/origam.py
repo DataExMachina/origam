@@ -1473,18 +1473,16 @@ class GAM(Core, MetaTermMixin):
         original coordinates and orthonormalized. These are the
         coefficient directions the data cannot test *given the other
         terms*: exact confounds (a factor's indicators against the
-        intercept), the spline constant against the intercept, and
-        near-confounded / weakly data-supported directions. The
+        intercept) and the spline constant against the intercept. The
         sqrt(EPS) ridge in the covariance renders them spuriously
         estimable; _compute_p_value excludes them from the Wald score
         and reference df.
 
-        Tolerance 0.08 on the equilibrated (correlation-scale)
-        residual spectrum: a direction the other terms predict >= ~92%
-        of is treated as untestable. Measured on the X1b fixtures
-        (n=300): flagged directions at 0.046-0.052, kept directions at
-        >= 0.124 (~1.6x margin on each side); fully-confounded 1x1
-        blocks land at ~1e-16. The spectra are read off the inverse of
+        Tolerance 1e-10 on the equilibrated (correlation-scale)
+        residual spectrum, i.e. rounding: an exact confound lands at
+        ~1e-16. A direction that the other terms merely predict well
+        stays testable - its variance already says how little the data
+        know about it. The spectra are read off the inverse of
         the R factor itself, never off a pseudo-inverse of N_rr: near
         confounds among the *other* terms sit right at a pseudo-inverse
         cut-off, and a wrong rank there corrupts the verdict.
@@ -1509,7 +1507,7 @@ class GAM(Core, MetaTermMixin):
                 bases.append(None)
                 continue
             U, sv, _ = np.linalg.svd(K[start:stop], full_matrices=False)
-            Z = U[:, sv**-2.0 <= 0.08]
+            Z = U[:, sv**-2.0 <= 1e-10]
             if not Z.shape[1]:
                 bases.append(None)
                 continue
