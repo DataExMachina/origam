@@ -14,7 +14,11 @@ hand-maintained numbers.
   per feature; 4 operations per scenario (`fit`, `gridsearch`,
   `predict`, `confidence_intervals`).
 - **Timing**: best of 3 wall-clock repeats per operation.
-- **Memory**: `tracemalloc` peak allocated memory on one pass.
+- **Memory**: `tracemalloc` peak allocated memory on one pass. This
+  captures every Python and NumPy allocation; the C kernels allocate
+  nothing themselves (all their scratch and output buffers belong to
+  the caller, per the design contract in `origam/_kernels.c`), so the
+  metric is directly comparable between the C and NumPy sides.
 - **Environment**: the ubuntu runners, `OPENBLAS_NUM_THREADS=1`, one
   interpreter per side (the kernels are chosen at import time, so the
   NumPy-twin pass runs in a fresh interpreter with the native
