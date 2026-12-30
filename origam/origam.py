@@ -1322,7 +1322,9 @@ class GAM(Core, MetaTermMixin):
 
         # solve the linear problem
         N, rhs = modelmat.gram(np.ones(len(y)), y_)
-        return np.linalg.solve(load_diagonal(N), rhs)
+        N = load_diagonal(N)
+        coef = solve_normal_equations(N, rhs)
+        return np.linalg.solve(N, rhs) if coef is None else coef
 
     def _legacy_coef(self, E, W, mm, z, mask, m, n):
         """Legacy dense QR+SVD coefficient draw - the fallback rung's
@@ -1337,8 +1339,10 @@ class GAM(Core, MetaTermMixin):
         # need to recompute the number of singular values
         min_n_m = np.min([m, n, mask.sum()])
 
-        # SVD
-        U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
+        # SVD of unit columns: the cutoff must not depend on the features' units
+        stacked = np.vstack([R, E])
+        units = np.linalg.norm(stacked, axis=0)
+        U, d, Vt = np.linalg.svd(stacked / units, full_matrices=False)
         # invert, zeroing near-singular values (mgcv-style cutoff, #25)
         d_inv = _mask_small_singular_values(d)
 
@@ -1348,7 +1352,7 @@ class GAM(Core, MetaTermMixin):
 
         # update coefficients: coef = (V d^-1) U1' (Q' z), applied
         # on the fly (#575)
-        A1 = Vt_c.T * d_inv_c
+        A1 = Vt_c.T * d_inv_c / units[:, None]
         pseudo_data = W.dot(z)  # the legacy path consumes W z
         return A1.dot(U1.T.dot(Q.T.dot(pseudo_data))).flatten()
 
@@ -1435,13 +1439,21 @@ class GAM(Core, MetaTermMixin):
         n_effective = int(min(m, n_rows))
 
         # SVD
-        U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
+        stacked = np.vstack([R, E])
+        U, d, Vt = np.linalg.svd(stacked, full_matrices=False)
+        edof_per_coef = _edof_per_coef_from_svd(U[:n_effective, :], Vt.T)
         # invert, zeroing near-singular values (mgcv-style cutoff, #25)
         d_inv = _mask_small_singular_values(d)
+        units = np.ones(m)
+        if not d_inv.all():
+            # the unit of a feature (bytes, a timestamp) widens the spectrum
+            # without making anything singular: judge again on unit columns
+            units = np.linalg.norm(stacked, axis=0)
+            U, d, Vt = np.linalg.svd(stacked / units, full_matrices=False)
+            d_inv = _mask_small_singular_values(d)
 
         U1 = U[:n_effective, :n_effective]
-        A1 = Vt[:n_effective].T * d_inv[:n_effective]
-        edof_per_coef = _edof_per_coef_from_svd(U[:n_effective, :], Vt.T)
+        A1 = Vt[:n_effective].T * d_inv[:n_effective] / units[:, None]
         cov_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
         return edof_per_coef, cov_base, self._term_confound_bases(R)
 
@@ -3945,7 +3957,7 @@ class GAM(Core, MetaTermMixin):
         """
         mu = self.predict_mu(X)  # Wood pg. 198 step 1
         coef_bootstraps = [self.coef_]
-        cov_bootstraps = [load_diagonal(self.statistics_["cov"])]
+        cov_bootstraps = [self.statistics_["cov"]]
 
         for _ in range(n_bootstraps - 1):  # Wood pg. 198 step 2
             # generate response data from fitted model (Wood pg. 198 step 3)
@@ -3983,10 +3995,7 @@ class GAM(Core, MetaTermMixin):
             gam.fit(X, y, weights=weights)
 
             coef_bootstraps.append(gam.coef_)
-
-            cov = load_diagonal(gam.statistics_["cov"])
-
-            cov_bootstraps.append(cov)
+            cov_bootstraps.append(gam.statistics_["cov"])
         return coef_bootstraps, cov_bootstraps
 
     def _simulate_coef_from_bootstraps(self, n_draws, coef_bootstraps, cov_bootstraps):
@@ -4012,11 +4021,15 @@ class GAM(Core, MetaTermMixin):
         coef_draws = np.empty((n_draws, len(self.coef_)))
 
         for bootstrap, draw_indices in bootstrap_index_to_draw_indices.items():
-            coef_draws[draw_indices] = np.random.multivariate_normal(
-                coef_bootstraps[bootstrap],
-                cov_bootstraps[bootstrap],
-                size=len(draw_indices),
+            # drawn in units of the standard errors: an absolute jitter on the
+            # diagonal swamps the variance of a slope per year or per byte
+            cov = cov_bootstraps[bootstrap]
+            se = np.sqrt(np.diag(cov).clip(0.0))
+            se[se == 0.0] = 1.0
+            draws = np.random.multivariate_normal(
+                np.zeros(len(se)), cov / se / se[:, None], size=len(draw_indices)
             )
+            coef_draws[draw_indices] = coef_bootstraps[bootstrap] + draws * se
 
         return coef_draws
 
