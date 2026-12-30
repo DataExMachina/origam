@@ -197,19 +197,20 @@ rendered examples and additional explanations.
 
 ## Performance
 
-origam tracks its performance advantage continuously: every merge to
-`main` is benchmarked against `pygam==0.12.0` on the ubuntu runners
-(best of 3, `OPENBLAS_NUM_THREADS=1`), and the chart below is
-regenerated from the recorded measurements in
+origam's performance is measured continuously: every merge to `main` is
+benchmarked against `pygam==0.12.0` on the ubuntu runners (best of 3,
+`OPENBLAS_NUM_THREADS=1`), and the two charts below are regenerated from
+the recorded measurements in
 [docs/benchmarks.csv](docs/benchmarks.csv).
 
 ![Performance per operation, faster than pyGAM (log scale)](docs/benchmarks.svg)
 
-Up to approximately **20× lower peak memory** on large fitting
-workloads — measured in the controlled macOS benchmark (49–56 MB for
-origam versus 988–995 MB for pyGAM at n=100k; the CI chart above tracks
-times, not memory — details in
-[docs/benchmarks.md](docs/benchmarks.md)).
+![Peak memory, pyGAM relative to origam (log scale)](docs/benchmarks-memory.svg)
+
+On the measured workloads pyGAM needs a multiple of origam's peak
+memory — the exact per-operation factors live in the generated
+[benchmark report](docs/benchmarks.md). Results are specific to the
+measured workloads, not universal guarantees.
 
 Results depend on dataset size, model configuration, hardware and numerical
 libraries: these figures are measurements of specific workloads, not
