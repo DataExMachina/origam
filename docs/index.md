@@ -146,7 +146,7 @@ origam is not published to PyPI; install from the repository:
 pip install git+https://github.com/DataExMachina/origam.git
 ```
 
-Requirements: Python 3.11–3.15, NumPy ≥ 1.23.5 and SciPy ≥ 1.15 (Python
+Requirements: Python 3.11–3.15, NumPy ≥ 1.24 and SciPy ≥ 1.15 (Python
 3.15 uses a separate SciPy range — see `pyproject.toml`). Binary wheels
 with the C kernels ship for Linux (x86_64, arm64); every other platform
 runs the NumPy kernels. The package installs and imports as `origam`. For

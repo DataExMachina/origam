@@ -115,7 +115,7 @@ Wheels ship for Linux only: on macOS and Windows, install from source and
 run the NumPy kernels — the [platform notes](#wheels-and-kernels-per-platform)
 at the bottom of this page.
 
-Requires Python 3.11–3.15, NumPy ≥ 1.23.5 and SciPy ≥ 1.15 (Python 3.15
+Requires Python 3.11–3.15, NumPy ≥ 1.24 and SciPy ≥ 1.15 (Python 3.15
 uses a separate SciPy range).
 
 Fit your first GAM:

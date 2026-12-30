@@ -172,16 +172,14 @@ jobs:
         python-version: "3.11"
     # the floors of pyproject.toml: every other job installs the newest
     # releases and would not notice a function that the oldest ones lack
-    - run: uv pip install --system -e ".[dev]" "numpy==1.23.5" "scipy==1.15.0"
-    # the golden references come from a recent NumPy: with 1.23.5 the AIC of
+    - run: uv pip install --system -e ".[dev]" "numpy==1.24.0" "scipy==1.15.0"
+    # the golden references come from a recent NumPy: with 1.24.0 the AIC of
     # the weighted case differs by 4e-9, above their tolerance of 1e-9
-    # OpenBLAS picks its kernels from the CPU at runtime: the fleet's VMs
-    # differ, so the same single-threaded inputs (the threads are pinned
-    # below) reduce in a different order - marginal PIRLS fits converge on
-    # one host and diverge on the next (green->red->green observed with
-    # byte-identical inputs). CORETYPE forces one kernel path everywhere.
+    # NumPy 1.23.5 is out: its OpenBLAS (0.3.20) multiplies matrices wrongly
+    # on the CPUs with AVX512-BF16, so the job followed the VM it was given.
+    # Do not pin OPENBLAS_CORETYPE here: it would hide the next one.
     - run: >-
-        env OPENBLAS_NUM_THREADS=1 OPENBLAS_CORETYPE=Haswell
+        env OPENBLAS_NUM_THREADS=1
         pytest origam/tests -q
         --ignore=origam/tests/test_benchmarks.py
         --ignore=origam/tests/test_golden_outputs.py
