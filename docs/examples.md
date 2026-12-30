@@ -12,7 +12,7 @@ p-value caveat repeated in each summary is discussed once in
 
 | Example | Dataset | Task | Model | n |
 |---|---|---|---|---|
-| [Wage](#wage-regression-islr-wage) | ISLR `Wage` (2003–2009) | regression | `LinearGAM` | 3000 |
+| [Wage](#wage-regression--islr-wage) | ISLR `Wage` (2003–2009) | regression | `LinearGAM` | 3000 |
 | [Credit default](#credit-default-classification) | ISLR `Default` | binary classification | `LogisticGAM` | 10000 |
 | [Chicago](#chicago-pollution-and-mortality-counts) | NMMAPS Chicago (R `gamair`) | count regression | `PoissonGAM` | 4863 |
 
@@ -96,8 +96,9 @@ credit record (10000 observations):
 | `default` | 1 = defaulted (333 of 10000, 3.3%) | **response** |
 
 `LogisticGAM` fits the probability of default from the student flag, the
-credit card balance, and income. The fork's `probability=True` returns the
-partial dependence in probability units instead of logit units.
+credit card balance, and income. `partial_dependence(...,
+probability=True)` returns the partial dependence in probability units
+instead of logit units.
 
 ```python
 import matplotlib.pyplot as plt

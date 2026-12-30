@@ -29,8 +29,9 @@ $$g(\mu(X)) = \beta_0 + f_1(X_1) + f_2(X_2) + \dots + f_p(X_p)$$
 
 Each $f_j$ is learned, not assumed. The predictor is still a *sum* of
 per-feature effects, so the model stays legible — but each effect can
-curve. You recover much of the flexibility of a black box while keeping
-a story you can tell.
+curve. On smooth-effect problems this recovers much of the fit quality
+of a black box; on problems dominated by high-order interactions it
+will not — the honest trade is some accuracy for a model you can read.
 
 ![Linear model vs GAM on the same data](figures/linear_vs_gam.png)
 
