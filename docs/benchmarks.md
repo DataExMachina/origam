@@ -44,7 +44,7 @@ other, not with the macOS table above.
 
 <!-- benchmarks:start -->
 origam-C and origam-NumPy measured against pyGAM (1.0) at merge
-2026-12-30 00576bd, on the ubuntu runners (best of 3,
+2026-12-30 14409e0, on the ubuntu runners (best of 3,
 `OPENBLAS_NUM_THREADS=1`): runner ratios compare merges with each
 other, not with the macOS/Accelerate table above.
 
