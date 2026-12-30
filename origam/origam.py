@@ -125,7 +125,7 @@ def _collect_knots(terms):
     """Collect per-term compiled edge knots and data-derived n_splines,
     recursively.
 
-    n_splines is data-derived for factor terms (the level count) and
+    n_splines and the levels are data-derived for factor terms and
     must be restored for the coefficient layout to match the saved
     coefficients.
     """
@@ -136,12 +136,14 @@ def _collect_knots(terms):
         else:
             knots = getattr(term, "edge_knots_", None)
             n_splines = getattr(term, "n_splines", None)
+            levels = getattr(term, "levels_", None)
             state.append(
                 {
                     "edge_knots": (
                         None if knots is None else np.asarray(knots).tolist()
                     ),
                     "n_splines": None if n_splines is None else int(n_splines),
+                    "levels": None if levels is None else levels.tolist(),
                 }
             )
     return state
@@ -288,6 +290,8 @@ def _restore_knots(terms, state):
                 term.edge_knots_ = np.asarray(knots["edge_knots"])
             if knots.get("n_splines") is not None:
                 term.n_splines = int(knots["n_splines"])
+            if knots.get("levels") is not None:
+                term.levels_ = np.asarray(knots["levels"], dtype=float)
         elif knots is not None:
             term.edge_knots_ = np.asarray(knots)
 
@@ -831,6 +835,7 @@ class GAM(Core, MetaTermMixin):
             features=self.feature,
             verbose=self.verbose,
         )
+        self.terms._refuse_unseen_levels(X)
 
         lp = self._term_design(X).dot(self.coef_)
         if offset is not None:
@@ -910,6 +915,7 @@ class GAM(Core, MetaTermMixin):
             features=self.feature,
             verbose=self.verbose,
         )
+        self.terms._refuse_unseen_levels(X)
 
         return self.terms.build_columns(X, term=term)
 
@@ -2672,6 +2678,7 @@ class GAM(Core, MetaTermMixin):
             features=self.feature,
             verbose=self.verbose,
         )
+        self.terms._refuse_unseen_levels(X)
 
         return self._get_quantiles(X, width, quantiles, prediction=False)
 
@@ -4511,6 +4518,7 @@ class LinearGAM(GAM):
             features=self.feature,
             verbose=self.verbose,
         )
+        self.terms._refuse_unseen_levels(X)
 
         return self._get_quantiles(X, width, quantiles, prediction=True)
 

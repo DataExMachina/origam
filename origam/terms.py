@@ -363,6 +363,9 @@ class Term(Core):
         """(starts, vals): one start vector and one (n, length) block per run."""
         raise NotImplementedError
 
+    def _refuse_unseen_levels(self, X):
+        """Raise ValueError on a category that the fit has not seen."""
+
     def build_penalties(self, verbose=False):
         """
         Builds the GAM block-diagonal penalty matrix in quadratic form
@@ -1462,12 +1465,43 @@ class FactorTerm(SplineTerm):
         """
         # n_splines (the level count) must be set before super().compile:
         # the sum-to-zero transform is sized by it
-        self.n_splines = len(np.unique(dense_col(X[:, self.feature])))
-        self.edge_knots_ = gen_edge_knots(
-            dense_col(X[:, self.feature]), self.dtype, verbose=verbose
-        )
+        self.levels_ = np.unique(dense_col(X[:, self.feature]))
+        self.n_splines = len(self.levels_)
+        self.edge_knots_ = gen_edge_knots(self.levels_, self.dtype, verbose=verbose)
         super(FactorTerm, self).compile(X, verbose=verbose)
         return self
+
+    def _basis_runs(self, X):
+        """One indicator per level, wherever its code lies.
+
+        A value between two codes (the grid of a plot) goes to the nearest one.
+        """
+        if not hasattr(self, "levels_"):  # loaded from an earlier version
+            return super()._basis_runs(X)
+        middles = (self.levels_[1:] + self.levels_[:-1]) / 2
+        level = np.searchsorted(middles, dense_col(X[:, self.feature]), side="right")
+        return level.astype(np.int32), np.ones((len(level), 1))
+
+    def _raw_columns(self, X, verbose=False):
+        level, ones = self._basis_runs(X)
+        rows = np.arange(len(level), dtype=np.int32)
+        return sp.sparse.csc_array(
+            (ones.ravel(), (rows, level)), shape=(len(level), self.n_splines)
+        )
+
+    def _column_sums(self, X):
+        return self._raw_columns(X).sum(axis=0)
+
+    def _refuse_unseen_levels(self, X):
+        if not hasattr(self, "levels_"):
+            return
+        x = dense_col(X[:, self.feature])
+        unseen = x != self.levels_[self._basis_runs(X)[0]]
+        if unseen.any():
+            raise ValueError(
+                f"feature {self.feature} has categories unseen at fit time: "
+                f"{np.unique(x[unseen]).tolist()}"
+            )
 
     def build_columns(self, X, verbose=False):
         """Construct the model matrix columns for the term.
@@ -1937,6 +1971,10 @@ class TensorTerm(SplineTerm, MetaTermMixin):
 
         return sp.sparse.csc_array(splines)
 
+    def _refuse_unseen_levels(self, X):
+        for term in self._terms:
+            term._refuse_unseen_levels(X)
+
     def _raw_width(self):
         return int(np.prod([t._raw_width() for t in self._terms]))
 
@@ -2376,6 +2414,10 @@ class TermList(Core, MetaTermMixin):
             if term.isintercept:
                 n_intercepts += 1
         return self
+
+    def _refuse_unseen_levels(self, X):
+        for term in self._terms:
+            term._refuse_unseen_levels(X)
 
     def pop(self, i=None):
         """Remove the ith term from the term list.
