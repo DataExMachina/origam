@@ -48,7 +48,7 @@ of it.
 
 ![Partial dependence of wage on year and age](figures/wage_pdep.png)
 
-*From the [wage example](examples.md#wage-regression-islr-wage): the
+*From the [wage example](examples.md#wage-regression--islr-wage): the
 model's learned effect of calendar year and of age on wages. You can
 hand this to a domain expert and have a real conversation — wages rise
 steeply through early career, plateau, then decline toward retirement.*

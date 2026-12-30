@@ -245,10 +245,12 @@ def _scenario_meta(scenario):
 
 
 def _speedup(numerator, denominator):
-    """A pyGAM-over-origam ratio formatted for the table: '7.23\u00d7'. Above
-    1\u00d7 origam is faster (time) or leaner (memory).
+    """A pyGAM-over-origam ratio formatted for the table: at most three
+    decimal places, trailing zeros trimmed. Above 1× origam is faster
+    (time) or leaner (memory).
     """
-    return f"{numerator / denominator:.3g}\u00d7"
+    value = f"{numerator / denominator:.3f}".rstrip("0").rstrip(".")
+    return f"{value}\u00d7"
 
 
 def benchmarks_table(path):
