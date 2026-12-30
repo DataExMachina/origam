@@ -199,23 +199,28 @@ rendered examples and additional explanations.
 
 origam's performance is measured continuously: every merge to `main` is
 benchmarked against `pygam==0.12.0` on the ubuntu runners (best of 3,
-`OPENBLAS_NUM_THREADS=1`), and the two charts below are regenerated from
-the recorded measurements in
-[docs/benchmarks.csv](docs/benchmarks.csv).
+`OPENBLAS_NUM_THREADS=1`) and recorded in
+[docs/benchmarks.csv](docs/benchmarks.csv). Every cell below is pyGAM
+divided by origam — above 1×, origam is the faster (resp. leaner) side —
+for the `fit` operation at merge 2026-12-30 `00576bd`:
 
-![Performance per operation, faster than pyGAM (log scale)](docs/benchmarks.svg)
+| Model | Samples | Speed-up (NumPy) | Speed-up (C) | Memory saving (NumPy) | Memory saving (C) |
+|---|---|---|---|---|---|
+| Linear | 10k | 6.37× | 8.6× | 9.93× | 13.5× |
+| Linear | 100k | 17.9× | 41.2× | 20.2× | 20.2× |
+| Logistic | 100k | 12.9× | 36.7× | 18.3× | 18.3× |
+| Poisson | 100k | 14.5× | 48.5× | 19× | 19× |
 
-![Peak memory, pyGAM relative to origam (log scale)](docs/benchmarks-memory.svg)
-
-On the measured workloads pyGAM needs a multiple of origam's peak
-memory — the exact per-operation factors live in the generated
-[benchmark report](docs/benchmarks.md). Results are specific to the
-measured workloads, not universal guarantees.
+origam ships two interchangeable kernel sets — **origam-C** (the Linux
+binary wheels) and **origam-NumPy** (the pure-NumPy twins that run
+everywhere else) — and both are measured. The full per-operation table
+(`fit`, `gridsearch`, `predict`, `confidence_intervals`), the
+methodology and the complete history live in the
+[benchmark report](docs/benchmarks.md).
 
 Results depend on dataset size, model configuration, hardware and numerical
 libraries: these figures are measurements of specific workloads, not
-universal performance guarantees. The full measured tables, the benchmark
-history and the methodology live in [docs/benchmarks.md](docs/benchmarks.md).
+universal performance guarantees.
 
 ## Documentation
 

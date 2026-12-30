@@ -273,131 +273,32 @@ def test_benchmark_csv_fails_loudly_on_empty_or_unknown_file(tmp_path):
 
 
 def test_benchmark_block_reader_rejects_unknown_header(tmp_path):
-    """merges_from_csv expects the current schema - refuse anything
-    else instead of rendering an empty chart."""
-    from compare_pygam import merges_from_csv
+    """The table reader expects the current schema - refuse anything
+    else instead of rendering a broken table."""
+    from compare_pygam import benchmarks_table
 
     out = tmp_path / "benchmarks.csv"
     out.write_text("a,b,c\n1,2,3\n")
     with pytest.raises(ValueError, match="unrecognized"):
-        merges_from_csv(out)
-
-
-def test_benchmark_chart_svg(tmp_path):
-    """The chart shows the last merge's gap as horizontal bars per
-    operation - one origam-C/pyGAM and one origam-NumPy/pyGAM bar each,
-    log scale, the pyGAM baseline labeled, every bar value annotated. A
-    merge without NumPy data gets no NumPy bars, and a hostile merge
-    label cannot break the XML. Hand-rolled SVG, no dependency."""
-    from compare_pygam import write_svg
-
-    merges = [
-        (
-            "2026-12-28 9460002",
-            {
-                "fit": 14.2,
-                "gridsearch": 9.8,
-                "predict": 3.1,
-                "confidence_intervals": 2.9,
-            },
-            {"fit": 2.3, "gridsearch": 4.1},
-        ),
-        (
-            "2026-12-29 abc1234",
-            {
-                "fit": 13.9,
-                "gridsearch": 10.1,
-                "predict": 3.0,
-                "confidence_intervals": 3.0,
-            },
-            {
-                "fit": 2.3,
-                "gridsearch": 4.1,
-                "predict": 1.6,
-                "confidence_intervals": 1.4,
-            },
-        ),
-    ]
-    out = tmp_path / "benchmarks.svg"
-    write_svg(out, merges)
-    import xml.etree.ElementTree as ET
-
-    root = ET.parse(out)  # noqa: S314 - parsing our own generated SVG
-    root = root.getroot()
-    local = lambda e: e.tag.rpartition("}")[2]
-    texts = " ".join(e.text or "" for e in root.iter() if local(e) == "text")
-    rects = [e for e in root.iter() if local(e) == "rect"]
-    assert "9460002" not in texts  # the chart shows the last merge only
-    assert "abc1234" in texts
-    for op in ("fit", "gridsearch", "predict", "confidence_intervals"):
-        assert op in texts
-    assert "pygam = 1" in texts  # the baseline is labeled
-    assert "origam-C/pyGAM" in texts and "origam-NumPy/pyGAM" in texts
-    for value in ("13.9", "10.1", "2.3", "4.1"):  # both sides, annotated
-        assert value in texts
-    for gone in ("14.2", "9.8"):  # earlier merges not drawn
-        assert gone not in texts
-    # 8 data bars (height 18) for the last merge + 2 legend swatches (12)
-    filled = [r for r in rects if r.get("fill") not in (None, "#ffffff")]
-    assert len([r for r in filled if r.get("height") == "18"]) == 8
-    assert len([r for r in filled if r.get("height") == "12"]) == 2
-    assert out.read_bytes().endswith(
-        b"</svg>\n"
-    )  # one trailing newline: the end-of-file hook requires it
-
-    # a merge measured before the NumPy column existed: pyGAM bars only
-    pre_numpy = [
-        (
-            "2026-12-26 1111111",
-            {
-                "fit": 14.2,
-                "gridsearch": 9.8,
-                "predict": 3.1,
-                "confidence_intervals": 2.9,
-            },
-            {},
-        )
-    ]
-    write_svg(out, pre_numpy)
-    root = ET.parse(out).getroot()  # noqa: S314 - parsing our own SVG
-    filled = [e for e in root.iter() if local(e) == "rect" and e.get("height") == "18"]
-    assert len(filled) == 4
-
-    # a hostile merge label must stay inert text, not markup
-    hostile = [('</text><script>x</script><text x="', {"fit": 2.0}, {"fit": 1.5})]
-    write_svg(out, hostile)
-    root = ET.parse(out).getroot()  # noqa: S314 - parsing our own SVG
-    assert not [e for e in root.iter() if local(e) == "script"]
-    texts = " ".join(e.text or "" for e in root.iter() if local(e) == "text")
-    assert "</text>" in texts  # the label arrived escaped, as text
+        benchmarks_table(out)
 
 
 def test_benchmark_readme_block():
-    """The benchmarks page exposes the two generated charts (time and
-    memory) plus the generated measurement table inside the delimited
-    block the bot owns and regenerates - the history lives in the
-    CSV."""
+    """The benchmarks page exposes the generated ratio table inside the
+    delimited block the bot owns and regenerates - a table now, not a
+    chart image, and the history lives in the CSV."""
     from compare_pygam import readme_block
 
     block = readme_block(
-        [
-            (
-                "2026-12-28 9460002",
-                {"fit": 14.2, "gridsearch": 9.8, "predict": 3.1},
-                {"fit": 2.3, "gridsearch": 4.1},
-            )
-        ],
-        pygam_version="0.12.0",
-        svg_ref="docs/benchmarks.svg",
-        memory_svg_ref="docs/benchmarks-memory.svg",
-        table="| Operation | Model | Samples |\n|---|\n| Fit | Linear | 10k |",
+        "2026-12-28 9460002",
+        "0.12.0",
+        "| Operation | Model | Samples |\n|---|\n| Fit | Linear | 10k |",
     )
     assert block.startswith("<!-- benchmarks:start -->\n")
     assert block.endswith("<!-- benchmarks:end -->")
-    assert "![speedup](docs/benchmarks.svg)" in block
-    assert "![memory](docs/benchmarks-memory.svg)" in block
     assert "| Fit | Linear | 10k |" in block  # the generated table
-    assert "9460002" in block  # which merge the chart shows
+    assert "![" not in block  # a table, not a chart image
+    assert "9460002" in block  # which merge the table shows
     assert (
         "against pyGAM" in block and "0.12.0" in block
     )  # the measured version, from the import
@@ -418,13 +319,13 @@ def test_compare_fails_on_inf_to_nan_and_sign_flips(tmp_path, capsys):
     assert "1 inf->inf sign flip" in out
 
 
-def test_benchmark_memory_ratios_and_tables(tmp_path):
-    """The CI CSV carries peak memory per side: the memory reader turns
-    it into the same per-operation ratio shape as the time reader
-    (pyGAM memory over origam memory - above 1 = origam used less), and
-    the table builder renders the last merge's rows with the model and
-    sample count parsed from the scenario name."""
-    from compare_pygam import benchmarks_table, memory_ratios_from_csv, write_csv
+def test_benchmark_table(tmp_path):
+    """The CI CSV carries time and peak memory per side: the table
+    builder renders the last merge's rows as origam-NumPy and origam-C
+    speed-ups (pyGAM time over origam time) and memory savings (pyGAM
+    memory over origam memory), every cell pyGAM divided by origam, with
+    the model and sample count parsed from the scenario name."""
+    from compare_pygam import benchmarks_table, write_csv
 
     pygam = {"linear_8x20_n1e4": {"fit": {"time_s": 2.0, "peak_mem_mb": 100.0}}}
     numpy_k = {"linear_8x20_n1e4": {"fit": {"time_s": 0.5, "peak_mem_mb": 50.0}}}
@@ -432,15 +333,12 @@ def test_benchmark_memory_ratios_and_tables(tmp_path):
     out = tmp_path / "benchmarks.csv"
     write_csv(out, "2026-12-28", "9460002", pygam, numpy_k, origam)
 
-    memory = memory_ratios_from_csv(out)
-    assert memory[-1][0] == "2026-12-28 9460002"
-    assert memory[-1][1] == {"fit": 5.0}  # pyGAM used 5x the C build's memory
-    assert memory[-1][2] == {"fit": 2.0}  # ... and 2x the NumPy twins'
-
     table = benchmarks_table(out)
-    assert "| Operation | Model | Samples |" in table
-    assert "| Fit | Linear | 10k |" in table
-    assert "| 2 | 0.5 | 0.25 |" in table  # at most 3 decimals
-    assert "| 8 |" in table and "| 4 |" in table  # the time speedups vs C and NumPy
-    assert "| 100 | 50 | 20 |" in table  # the memory columns
-    assert "| 5 |" in table and "| 2 |" in table  # the memory savings
+    assert (
+        "| Operation | Model | Samples | origam-NumPy speed-up |"
+        " origam-C speed-up | origam-NumPy memory saving |"
+        " origam-C memory saving |" in table
+    )
+    # every cell is pyGAM / origam: time 2.0/0.5 = 4x (NumPy), 2.0/0.25 =
+    # 8x (C); memory 100/50 = 2x (NumPy), 100/20 = 5x (C)
+    assert "| Fit | Linear | 10k | 4\u00d7 | 8\u00d7 | 2\u00d7 | 5\u00d7 |" in table

@@ -54,7 +54,6 @@ exclude_docs: |
   !api.md
   !benchmarks.md
   !benchmarks.csv
-  !benchmarks.svg
   !references.md
   !notebooks/
   !assets/
