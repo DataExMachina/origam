@@ -102,8 +102,10 @@ likelihood.
 
 ## Why GAMs?
 
-- **Model non-linearity** without hand-engineering transformations — the
-  data chooses the shape.
+- **Model non-linearity** without hand-engineering transformations —
+  the data chooses the shape. On smooth-effect problems a GAM matches
+  much of a black box's fit; on interaction-dominated problems it will
+  not (see [Why GAMs?](https://dataexmachina.github.io/origam/why-gams/)).
 - **Stay interpretable**: every feature's effect is a curve you can plot
   and explain to a stakeholder, a regulator, or yourself.
 - **Quantify uncertainty** with confidence and prediction intervals, not
