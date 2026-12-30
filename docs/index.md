@@ -152,23 +152,11 @@ development, see
 
 ## References
 
-1. Simon N. Wood (2006). *Generalized Additive Models: An Introduction with
-   R*.
-2. Hastie, Tibshirani & Friedman. *The Elements of Statistical Learning*.
-3. James, Witten, Hastie, Tibshirani & Taylor. *An Introduction to
-   Statistical Learning with Applications in Python*.
-4. Eilers & Marx (1996). *Flexible Smoothing with B-splines and Penalties*.
-5. Larsen (2015). *GAM: The Predictive Modeling Silver Bullet*.
-6. Eilers, Marx & Durbán (2015). *Twenty Years of P-splines*.
-7. Wood & Fasiolo (2017). *A Generalized Fellner-Schall Method for
-   Smoothing Parameter Optimization* — the smoothing-parameter update
-   `fit_fs` implements.
-8. Marra & Wood (2011). *Practical Variable Selection for Generalized
-   Additive Models* — the variable-selection method `select_terms`
-   implements.
-9. Wood (2011). *Fast Stable Restricted Maximum Likelihood and Marginal
-   Likelihood Estimation of Semiparametric Generalized Linear Models* —
-   the REML criterion behind origam's statistics.
+The method's foundations: Wood (2006), *Generalized Additive Models:
+An Introduction with R*, and Eilers & Marx (1996), *Flexible Smoothing
+with B-splines and Penalties* — the P-splines behind every smooth
+term. The full list, each reference tied to the feature it backs, is
+on the [References](references.md) page.
 
 origam is a fork of [pyGAM](https://github.com/dswah/pyGAM): Daniel
 Servén, & Charlie Brummitt. (2018). *pyGAM: Generalized Additive Models
