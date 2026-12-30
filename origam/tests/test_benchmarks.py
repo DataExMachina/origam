@@ -341,6 +341,7 @@ def test_benchmark_chart_svg(tmp_path):
     filled = [r for r in rects if r.get("fill") not in (None, "#ffffff")]
     assert len([r for r in filled if r.get("height") == "18"]) == 8
     assert len([r for r in filled if r.get("height") == "12"]) == 2
+    assert out.read_bytes().endswith(b"</svg>\n")  # one trailing newline: the end-of-file hook requires it
 
     # a merge measured before the NumPy column existed: pyGAM bars only
     pre_numpy = [
