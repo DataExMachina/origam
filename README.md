@@ -214,17 +214,19 @@ regenerated at every code merge — the `fit` operation:
 
 <!-- performance:start -->
 Every cell is pyGAM divided by origam - above 1×, origam is the
-faster (resp. leaner) side. Best of 3, `OPENBLAS_NUM_THREADS=1`,
-pyGAM 0.12.0, at merge 2026-12-30 00576bd. Full history:
+faster (resp. leaner) side. Timing = best of 3 wall clock; memory =
+Python/NumPy tracked peak allocated memory (`tracemalloc`, not
+total process RSS). `OPENBLAS_NUM_THREADS=1`,
+pyGAM 0.12.0, at merge 2026-12-30 01f1ec5. Full history:
 `docs/benchmarks.csv`; the per-operation detail lives in
 [docs/benchmarks.md](docs/benchmarks.md).
 
-| Model | Samples | Speed-up (NumPy) | Speed-up (C) | Memory saving (NumPy) | Memory saving (C) |
+| Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
 |---|---|---|---|---|---|
-| Linear | 10k | 6.37× | 8.6× | 9.93× | 13.5× |
-| Linear | 100k | 17.9× | 41.2× | 20.2× | 20.2× |
-| Logistic | 100k | 12.9× | 36.7× | 18.3× | 18.3× |
-| Poisson | 100k | 14.5× | 48.5× | 19× | 19× |
+| Linear | 10k | 5.075× | 7.077× | 9.932× | 13.525× |
+| Linear | 100k | 14.955× | 35.268× | 20.155× | 20.154× |
+| Logistic | 100k | 9.967× | 31.221× | 18.289× | 18.287× |
+| Poisson | 100k | 9.868× | 36.953× | 18.991× | 18.99× |
 <!-- performance:end -->
 
 origam ships two interchangeable kernel sets — **origam-C** (the Linux
