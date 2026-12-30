@@ -12,6 +12,7 @@ drop-in NumPy version.
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 
 import numpy as np
 import scipy as sp
@@ -167,6 +168,19 @@ class Design:
         return KERNELS if self.lens.max() <= KERNELS.MAX_ORDER + 1 else _kernels_py
 
     # -- evaluation ---------------------------------------------------------
+
+    def on(self, X):
+        """The same design for other rows, re-evaluated at every pass.
+
+        Only the basis values depend on X: everything else is shared.
+        """
+        other = copy(self)
+        other.X = X.tocsr() if sp.sparse.issparse(X) else X
+        other.n = X.shape[0]
+        other.shape = (other.n, self.m)
+        other._last = (None, None, None)
+        other._start = other._val = None
+        return other
 
     def _evaluate(self, a, b):
         """Runs of the rows a..b: start (R, b - a), list of (b - a, len) values."""
