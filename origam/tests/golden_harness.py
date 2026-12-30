@@ -343,7 +343,9 @@ SCENARIOS = [
         "poisson_mixed",
         "poisson",
         "log",
-        lambda: PoissonGAM(s(0) + l(1) + f(2)),
+        # the archive was recorded with a ridge of 0.6 on the raw slope of l(1).
+        # On the slope per standard deviation, that is 0.6 over its variance
+        lambda: PoissonGAM(s(0) + l(1, lam=0.6 / 0.08586739248418833) + f(2)),
         _y_counts,
         x_fn=_x_with_factor(n_cont=2, n_cat=3),
     ),
