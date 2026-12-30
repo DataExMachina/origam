@@ -205,8 +205,10 @@ regenerated from the recorded measurements in
 
 ![Performance per operation, faster than pyGAM (log scale)](docs/benchmarks.svg)
 
-Memory usage is also substantially reduced, with approximately 20× lower
-peak memory on large fitting workloads.
+Approximately **20× lower peak memory** on large fitting workloads —
+measured in the controlled macOS benchmark (49–56 MB for origam versus
+988–995 MB for pyGAM at n=100k; the CI chart above tracks times, not
+memory — details in [docs/benchmarks.md](docs/benchmarks.md)).
 
 Results depend on dataset size, model configuration, hardware and numerical
 libraries: these figures are measurements of specific workloads, not
