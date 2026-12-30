@@ -287,7 +287,8 @@ def test_cyclic_p_spline_custom_period():
     y = X > 0.5
 
     # when modeling the full period, we get close with a periodic basis
-    gam = LinearGAM(s(0, basis="cp", n_splines=4, spline_order=0)).fit(X, y)
+    # (lam=0: the penalty smooths a square wave)
+    gam = LinearGAM(s(0, basis="cp", n_splines=4, spline_order=0, lam=0)).fit(X, y)
     assert np.allclose(gam.predict(X), y)
     assert np.allclose(gam.edge_knots_[0], [0, 1])
 
