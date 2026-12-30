@@ -77,6 +77,16 @@ def test_compare_accepts_the_same_non_finite_values(tmp_path):
     assert differential.compare(str(ref), str(new)) is False
 
 
+def test_compare_counts_the_fits_that_raise_on_both_sides(tmp_path, capsys):
+    """The same error on both sides is no difference, but nothing was compared:
+    11 of the 300 models raised IndexError without anyone seeing it."""
+    ref, new = tmp_path / "ref.npz", tmp_path / "new.npz"
+    for path in (ref, new):
+        np.savez(path, **{"1/search:error": np.array("IndexError")})
+    assert differential.compare(str(ref), str(new)) is False
+    assert "1 fit(s) raise on both sides: IndexError 1" in capsys.readouterr().out
+
+
 def test_compare_reports_an_unknown_output_without_raising(tmp_path, capsys):
     """An output with no tolerance entry is reported as a failure with
     its name - never a TypeError from judging against a None
