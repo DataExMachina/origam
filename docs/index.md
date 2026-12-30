@@ -95,7 +95,10 @@ each term's smoothness is estimated from the data (GCV/UBRE gridsearch,
 or REML / Fellner-Schall), and terms can carry shape constraints such as
 monotonicity or concavity. Beyond univariate smooths it also supports
 **linear terms**, **factor terms**, **tensor interactions** (`te()`,
-`ti()`) and **offsets**.
+`ti()`) and **offsets** — and specialized models beyond this equation
+(zero-inflated counts, quantile and expectile regression, Student-t
+robustness), each replacing the single distribution with its own
+likelihood.
 
 ## Why GAMs?
 

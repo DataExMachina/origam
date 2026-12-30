@@ -59,8 +59,13 @@ gam = LinearGAM(s(0, n_splines=8, by=1, by_dtype="factor"))
 | `TweedieGAM` | Tweedie (1 < power < 2) | log |
 | `QuantileGAM` | asymmetric Laplace | identity |
 | `NegativeBinomialGAM` | negative binomial | log |
-| `ZeroInflatedPoissonGAM` | zero-inflated Poisson (a two-part mixture: a latent Poisson GAM with a constant structural-zero probability, fitted by EM) | log |
+| `ZeroInflatedPoissonGAM` | zero-inflated Poisson (a latent Poisson GAM with a structural-zero probability, fitted by EM) | log |
 | `ExpectileGAM` | — (expectile regression) | identity |
+
+**Zero-inflated counts.** `ZeroInflatedPoissonGAM` models an excess of
+exact zeros: `P(Y=0) = π + (1-π)·exp(-μ)`, and the mean response is
+`(1 - π_) · μ`. The structural-zero probability is estimated by EM and
+exposed as `pi_`; pass `pi=0.1` to fix it instead.
 
 ## Custom models
 
@@ -92,7 +97,9 @@ Two alternatives to the grid search exist as public methods:
   2017) — no grid, one pass.
 - `gam.select_terms(X, y)` performs practical variable selection
   (Marra & Wood 2011): terms whose contribution does not clear their
-  smoothing penalty are shrunk out.
+  smoothing penalty are shrunk out. It is a shrinkage heuristic, not a
+  test: treat the kept terms as the starting model, refit, and read
+  them with the p-value caveat above.
 
 ## Interpretation
 
