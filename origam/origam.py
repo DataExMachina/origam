@@ -1,4 +1,4 @@
-"""pyGAM Model Clases"""
+"""origam model classes"""
 
 import html
 import importlib.metadata
@@ -411,7 +411,7 @@ class GAM(Core, MetaTermMixin):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -3519,15 +3519,14 @@ class GAM(Core, MetaTermMixin):
         # validate objective
         if objective not in ["auto", "GCV", "UBRE", "AIC", "AICc"]:
             raise ValueError(
-                "objective mut be in "
-                f"['auto', 'GCV', 'UBRE', 'AIC', 'AICc'], '\
-                             'but found objective = {objective}"
+                "objective must be in ['auto', 'GCV', 'UBRE', 'AIC', 'AICc'], "
+                f"but found {objective}"
             )
 
         # check objective
         if self.distribution._known_scale:
             if objective == "GCV":
-                raise ValueError("GCV should be used for models withunknown scale")
+                raise ValueError("GCV should be used for models with unknown scale")
             if objective == "auto":
                 objective = "UBRE"
 
@@ -4160,23 +4159,33 @@ class GAM(Core, MetaTermMixin):
         Raises
         ------
         ValueError
-            if the file is not a pyGAM archive, or was saved from a
+            if the file is not an origam archive, or was saved from a
             different model class than the one load was called on
+        OSError
+            if the file cannot be read, e.g. FileNotFoundError
         """
-        try:
-            with np.load(path, allow_pickle=False) as data:
-                meta = json.loads(str(data["meta"]))
-                coef_ = data["coef_"]
-                stats_arrays = {
-                    "edof_per_coef": data["stat__edof_per_coef"],
-                    "cov": data["stat__cov"],
-                    "se": data["stat__se"],
-                }
-        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
-            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+        with open(path, "rb") as fh:  # a missing file raises FileNotFoundError
+            try:
+                with np.load(fh, allow_pickle=False) as data:
+                    meta = json.loads(str(data["meta"]))
+                    coef_ = data["coef_"]
+                    stats_arrays = {
+                        "edof_per_coef": data["stat__edof_per_coef"],
+                        "cov": data["stat__cov"],
+                        "se": data["stat__se"],
+                    }
+            except (
+                OSError,
+                EOFError,
+                ValueError,
+                KeyError,
+                TypeError,
+                zipfile.BadZipFile,
+            ) as error:
+                raise ValueError(f"{path} is not a valid origam archive") from error
 
         if not isinstance(meta, dict):
-            raise ValueError(f"{path} is not a valid pyGAM archive")
+            raise ValueError(f"{path} is not a valid origam archive")
         try:
             class_name = meta["class"]
             classes_meta = meta["classes_"]
@@ -4186,9 +4195,9 @@ class GAM(Core, MetaTermMixin):
             statistics_meta = meta["statistics"]
             params = meta["params"]
         except (KeyError, TypeError) as error:
-            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+            raise ValueError(f"{path} is not a valid origam archive") from error
         if not isinstance(class_name, str) or not isinstance(statistics_meta, dict):
-            raise ValueError(f"{path} is not a valid pyGAM archive")
+            raise ValueError(f"{path} is not a valid origam archive")
 
         if cls is not GAM:
             if class_name != cls.__name__:
@@ -4230,7 +4239,7 @@ class GAM(Core, MetaTermMixin):
             gam.link = link
             gam._validate_params()
         except (KeyError, TypeError, ValueError, RecursionError) as error:
-            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+            raise ValueError(f"{path} is not a valid origam archive") from error
 
         if coef_.ndim != 1 or len(coef_) != gam.terms.n_coefs:
             raise ValueError(
@@ -4442,7 +4451,7 @@ class LinearGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -4876,7 +4885,7 @@ class LogisticGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -5135,7 +5144,7 @@ class PoissonGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -5879,7 +5888,7 @@ class GammaGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -5998,7 +6007,7 @@ class InvGaussGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -6127,7 +6136,7 @@ class ExpectileGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
