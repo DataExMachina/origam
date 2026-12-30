@@ -272,7 +272,7 @@ def write_svg(path, merges):
         f'text-anchor="middle" fill="{_TEXT}">pygam = 1</text>'
         + "".join(ticks)
         + "".join(rows)
-        + "</svg>"
+        + "</svg>\n"
     )
     path.write_text(svg, encoding="utf-8")
 
