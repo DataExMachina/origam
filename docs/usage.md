@@ -29,8 +29,9 @@ gam = LinearGAM(s(0) + l(1) + f(2) + ti(3, 4))
 
 Every term has a penalty, `lam=0.6` by default. That of `l(i)` is a ridge on
 the slope per standard deviation: the unit and the origin of the feature play
-no part. That of `s(i, by=j)` still depends on the unit of feature `j`: far
-below 1, it flattens the curve, so rescale such a feature.
+no part. Nor does the unit of feature `j` in `s(i, by=j)`. But where `j`
+varies little around a large mean, like a price, `s(i) + s(i, by=j)` holds
+nearly the same curve twice: center `j` first.
 
 ## Shape constraints
 
