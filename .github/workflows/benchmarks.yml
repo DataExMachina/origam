@@ -16,6 +16,11 @@ on:
       - "CHANGELOG.md"
   workflow_dispatch:
 
+# one run at a time: two runs would push to the same branch, and the second
+# push is refused. Of the merges that wait, only the last one is measured.
+concurrency:
+  group: benchmarks
+
 jobs:
   track:
     name: measure and open the tracking PR
