@@ -25,14 +25,18 @@ theme:
 
 plugins:
   - search
-  - mkdocs-jupyter
+  - mkdocs-jupyter:
+      # not the .md pages: pandoc reads the ::: of api.md as unclosed divs
+      ignore: ["*.md"]
   - mkdocstrings:
       handlers:
         python:
           paths: [.]
           options:
             docstring_style: numpy
-            show_source: true
+            show_source: false
+            show_root_heading: true
+            heading_level: 3
 
 nav:
   - Home: index.md
@@ -43,6 +47,10 @@ nav:
   - Performance: benchmarks.md
   - API reference: api.md
   - References: references.md
+
+# with --strict (docs.yml), a link to a missing anchor fails the build
+validation:
+  anchors: warn
 
 # Fail-closed allowlist: everything in docs/ is excluded unless listed.
 # docs/ also holds internal records (identity notes, session recaps, the
