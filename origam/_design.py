@@ -11,6 +11,7 @@ drop-in NumPy version.
 """
 
 import os
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from copy import copy
 
@@ -26,6 +27,16 @@ try:
     from origam import _kernels
 except ImportError:
     _kernels = None
+    # the C kernels are built on Linux only; elsewhere the NumPy kernels
+    # run, which are slower. A silent slowdown is what this project fights,
+    # so the import says so - unless the fallback was chosen on purpose.
+    if not os.environ.get("ORIGAM_DISABLE_NATIVE"):
+        warnings.warn(
+            "the C kernels are unavailable: origam runs its NumPy kernels, "
+            "which are slower. The C kernels are built on Linux only; on "
+            "Linux, install a C compiler and reinstall origam to get them.",
+            stacklevel=1,
+        )
 
 KERNELS = _kernels if _kernels is not None else _kernels_py
 
