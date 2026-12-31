@@ -38,7 +38,7 @@ numbers.
 <!-- benchmarks:start -->
 origam-C and origam-NumPy measured against pyGAM
 0.12.0, baseline 1.0, medians of the last 10 code
-merges up to 2026-12-31 5028c97, on the
+merges up to 2026-12-31 34a4259, on the
 ubuntu runners (best of 3, `OPENBLAS_NUM_THREADS=1`): every cell
 is pyGAM divided by origam - a speed-up above 1× means origam is
 faster, a memory saving above 1× means origam is leaner. Runner
@@ -48,8 +48,8 @@ ratios compare merges with each other.
 |---|---|---|---|---|---|---|
 | Confidence intervals | Linear | 10k | 3× | 13× | 1.8× | 4.8× |
 | Fit | Linear | 10k | 5.6× | 8× | 9.9× | 14× |
-| Gridsearch | Linear | 10k | 10× | 13× | 10× | 12× |
-| Predict | Linear | 10k | 12× | 26× | 2.4× | 2.5× |
+| Gridsearch | Linear | 10k | 11× | 13× | 10× | 12× |
+| Predict | Linear | 10k | 12× | 30× | 2.4× | 2.5× |
 | Confidence intervals | Linear | 100k | 6.2× | 26× | 15× | 33× |
 | Fit | Linear | 100k | 15× | 38× | 20× | 20× |
 | Gridsearch | Linear | 100k | 32× | 75× | 20× | 20× |
@@ -58,7 +58,7 @@ ratios compare merges with each other.
 | Fit | Logistic | 100k | 9.8× | 32× | 18× | 18× |
 | Gridsearch | Logistic | 100k | 11× | 38× | 18× | 19× |
 | Predict | Logistic | 100k | 16× | 40× | 17× | 18× |
-| Confidence intervals | Poisson | 100k | 6.1× | 26× | 15× | 33× |
+| Confidence intervals | Poisson | 100k | 6.2× | 26× | 15× | 33× |
 | Fit | Poisson | 100k | 10× | 40× | 19× | 19× |
 | Gridsearch | Poisson | 100k | 12× | 43× | 18× | 19× |
 | Predict | Poisson | 100k | 16× | 41× | 17× | 17× |

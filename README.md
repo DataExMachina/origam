@@ -217,7 +217,7 @@ faster (resp. leaner) side. Timing = best of 3 wall clock; memory =
 Python/NumPy tracked peak allocated memory (`tracemalloc`, not
 total process RSS). `OPENBLAS_NUM_THREADS=1`,
 pyGAM 0.12.0, medians of the last 10 code merges up to
-2026-12-31 5028c97. Full history:
+2026-12-31 34a4259. Full history:
 `docs/benchmarks.csv`; the per-operation detail lives in
 [docs/benchmarks.md](docs/benchmarks.md).
 
