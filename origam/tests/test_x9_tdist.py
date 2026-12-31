@@ -69,6 +69,16 @@ def test_tdist_degenerate_constant_y():
     assert np.all(np.isfinite(gam.predict(X)))
 
 
+def test_tdist_scale_does_not_depend_on_the_unit_of_y():
+    """The scale is iterated until it settles, relative to itself: with y
+    around 1e-6, the loop stopped at once and the scale was 7% too large."""
+    X, y, _, _ = _contaminated_fixture()
+    gam, scaled = TGAM(s(0)).fit(X, y), TGAM(s(0)).fit(X, y * 1e-9)
+    np.testing.assert_allclose(
+        scaled.statistics_["scale"] / 1e-9, gam.statistics_["scale"], rtol=1e-6
+    )
+
+
 def test_tdist_gaussian_limit():
     """RED-3: with df = 1e5 the robust weights -> 1 and the fit matches
     LinearGAM's."""

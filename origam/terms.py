@@ -429,7 +429,9 @@ class Term(Core):
             # on the original coefficients beta = Z alpha
             total = sp.sparse.csc_array(total)
             total = Z.T.dot(total).dot(Z)
-        return total
+        # on the raw coefficients, the same lam would leave a feature in bytes
+        # alone and flatten a rate
+        return total * getattr(self, "variance_", 1.0)
 
     def build_constraints(self, coef, constraint_lam, constraint_l2):
         """
@@ -490,7 +492,7 @@ class Term(Core):
         if Cs.nnz > 0:
             Cs += sp.sparse.diags(constraint_l2 * np.ones(Cs.shape[0]))
 
-        return Cs
+        return Cs * getattr(self, "variance_", 1.0)
 
 
 class MetaTermMixin:
@@ -732,6 +734,24 @@ class Intercept(Term):
         return [np.zeros(n, dtype=np.int32)], [np.ones((n, 1))]
 
 
+def _squared_unit(z):
+    """The squared unit of a feature that multiplies a smooth, like ``by=``.
+
+    Its mean square over the rows where it is not zero: 1 for an indicator,
+    however rare. So ``lam`` means what it means in ``s(x)``, on the rows that
+    count. At most 100 times its variance: far from zero, the mean square is so
+    much larger that it would flatten an interaction.
+    """
+    z = z.astype(float)
+    rows = np.count_nonzero(z)
+    if not rows:
+        return 1.0
+    total = z @ z
+    if np.ptp(z) > 0:
+        total = min(total, 100 * len(z) * np.var(z))
+    return float(total / rows)
+
+
 class LinearTerm(Term):
     """Creates an instance of a LinearTerm.
 
@@ -846,16 +866,6 @@ class LinearTerm(Term):
                 )
         return self
 
-    def build_penalties(self, verbose=False):
-        """The penalty of the term, on the slope per standard deviation.
-
-        On the raw slope, the same lam would leave a feature in bytes alone
-        and flatten a rate.
-        """
-        return super().build_penalties(verbose=verbose) * getattr(
-            self, "variance_", 1.0
-        )
-
     def build_columns(self, X, verbose=False):
         """Construct the model matrix columns for the term.
 
@@ -956,6 +966,10 @@ class SplineTerm(Term):
         For example, if ``feature`` = 2 ``by`` = 0, then the term will produce:
 
         >>> x0 * f(x2)
+
+        Its unit plays no part: ``lam`` means what it means without ``by``.
+        When it varies little around a large mean and the model also has
+        ``s(feature)``, center it, or the two terms compete.
 
     by_dtype : {'numeric', 'factor'}, optional, default='numeric'
 
@@ -1205,6 +1219,10 @@ class SplineTerm(Term):
             raise ValueError(
                 f"by variable requires feature {self.by}, but X has only {X.shape[1]} dimensions"
             )
+
+        self.variance_ = 1.0
+        if self.by is not None and self.by_dtype == "numeric":
+            self.variance_ = _squared_unit(dense_col(X[:, self.by]))
 
         if not hasattr(self, "edge_knots_"):
             self.edge_knots_ = gen_edge_knots(
@@ -1941,6 +1959,15 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             raise ValueError(
                 f"by variable requires feature {self.by}, but X has only {X.shape[1]} dimensions"
             )
+
+        # a linear marginal multiplies the other ones, like by=
+        self.variance_ = 1.0
+        if self.by is not None:
+            self.variance_ *= _squared_unit(dense_col(X[:, self.by]))
+        for t in self._terms:
+            if isinstance(t, LinearTerm):
+                self.variance_ *= _squared_unit(dense_col(X[:, t.feature]))
+                t.variance_ = 1.0
         return self
 
     def _build_tensor_sum_to_zero_Z(self, X):
@@ -2068,7 +2095,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             # the tensor-level sum-to-zero constraint (#530): the raw
             # kron penalty conjugated into the reduced space
             P = Z.T.dot(P).dot(Z)
-        return P
+        return P * getattr(self, "variance_", 1.0)
 
     def _build_marginal_penalties(self, i):
         for j, term in enumerate(self._terms):
@@ -2123,7 +2150,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             )
         if Z is not None:
             C = Z.T.dot(C).dot(Z)
-        return C.tocsc()
+        return C.tocsc() * getattr(self, "variance_", 1.0)
 
     def _build_marginal_constraints(self, i, coef, constraint_lam, constraint_l2):
         """Builds a constraint matrix for a marginal term in the tensor term.

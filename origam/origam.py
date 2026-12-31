@@ -991,21 +991,18 @@ class GAM(Core, MetaTermMixin):
     def _ridge(self):
         """What the ridge on the normal equations weighs on each coefficient.
 
-        A slope counts per standard deviation, like in its penalty. Next to a
-        linear term, the intercept hardly counts: it is the value at zero, as
-        large as the slope times the mean, and a ridge on it drags the slope of
-        a timestamp to zero.
+        It is in the units of the features, like the penalties. Next to a term
+        that has a unit, the intercept hardly counts: it is the value at zero,
+        as large as the slope times the mean, and a ridge on it drags the slope
+        of a timestamp to zero.
         """
-        linear = any(isinstance(t, LinearTerm) for t in self.terms)
-        return np.concatenate(
-            [
-                np.full(
-                    t.n_coefs,
-                    EPS if linear and t.isintercept else getattr(t, "variance_", 1.0),
-                )
-                for t in self.terms
+        units = [getattr(t, "variance_", 1.0) for t in self.terms]
+        if any(unit != 1.0 for unit in units):
+            units = [
+                EPS if t.isintercept else unit
+                for t, unit in zip(self.terms, units, strict=True)
             ]
-        )
+        return np.repeat(units, [t.n_coefs for t in self.terms])
 
     def _P(self):
         """
@@ -1138,6 +1135,8 @@ class GAM(Core, MetaTermMixin):
         else:
             w = np.asarray(weights, dtype=float).ravel()
         N = design.gram(w)[0]
+        # what a flat term is compared to, in the unit of y
+        spread = np.cov(np.asarray(y, dtype=float).ravel(), aweights=w, ddof=0)
         self.fs_n_iter_ = 0
         for _ in range(max_iter):
             self.fs_n_iter_ += 1
@@ -1172,7 +1171,7 @@ class GAM(Core, MetaTermMixin):
                     continue
                 block = slice(offsets[j], offsets[j + 1])
                 betaSb = float(coef[block] @ (S_j @ coef[block]))
-                if betaSb <= 1e-12 * max(1.0, phi * rank_j):
+                if betaSb <= 1e-12 * max(spread, phi * rank_j):
                     updates.append((j, [max_lam]))
                     continue
                 tr_AinvS = float(np.sum(Ainv[block, block] * S_j))
@@ -4746,7 +4745,7 @@ class TGAM(DistributionParamMixin, GAM):
             for _ in range(10):
                 super(TGAM, self).fit(X, y, weights=weights, _modelmat=design)
                 sigma = self.distribution.scale
-                if prev is not None and abs(sigma - prev) <= 1e-6 * max(1.0, sigma):
+                if prev is not None and abs(sigma - prev) <= 1e-6 * sigma:
                     break
                 prev = sigma
             else:
