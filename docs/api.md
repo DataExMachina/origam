@@ -5,8 +5,6 @@ The docstrings are rendered from the source (numpydoc format).
 ## Models
 
 ::: origam.origam.GAM
-    options:
-      members: false
 
 ::: origam.origam.LinearGAM
 ::: origam.origam.LogisticGAM

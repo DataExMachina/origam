@@ -13,9 +13,9 @@ A model is specified as a sum of terms over the feature columns:
 | Term | Meaning |
 |---|---|
 | `s(i)` | a penalized B-spline smooth of feature `i` |
-| `f(i)` | a factor (categorical) term of feature `i` |
+| `f(i)` | a factor (categorical) term of feature `i`: any numeric codes, but `predict` refuses a category unseen at fit time |
 | `l(i)` | a linear term |
-| `intercept()` | the model intercept as an explicit, penalized term |
+| `intercept()` | the model intercept as an explicit term, never penalized |
 | `te(i, j)` | a full tensor product interaction |
 | `ti(i, j)` | a pure tensor interaction (the main-effect directions excluded, mgcv semantics) |
 
@@ -26,6 +26,11 @@ from origam import LinearGAM, s, f, l, intercept, te, ti
 # a factor term on feature 2, and a pure interaction
 gam = LinearGAM(s(0) + l(1) + f(2) + ti(3, 4))
 ```
+
+Every term has a penalty, `lam=0.6` by default. That of `l(i)` is a ridge on
+the slope per standard deviation: the unit and the origin of the feature play
+no part. That of `s(i, by=j)` still depends on the unit of feature `j`: far
+below 1, it flattens the curve, so rescale such a feature.
 
 ## Shape constraints
 
@@ -86,6 +91,9 @@ gam.fit(X, y, offset=o)          # the GLM offset: g(mu) = f(X) + offset
 gam.gridsearch(X, y)             # a grid search over the smoothing parameters
 ```
 
+`fit` keeps the smoothing parameters of the terms; `gridsearch` chooses them
+by GCV (UBRE when the scale is known), or by `objective="AIC"` or `"AICc"`.
+
 The fit statistics land in `gam.statistics_` after fitting: `edof`, `scale`,
 `AIC`, `AICc`, `pseudo_r2`, `GCV`/`UBRE`, and — for Gaussian + identity —
 `REML`.
@@ -94,7 +102,7 @@ Two alternatives to the grid search exist as public methods:
 
 - `gam.fit_fs(X, y)` selects each term's smoothing parameter during the
   fit itself, via the generalized Fellner-Schall update (Wood & Fasiolo
-  2017) — no grid, one pass.
+  2017) — no grid: it refits until the parameters settle.
 - `gam.select_terms(X, y)` performs practical variable selection
   (Marra & Wood 2011): terms whose contribution does not clear their
   smoothing penalty are shrunk out. It is a shrinkage heuristic, not a
@@ -105,7 +113,7 @@ Two alternatives to the grid search exist as public methods:
 
 ```python
 gam.predict(X_new)                       # point predictions
-gam.prediction_intervals(X_new)          # prediction intervals
+gam.prediction_intervals(X_new)          # prediction intervals of a LinearGAM
 gam.confidence_intervals(X_new)          # confidence intervals
 gam.partial_dependence(0, X_grid)        # term 0's partial dependence
 gam.summary()                            # the statistics table
@@ -115,19 +123,25 @@ gam.summary()                            # the statistics table
 function**; `prediction_intervals` quantify the uncertainty of a **new
 observation** (the mean's uncertainty plus the response noise) — they are
 wider by construction. Use the first to read the model, the second to
-predict.
+predict. The other families have no closed form: they simulate, from refits
+of the training data, with
+`gam.prediction_intervals(X, y, sample_at_X=X_new)`.
 
 ## Statistical considerations
 
 - **p-values.** The per-term p-values in `summary()` are exact only for
   models with known smoothing parameters. When the smoothing parameters
-  have been estimated from the data (the default — GCV/UBRE gridsearch,
-  `fit_fs`), the p-values are typically too small: treat them as
+  have been estimated from the data (`gridsearch`, `fit_fs`), the
+  p-values are typically too small: treat them as
   indicative, not as formal tests. `summary()` carries the same warning.
-- **REML** is available for Gaussian models with the identity link; the
-  other families use GCV/UBRE.
-- **Intervals** are built from the Bayesian framing of the penalized
-  fit (as in Wood 2006): they are pointwise, not simultaneous.
+  A term that is an exact combination of the others cannot be tested: its
+  p-value is reported as 1.0.
+- **REML** is reported for Gaussian models with the identity link. It is
+  not an objective of `gridsearch`.
+- **Intervals** are pointwise, not simultaneous. They come from the
+  frequentist covariance of the coefficients, which leaves out the
+  smoothing bias: where the curve bends fast, they cover less than their
+  nominal level.
 
 ## Persistence
 
