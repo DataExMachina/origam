@@ -44,6 +44,9 @@ fixtures.
   year as linear feature, its draws were 13 times too wide.
 - **`load`** raises `FileNotFoundError` on a missing file; it used to say
   "not a valid archive".
+- **`fit_fs`** no longer returns a flat model when `y` is tiny (around
+  1e-6): the threshold under which a term counts as flat was absolute. So was
+  the stopping rule of `TGAM`, and its scale was 7% too large there.
 - **p-values** of a term are now right when two other terms are confounded
   with each other (`s(0) + l(0) + s(1)`): a pseudo-inverse let rounding
   decide the rank. 6 of 289 random test models were wrong by more than 0.01,
