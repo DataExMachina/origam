@@ -91,11 +91,12 @@ link function, and turned into a prediction:
 Because the effects stay separate and additive, you can plot $f_j$ for
 any feature and read exactly how the model uses it — the partial
 dependence. origam builds these functions from **penalized B-splines**;
-each term's smoothness is estimated from the data (GCV/UBRE gridsearch,
-or REML / Fellner-Schall), and terms can carry shape constraints such as
-monotonicity or concavity. Beyond univariate smooths it also supports
-**linear terms**, **factor terms**, **tensor interactions** (`te()`,
-`ti()`) and **offsets** — and specialized models beyond this equation
+each term's smoothness can be estimated from the data (a GCV/UBRE grid
+search, or the Fellner-Schall update), and terms can carry shape
+constraints such as monotonicity or concavity. Beyond univariate smooths
+it also supports **linear terms**, **factor terms**, **tensor
+interactions** (`te()`, `ti()`) and **offsets** — and specialized models
+beyond this equation
 (zero-inflated counts, quantile and expectile regression, Student-t
 robustness), each replacing the single distribution with its own
 likelihood.
@@ -146,10 +147,11 @@ origam is not published to PyPI; install from the repository:
 pip install git+https://github.com/DataExMachina/origam.git
 ```
 
-Requirements: Python 3.11–3.15, NumPy ≥ 1.24 and SciPy ≥ 1.15 (Python
-3.15 uses a separate SciPy range — see `pyproject.toml`). Binary wheels
-with the C kernels ship for Linux (x86_64, arm64); every other platform
-runs the NumPy kernels. The package installs and imports as `origam`. For
+Requirements: Linux (x86_64 or arm64), Python 3.11–3.15, NumPy ≥ 1.24
+and SciPy ≥ 1.15 (Python 3.15 uses a separate SciPy range — see
+`pyproject.toml`). No other platform is built or tested. The C kernels are
+compiled at installation; without a compiler, origam runs its NumPy
+kernels. The package installs and imports as `origam`. For
 development, see
 [CONTRIBUTING.md](https://github.com/DataExMachina/origam/blob/main/CONTRIBUTING.md).
 

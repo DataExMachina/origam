@@ -49,7 +49,7 @@ of it.
 
 ![Partial dependence of wage on year and age](figures/wage_pdep.png)
 
-*From the [wage example](examples.md#wage-regression--islr-wage): the
+*From the [wage example](examples.md#wage-regression-islr-wage): the
 model's learned effect of calendar year and of age on wages. You can
 hand this to a domain expert and have a real conversation — wages rise
 steeply through early career, plateau, then decline toward retirement.*
@@ -138,7 +138,7 @@ origam is built to make the good case easy:
   terms, tensor interactions, offsets and `by=` smooths.
 - **Shape constraints** (monotonic, convex, concave) when the domain
   demands them.
-- **Automatic smoothing** via GCV/UBRE gridsearch, REML, or the
+- **Automatic smoothing** via a GCV/UBRE grid search or the
   Fellner-Schall update — no manual penalty tuning required.
 - **scikit-learn compatibility** so GAMs drop into pipelines,
   `GridSearchCV` and `clone()`.

@@ -111,9 +111,8 @@ download a prebuilt wheel):
 pip install git+https://github.com/DataExMachina/origam.git
 ```
 
-Wheels ship for Linux only: on macOS and Windows, install from source and
-run the NumPy kernels — the [platform notes](#wheels-and-kernels-per-platform)
-at the bottom of this page.
+origam supports Linux only (x86_64 and arm64): see the
+[platform notes](#wheels-and-kernels-per-platform) at the bottom of this page.
 
 Requires Python 3.11–3.15, NumPy ≥ 1.24 and SciPy ≥ 1.15 (Python 3.15
 uses a separate SciPy range).
@@ -264,11 +263,11 @@ instructions and contribution guidelines.
 
 ## Wheels and kernels per platform
 
-Binary wheels ship for Linux (x86_64, arm64) only, with the C kernels,
-and are attached to GitHub releases when one is published — they are
-not on PyPI yet. On macOS and Windows, install from source (no
-compiler required) and origam runs its NumPy kernels there by
-decision:
+Linux (x86_64, arm64) is the only supported platform: nothing is built or
+tested elsewhere. Its binary wheels carry the C kernels and are attached
+to GitHub releases when one is published — they are not on PyPI yet. An
+install from source compiles the C kernels too, and falls back to the
+NumPy kernels when there is no compiler:
 
 ```
 git clone https://github.com/DataExMachina/origam.git

@@ -12,7 +12,7 @@ p-value caveat repeated in each summary is discussed once in
 
 | Example | Dataset | Task | Model | n |
 |---|---|---|---|---|
-| [Wage](#wage-regression--islr-wage) | ISLR `Wage` (2003–2009) | regression | `LinearGAM` | 3000 |
+| [Wage](#wage-regression-islr-wage) | ISLR `Wage` (2003–2009) | regression | `LinearGAM` | 3000 |
 | [Credit default](#credit-default-classification) | ISLR `Default` | binary classification | `LogisticGAM` | 10000 |
 | [Chicago](#chicago-pollution-and-mortality-counts) | NMMAPS Chicago (R `gamair`) | count regression | `PoissonGAM` | 4863 |
 
@@ -140,8 +140,8 @@ Feature Function                  Lambda               Rank         EDoF        
 ================================= ==================== ============ ============ ============ ============
 f(0)                              [0.6]                1            1.0          2.51e-03     **
 s(1)                              [0.6]                9            3.5          0.00e+00     ***
-s(2)                              [0.6]                9            4.1          5.12e-01
-intercept                                              1            1.0          1.00e+00
+s(2)                              [0.6]                9            4.1          6.12e-01
+intercept                                              1            1.0          0.00e+00     ***
 ==========================================================================================================
 Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
@@ -209,7 +209,7 @@ Feature Function                  Lambda               Rank         EDoF        
 s(0)                              [0.6]                11           10.9         0.00e+00     ***
 s(1)                              [0.6]                11           10.5         0.00e+00     ***
 s(2)                              [0.6]                9            5.9          0.00e+00     ***
-s(3)                              [0.6]                9            8.4          3.37e-07     ***
+s(3)                              [0.6]                9            8.4          4.35e-07     ***
 intercept                                              1            1.0          0.00e+00     ***
 ==========================================================================================================
 Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1

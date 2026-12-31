@@ -878,7 +878,7 @@ class GAM(Core, MetaTermMixin):
         Parameters
         ----------
         X : array-like of shape (n_samples, m_features)
-          containing the input dataset
+            containing the input dataset
 
         Returns
         -------
@@ -1076,21 +1076,21 @@ class GAM(Core, MetaTermMixin):
         Parameters
         ----------
         X : array-like of shape (n_samples, m_features)
-          containing the input features
+            containing the input features
         y : array-like of shape (n_samples,)
-          containing the target values
+            containing the target values
         weights : array-like of shape (n_samples,), optional
-          containing sample weights
+            containing sample weights
         max_iter : int
-          maximum number of outer FS iterations
+            maximum number of outer FS iterations
         rtol : float
-          relative lambda change below which the loop declares
-          convergence
+            relative lambda change below which the loop declares
+            convergence
         max_lam : float
-          upper limit applied to the update (Wood & Fasiolo 2017:
-          a pre-defined upper limit when the wiggliness is ~ 0)
+            upper limit applied to the update (Wood & Fasiolo 2017:
+            a pre-defined upper limit when the wiggliness is ~ 0)
         min_lam : float
-          lower limit keeping lambda positive
+            lower limit keeping lambda positive
 
         Returns
         -------
@@ -3401,10 +3401,10 @@ class GAM(Core, MetaTermMixin):
         Parameters
         ----------
         X : array-like
-          input data of shape (n_samples, m_features)
+            input data of shape (n_samples, m_features)
 
         y : array-like
-          label data of shape (n_samples, )
+            label data of shape (n_samples, )
 
         weights : array-like shape (n_samples, ), optional
             sample weights
@@ -3457,7 +3457,7 @@ class GAM(Core, MetaTermMixin):
             seed for ``n_iter`` subsampling. None gives a different
             subset on every call.
 
-        **kwargs
+        **param_grids
             pairs of parameters and iterables of floats, or
             parameters and iterables of iterables of floats.
 
