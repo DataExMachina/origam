@@ -20,7 +20,7 @@ def _import(env=None):
     environment = dict(os.environ)
     environment.pop("ORIGAM_DISABLE_NATIVE", None)
     environment.update(env or {})
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 - fixed argv, no input
         [sys.executable, "-W", "always", "-c", "import origam"],
         capture_output=True,
         text=True,
