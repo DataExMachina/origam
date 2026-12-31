@@ -991,21 +991,18 @@ class GAM(Core, MetaTermMixin):
     def _ridge(self):
         """What the ridge on the normal equations weighs on each coefficient.
 
-        A slope counts per standard deviation, like in its penalty. Next to a
-        linear term, the intercept hardly counts: it is the value at zero, as
-        large as the slope times the mean, and a ridge on it drags the slope of
-        a timestamp to zero.
+        It is in the units of the features, like the penalties. Next to a term
+        that has a unit, the intercept hardly counts: it is the value at zero,
+        as large as the slope times the mean, and a ridge on it drags the slope
+        of a timestamp to zero.
         """
-        linear = any(isinstance(t, LinearTerm) for t in self.terms)
-        return np.concatenate(
-            [
-                np.full(
-                    t.n_coefs,
-                    EPS if linear and t.isintercept else getattr(t, "variance_", 1.0),
-                )
-                for t in self.terms
+        units = [getattr(t, "variance_", 1.0) for t in self.terms]
+        if any(unit != 1.0 for unit in units):
+            units = [
+                EPS if t.isintercept else unit
+                for t, unit in zip(self.terms, units, strict=True)
             ]
-        )
+        return np.repeat(units, [t.n_coefs for t in self.terms])
 
     def _P(self):
         """

@@ -21,6 +21,13 @@ fixtures.
   Unix seconds kept 58% of theirs, even with `lam=0`. The penalty is now on
   the slope per standard deviation, so every model with an `l()` term moves
   a little. `l(i, lam=0.6 / X[:, i].var())` gives the former penalty.
+- **`s(i, by=j)` no longer depends on the unit of `j`** (it did in pyGAM
+  too), and neither does `te(s(i), l(j))`. With `j` divided by 100, the R²
+  of an example fell from 0.999 to 0.83; with `j` in the thousands,
+  `constraints=` no longer held, without a warning. Only the models with a
+  numeric `by=` or a linear marginal move; an indicator (0 or 1) does not,
+  unless it is 1 on more than 99% of the rows. `lam=0.6 / term.variance_`,
+  read on the fitted term, gives the former penalty.
 - **`ti()`** fits next to a constrained spline; it raised `IndexError`.
 - **`f()` accepts any codes.** The levels were cut into equal bins of the
   range of the codes (also in pyGAM): with 0, 1, 2 and 10, the first three
