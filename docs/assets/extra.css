@@ -1,0 +1,7 @@
+/* the crane is drawn in black: white on the dark theme */
+.md-header .md-logo img {
+  height: 1.5rem;
+}
+[data-md-color-scheme="slate"] .md-logo img {
+  filter: invert(1);
+}
