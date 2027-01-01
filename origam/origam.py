@@ -1417,7 +1417,7 @@ class GAM(Core, MetaTermMixin):
 
         Returns
         -------
-        edof_per_coef, cov_base, confound_bases
+        edof_per_coef, cov_base, wald_base, confound_bases
         """
         WB = W.dot(mm)  # sparse nxm
         # One QR on the full weighted design, densified once. The
@@ -1456,7 +1456,7 @@ class GAM(Core, MetaTermMixin):
 
         Returns
         -------
-        edof_per_coef, cov_base, confound_bases
+        edof_per_coef, cov_base, wald_base, confound_bases
         """
         R = None
         n_rows = 0
@@ -1492,8 +1492,17 @@ class GAM(Core, MetaTermMixin):
 
         U1 = U[:n_effective, :n_effective]
         A1 = Vt[:n_effective].T * d_inv[:n_effective] / units[:, None]
-        cov_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
-        return edof_per_coef, cov_base, self._term_confound_bases(R)
+        # two covariances from the same masked pseudo-inverse:
+        # - the Bayesian posterior variance of the coefficients, as mgcv
+        #   (Wood 2006 section 4.8): the intervals, the se and sample()
+        #   come from it. The frequentist sandwich (the extra U1'U1
+        #   data-precision factor) leaves out the smoothing bias and
+        #   undercovers at nominal 95% wherever the penalty bites.
+        # - the frequentist sandwich, kept for the coefficient Wald tests:
+        #   mgcv's p-values (Wood 2013) agree with it at the matched edof.
+        cov_base = A1.dot(A1.T)
+        wald_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
+        return edof_per_coef, cov_base, wald_base, self._term_confound_bases(R)
 
     def _term_confound_bases(self, R):
         """Per-term identifiability confound bases (#163).
@@ -1776,7 +1785,7 @@ class GAM(Core, MetaTermMixin):
         """Full statistics from the state left by the last PIRLS iteration."""
         st = self._final_state
         R = self._final_r()
-        edof_per_coef, cov_base, confound_bases = self._stats_from_R(
+        edof_per_coef, cov_base, wald_base, confound_bases = self._stats_from_R(
             R, int(st["mask"].sum()), R.shape[1], st["E"]
         )
         # ExpectileGAM also passes the REML gate, but its working weights are
@@ -1786,6 +1795,7 @@ class GAM(Core, MetaTermMixin):
             st["y"],
             st["design"],
             cov_base=cov_base,
+            wald_base=wald_base,
             weights=st["weights"],
             edof_per_coef=edof_per_coef,
             confound_bases=confound_bases,
@@ -2158,6 +2168,7 @@ class GAM(Core, MetaTermMixin):
         y,
         modelmat,
         cov_base=None,
+        wald_base=None,
         weights=None,
         edof_per_coef=None,
         confound_bases=None,
@@ -2226,6 +2237,13 @@ class GAM(Core, MetaTermMixin):
             )
         self.statistics_["scale"] = self.distribution.scale
         self.statistics_["cov"] = cov_base * self.distribution.scale**2
+        # the frequentist sandwich, for the coefficient Wald tests only
+        # (the loaded pre-2.0 archives fall back to the posterior)
+        self._wald_cov = (
+            wald_base * self.distribution.scale**2
+            if wald_base is not None
+            else self.statistics_["cov"]
+        )
         # exactly confounded coefficients have a zero variance, up to a
         # rounding error of either sign
         self.statistics_["se"] = self.statistics_["cov"].diagonal().clip(min=0) ** 0.5
@@ -2640,7 +2658,12 @@ class GAM(Core, MetaTermMixin):
             raise AttributeError("GAM has not been fitted. Call fit first.")
 
         idxs = self.terms.get_coef_indices(term_i)
-        cov = self.statistics_["cov"][idxs][:, idxs]
+        cov = getattr(self, "_wald_cov", None)
+        if cov is None:
+            # an archive saved before the two covariances were separated:
+            # the posterior is the only one it carries
+            cov = self.statistics_["cov"]
+        cov = cov[idxs][:, idxs]
         coef = self.coef_[idxs]
         Z = self.statistics_["confound_bases"][term_i]
 
@@ -4159,6 +4182,7 @@ class GAM(Core, MetaTermMixin):
                 coef_=self.coef_,
                 stat__edof_per_coef=self.statistics_["edof_per_coef"],
                 stat__cov=self.statistics_["cov"],
+                stat__wald_cov=self._wald_cov,
                 stat__se=self.statistics_["se"],
             )
 
@@ -4192,6 +4216,7 @@ class GAM(Core, MetaTermMixin):
                     stats_arrays = {
                         "edof_per_coef": data["stat__edof_per_coef"],
                         "cov": data["stat__cov"],
+                        "wald_cov": data.get("stat__wald_cov"),
                         "se": data["stat__se"],
                     }
             except (
@@ -4274,6 +4299,9 @@ class GAM(Core, MetaTermMixin):
                 )
             gam.classes_ = np.asarray(classes_meta)
         gam.statistics_ = {**statistics_meta, **stats_arrays}
+        # the frequentist sandwich stays private: pre-2.0 archives carry
+        # none, and their p-values fall back to the posterior
+        gam._wald_cov = gam.statistics_.pop("wald_cov", None)
         gam.logs_ = defaultdict(list)
         return gam
 

@@ -44,6 +44,15 @@ fixtures.
   year as linear feature, its draws were 13 times too wide.
 - **`load`** raises `FileNotFoundError` on a missing file; it used to say
   "not a valid archive".
++- **Breaking**: the coefficient covariance behind `statistics_["cov"]`,
++  `se` and the confidence/prediction intervals is now the **Bayesian
++  posterior variance** `(X'WX + S)^-1 scale^2`, as in mgcv (Wood 2006
++  section 4.8) - the frequentist sandwich left out the smoothing bias
++  and undercovered at nominal 95% wherever the penalty bites. Every
++  interval bound moves. The p-values keep the frequentist Wald
++  statistic (validated against exact OLS at `lam=0` and against the
++  mgcv oracle at matched edof); a new `stat__wald_cov` entry carries it
++  through the archives.
 - **`fit_fs`** no longer returns a flat model when `y` is tiny (around
   1e-6): the threshold under which a term counts as flat was absolute. So was
   the stopping rule of `TGAM`, and its scale was 7% too large there.
