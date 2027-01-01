@@ -47,12 +47,13 @@ fixed. This is the **partial dependence**, and it is the GAM's
 superpower: the explanation *is* the model, not a post-hoc approximation
 of it.
 
-![Partial dependence of wage on year and age](figures/wage_pdep.png)
+![Learned effects of the year, the age and the education on the wage, each with its 95% band](figures/wage_pdep.png)
 
-*From the [wage example](examples.md#wage-regression-islr-wage): the
-model's learned effect of calendar year and of age on wages. You can
-hand this to a domain expert and have a real conversation — wages rise
-steeply through early career, plateau, then decline toward retirement.*
+*From the [wage example](examples.md#wage-regression-islr-wage): what the
+model learned about the year, the age and the education, on one scale and
+with a 95% band. You can hand this to a domain expert and have a real
+conversation — wages rise steeply through early career, plateau, then
+decline toward retirement, and education outweighs both.*
 
 No coefficient table can say that; no straight line can fit it. A GAM
 gives you both the shape and the words for it.

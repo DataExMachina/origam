@@ -57,6 +57,10 @@ fixtures.
   OLS at `lam=0` and against the mgcv oracle at matched edof). A model saved
   before this change keeps its former intervals: refit it to get the new
   ones.
+- **The credit-default figure** of the documentation showed one term alone,
+  without the intercept, under the label "default probability": 76% at a
+  balance of $1,000, where the model predicts less than 1%. It now shows
+  predicted probabilities. Every effect is drawn with its 95% band.
 - **`TGAM`** alternates the scale and the mean for up to 50 passes. It
   stopped at 10, before settling, and warned on almost every fit.
 - **`fit_fs`** no longer returns a flat model when `y` is tiny (around
