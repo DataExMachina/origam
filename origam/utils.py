@@ -155,6 +155,7 @@ def check_array(
     called by check_X and check_y.
 
     ensures that data:
+
     - is ndim dimensional
     - contains float-compatible data-types
     - has at least min_samples
@@ -163,7 +164,7 @@ def check_array(
 
     Parameters
     ----------
-    array : array-like
+    array : array-like of any shape
     force_2d : boolean, default: False
         whether to force a 2d array. Setting to True forces ndim = 2
     n_feats : int, default: None
@@ -265,6 +266,7 @@ def check_array(
 def check_y(y, link, dist, min_samples=1, verbose=True):
     """
     Tool to ensure that the targets:
+
     - are in the domain of the link function
     - are numerical
     - have at least min_samples
@@ -272,7 +274,7 @@ def check_y(y, link, dist, min_samples=1, verbose=True):
 
     Parameters
     ----------
-    y : array-like
+    y : array-like of shape (n_samples, )
     link : Link object
     dist : Distribution object
     min_samples : int, default: 1
@@ -330,6 +332,7 @@ def check_X(
 ):
     """
     Tool to ensure that X:
+
     - is 2 dimensional
     - contains float-compatible data-types
     - has at least min_samples
@@ -339,7 +342,7 @@ def check_X(
 
     Parameters
     ----------
-    X : array-like
+    X : array-like of shape (n_samples, m_features)
     n_feats : int. default: None
               represents number of features that X should have.
               not enforced if n_feats is None.
