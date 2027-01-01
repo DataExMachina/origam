@@ -71,22 +71,10 @@ Where:
 - $f_j$ are feature functions describing each feature's effect.
 
 Each feature contributes through its own learned function; the
-contributions are summed into an additive predictor, passed through the
-link function, and turned into a prediction:
+contributions are summed into an additive predictor, and the inverse of the
+link function turns the sum into a prediction. Here, a model of the wage:
 
-```text
-              input features
-              /      |      \
-             /       |       \
-        f₁(x₁)    f₂(x₂)    f₃(x₃)     learned smooth functions
-             \       |       /
-              \      |      /
-           additive predictor
-                   |
-             link function g
-                   |
-              prediction
-```
+![A GAM of the wage: a base level, plus a slow rise for the year, a hump for the age and steps for the education; the pieces are added up, then the inverse link gives the prediction](figures/gam-additive.excalidraw.svg)
 
 Because the effects stay separate and additive, you can plot $f_j$ for
 any feature and read exactly how the model uses it — the partial

@@ -49,21 +49,9 @@ requiring manual feature transformations.
 
 Each feature contributes to the model through its own learned smooth
 function. These contributions are then added together to produce the model
-prediction.
+prediction. Here, a model of the wage:
 
-```text
-              input features
-              /      |      \
-             /       |       \
-        f₁(x₁)    f₂(x₂)    f₃(x₃)     learned smooth functions
-             \       |       /
-              \      |      /
-           additive predictor
-                   |
-             link function g
-                   |
-              prediction
-```
+![A GAM of the wage: a base level, plus a slow rise for the year, a hump for the age and steps for the education; the pieces are added up, then the inverse link gives the prediction](docs/figures/gam-additive.excalidraw.svg)
 
 ### Why use GAMs?
 
