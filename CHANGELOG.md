@@ -119,11 +119,11 @@ fixtures.
   the fork shadowed upstream's PyPI distribution). `import origam`
   replaces `import pygam`; no `pygam` alias is kept. References to the
   upstream pyGAM project are unchanged.
-- The documentation stack is now **mkdocs-material** (replacing
-  Sphinx): a fresh home, a usage guide, an examples page, and the API
-  reference rendered from the numpydoc docstrings by mkdocstrings; the
-  quick-start notebook renders via mkdocs-jupyter; the site deploys to
-  GitHub Pages on push to `main`. The examples are rebuilt from the bundled
+- The documentation is now built by **Zensical** (replacing Sphinx), the
+  successor of mkdocs-material: a fresh home, a usage guide, an examples
+  page, and the API reference rendered from the numpydoc docstrings by
+  mkdocstrings; the quick start is a notebook; the site deploys to GitHub
+  Pages on push to `main`. The examples are rebuilt from the bundled
   datasets (wage, credit default, Chicago pollution-mortality)
   with matplotlib graphs; all previous-package images, the gen_imgs
   generator and its tests are removed. The tour notebook is retired:

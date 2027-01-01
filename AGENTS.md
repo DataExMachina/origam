@@ -41,7 +41,8 @@ in [CONTRIBUTING.md](CONTRIBUTING.md), which wins on any disagreement.
   `benchmarks/compare_pygam.py`.)
 - Docs: the build is **strict** (any warning or broken anchor fails
   `docs.yml`). Verify docs edits with
-  `NO_MKDOCS_2_WARNING=1 uv run --no-sync mkdocs build -q --strict`.
+  `uv run --no-sync zensical build --strict` (Zensical reads `mkdocs.yml`),
+  look at them with `uv run --no-sync zensical serve`.
 - Never report success without fresh command output from the current
   session.
 

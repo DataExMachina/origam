@@ -1,4 +1,4 @@
-# Builds the mkdocs documentation and deploys it to GitHub Pages.
+# Builds the documentation with Zensical and deploys it to GitHub Pages.
 #
 # Requires the repository to have Pages enabled with Source:
 # "GitHub Actions" (Settings -> Pages). The deployment uses the
@@ -33,14 +33,12 @@ jobs:
         run: uv sync --locked --all-extras
 
       - name: Build
-        env:
-          NO_MKDOCS_2_WARNING: "1"
         # any warning fails the build
-        run: uv run mkdocs build --strict --site-dir _site
+        run: uv run zensical build --strict
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
-          path: _site
+          path: site
 
   deploy:
     needs: build
