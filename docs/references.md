@@ -1,8 +1,7 @@
 # References
 
 The full list of scientific references behind origam's implementation.
-The essentials are also cited on the [Home](index.md) page; the pyGAM
-citation lives in the README's acknowledgments.
+The pyGAM citation lives in the README's acknowledgments.
 
 1. Simon N. Wood (2006). *Generalized Additive Models: An Introduction
    with R* — the foundational GAM text.

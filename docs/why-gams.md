@@ -27,6 +27,13 @@ shape:
 
 $$g(\mu(X)) = \beta_0 + f_1(X_1) + f_2(X_2) + \dots + f_p(X_p)$$
 
+Where:
+
+- $\mu(X)$ is the expected outcome, given the features $X_1 \dots X_p$.
+- $g$ is the link function: the identity for a measurement, the logit for a
+  probability, the log for a count.
+- $\beta_0$ is the base level, and $f_j$ the effect of each feature around it.
+
 Each $f_j$ is learned, not assumed. The predictor is still a *sum* of
 per-feature effects, so the model stays legible — but each effect can
 curve. On smooth-effect problems this recovers much of the fit quality
@@ -63,14 +70,16 @@ gives you both the shape and the words for it.
 A point prediction is rarely enough. origam reports:
 
 - **Confidence intervals** for the estimated mean effect — how sure the
-  model is about the *curve*.
+  model is about the *curve*. More data make them narrower.
 - **Prediction intervals** for a new observation — the curve's
-  uncertainty *plus* the response noise.
-- Model statistics (effective degrees of freedom, AIC/AICc, GCV/UBRE,
-  pseudo-R², and REML for Gaussian identity fits) and per-term
-  significance — with an
-  [honest caveat](usage.md#statistical-considerations) about p-values
-  once smoothing parameters are estimated from the data.
+  uncertainty *plus* the response noise, which more data do not remove.
+
+![A narrow band around the curve, from confidence_intervals(), inside a wide band that holds the points, from prediction_intervals()](figures/intervals.excalidraw.svg)
+
+It also reports model statistics (effective degrees of freedom, AIC/AICc,
+GCV/UBRE, pseudo-R², and REML for Gaussian identity fits) and per-term
+significance — with an [honest caveat](usage.md#statistical-considerations)
+about p-values once smoothing parameters are estimated from the data.
 
 Knowing *how much* to trust an effect is part of interpretability, not a
 footnote to it.
@@ -139,8 +148,8 @@ origam is built to make the good case easy:
   terms, tensor interactions, offsets and `by=` smooths.
 - **Shape constraints** (monotonic, convex, concave) when the domain
   demands them.
-- **Automatic smoothing** via a GCV/UBRE grid search or the
-  Fellner-Schall update — no manual penalty tuning required.
+- **Automatic smoothing** of its penalized B-splines, via a GCV/UBRE grid
+  search or the Fellner-Schall update — no manual penalty tuning required.
 - **scikit-learn compatibility** so GAMs drop into pipelines,
   `GridSearchCV` and `clone()`.
 - **Speed**: optimized C kernels (pure-NumPy twins everywhere else),

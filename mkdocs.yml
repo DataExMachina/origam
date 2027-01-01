@@ -45,8 +45,8 @@ plugins:
 nav:
   - Home: index.md
   - Why GAMs?: why-gams.md
-  - Usage: usage.md
   - Quick start: notebooks/quick_start.ipynb
+  - Usage: usage.md
   - Examples: examples.md
   - Performance: benchmarks.md
   - API reference: api.md
@@ -75,6 +75,7 @@ exclude_docs: |
   !javascripts/
 
 markdown_extensions:
+  - attr_list
   - pymdownx.arithmatex:
       generic: true
   - pymdownx.superfences:
