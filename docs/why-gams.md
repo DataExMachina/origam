@@ -63,14 +63,16 @@ gives you both the shape and the words for it.
 A point prediction is rarely enough. origam reports:
 
 - **Confidence intervals** for the estimated mean effect — how sure the
-  model is about the *curve*.
+  model is about the *curve*. More data make them narrower.
 - **Prediction intervals** for a new observation — the curve's
-  uncertainty *plus* the response noise.
-- Model statistics (effective degrees of freedom, AIC/AICc, GCV/UBRE,
-  pseudo-R², and REML for Gaussian identity fits) and per-term
-  significance — with an
-  [honest caveat](usage.md#statistical-considerations) about p-values
-  once smoothing parameters are estimated from the data.
+  uncertainty *plus* the response noise, which more data do not remove.
+
+![A narrow band around the curve, from confidence_intervals(), inside a wide band that holds the points, from prediction_intervals()](figures/intervals.excalidraw.svg)
+
+It also reports model statistics (effective degrees of freedom, AIC/AICc,
+GCV/UBRE, pseudo-R², and REML for Gaussian identity fits) and per-term
+significance — with an [honest caveat](usage.md#statistical-considerations)
+about p-values once smoothing parameters are estimated from the data.
 
 Knowing *how much* to trust an effect is part of interpretability, not a
 footnote to it.
