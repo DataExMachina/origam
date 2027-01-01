@@ -92,8 +92,11 @@ gam.fit(X, y, offset=o)          # the GLM offset: g(mu) = f(X) + offset
 gam.gridsearch(X, y)             # a grid search over the smoothing parameters
 ```
 
-`fit` keeps the smoothing parameters of the terms; `gridsearch` chooses them
-by GCV (UBRE when the scale is known), or by `objective="AIC"` or `"AICc"`.
+![Three fits of the same points: with lam too small the curve follows the noise, with lam just right it follows the signal, with lam too large it is a straight line](figures/smoothing-lam.excalidraw.svg)
+
+The smoothing parameter `lam` sets how much a term may bend. `fit` keeps the
+smoothing parameters of the terms; `gridsearch` chooses them by GCV (UBRE when
+the scale is known), or by `objective="AIC"` or `"AICc"`.
 
 The fit statistics land in `gam.statistics_` after fitting: `edof`, `scale`,
 `AIC`, `AICc`, `pseudo_r2`, `GCV`/`UBRE`, and — for Gaussian + identity —

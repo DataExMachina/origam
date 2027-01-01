@@ -47,6 +47,27 @@ Lint before submitting:
 uvx ruff check origam
 ```
 
+## Documentation
+
+Zensical builds the site from `mkdocs.yml` and `docs/`:
+
+```
+uv run --no-sync zensical serve           # http://localhost:8000
+uv run --no-sync zensical build --strict  # what the CI runs
+```
+
+- **Data go through matplotlib.** A figure comes from a script of
+  `examples/`, which uses `examples/origam.mplstyle` and draws an effect with
+  its 95% band. Run it from the root of the repository to write the figure
+  again.
+- **Ideas go through [Excalidraw](https://excalidraw.com).** A drawing is one
+  file, `docs/figures/<name>.excalidraw.svg`: the picture and its source.
+  Open it on excalidraw.com or with the Excalidraw extension of VS Code, and
+  export it as SVG with the background and the embedded scene. Keep it under
+  700 px wide, with texts of 20 px or more, so that a phone can show it.
+- Both have a white page: `docs/assets/extra.css` turns them over on the dark
+  theme.
+
 ## Conventions
 
 - **One branch per change**, merged with `--no-ff` after review and
