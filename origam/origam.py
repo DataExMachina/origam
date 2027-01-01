@@ -2205,8 +2205,11 @@ class GAM(Core, MetaTermMixin):
         modelmat : array-like, default: None
             contains the spline basis for each feature evaluated at the input
         cov_base : array of shape (m, m)
-            scale-free frequentist covariance of the coefficients,
-            (V d^-1 U1'U1 d^-1 V') from the stable optimizer
+            scale-free posterior covariance of the coefficients, V d^-2 V'
+            from the stable optimizer: the intervals
+        wald_base : array of shape (m, m)
+            their scale-free frequentist covariance, V d^-1 U1'U1 d^-1 V':
+            the p-values
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
         edof_per_coef : array of per-coefficient effective dof from _pirls
@@ -4751,7 +4754,7 @@ class TGAM(DistributionParamMixin, GAM):
         """Fit the model with the robust scale and mean alternating
         (Lange, Little and Taylor 1989): each PIRLS pass re-estimates
         the scale from the new mean fit; iterate until the relative
-        scale change drops below 1e-6, with a hard cap of 10 passes
+        scale change drops below 1e-6, with a hard cap of 50 passes
         (a warning is issued on exhaustion, mirroring the PIRLS
         convention).
 

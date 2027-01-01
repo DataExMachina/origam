@@ -140,9 +140,10 @@ of the training data, with
 - **REML** is reported for Gaussian models with the identity link. It is
   not an objective of `gridsearch`.
 - **Intervals** are pointwise, not simultaneous. They come from the
-  frequentist covariance of the coefficients, which leaves out the
-  smoothing bias: where the curve bends fast, they cover less than their
-  nominal level.
+  Bayesian posterior covariance of the coefficients, as in mgcv: it allows
+  for the smoothing bias, so that an interval covers about its nominal level
+  on average over the curve. Where the curve bends fast, it still covers
+  less.
 
 ## Persistence
 
