@@ -126,6 +126,10 @@ done'
   archives are **reproduced, not regenerated**: when a change moves
   semantics, encode it in the scenario (e.g. the `lam` compensations in
   `SCENARIOS`), so the committed archive still verifies.
+- When an output has to move, replace that output alone, scenario by
+  scenario, and explain every jump. Re-recording everything in one pass
+  can freeze a defect with the suite still green (#77 re-recorded all
+  seventeen archives at once and froze two of them with it).
 
 ## Workflow
 
