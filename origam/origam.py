@@ -1004,6 +1004,21 @@ class GAM(Core, MetaTermMixin):
             ]
         return np.repeat(units, [t.n_coefs for t in self.terms])
 
+    def _loads(self, coef, load):
+        """The part of the penalty that only keeps the solve regular.
+
+        The ridge, `load` on the coefficients of a term whose constraint is
+        active at `coef`, and what _cholesky() had to add to it. None of them
+        says anything about the curve, unlike the penalties and constraints.
+        """
+        ridge = self._ridge() * np.sqrt(EPS) + (self._constraint_l2 - load)
+        loads = sp.sparse.diags(ridge).tocsc()
+        if self.terms.hasconstraint:
+            # next to a vanishing weight on the constraints, their load is left
+            tiny = np.finfo(float).tiny
+            loads = loads + self.terms.build_constraints(coef, tiny, load)
+        return loads
+
     def _P(self):
         """
         Builds the GAM block-diagonal penalty matrix in quadratic form
@@ -1470,8 +1485,11 @@ class GAM(Core, MetaTermMixin):
             raise ValueError("design matrix has no rows after masking")
         return self._stats_from_R(R, n_rows, m, E)
 
-    def _stats_from_R(self, R, n_rows, m, E):
-        """SVD tail of `_stats_from_blocks`: R'R is the weighted Gram matrix."""
+    def _stats_from_R(self, R, n_rows, m, E, loads=None):
+        """SVD tail of `_stats_from_blocks`: R'R is the weighted Gram matrix.
+
+        `loads` is the part of E'E that is there for the solver only.
+        """
         if not np.isfinite(R).all():
             raise ValueError("QR decomposition produced NaN or Inf. Check X data.")
         n_effective = int(min(m, n_rows))
@@ -1502,6 +1520,16 @@ class GAM(Core, MetaTermMixin):
         #   mgcv's p-values (Wood 2013) agree with it at the matched edof.
         cov_base = A1.dot(A1.T)
         wald_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
+        # A load is not a belief. In a direction that nothing else holds (the
+        # level of a constrained spline against the intercept, the straight
+        # line that s(0) and te(0, 1) can both draw), the posterior variance
+        # would be 1 / load, thousands of times that of the fit, and all of it
+        # would go to the intervals of the terms. Such a direction is held
+        # fixed, as the sandwich does; it cancels out in a prediction.
+        if loads is not None and loads.multiply(cov_base).sum() > 0.5:
+            share, Q = np.linalg.eigh(A1.T.dot(loads.dot(A1)))
+            A1 = A1.dot(Q[:, share < 0.5])
+            cov_base = A1.dot(A1.T)
         return edof_per_coef, cov_base, wald_base, self._term_confound_bases(R)
 
     def _term_confound_bases(self, R):
@@ -1612,6 +1640,7 @@ class GAM(Core, MetaTermMixin):
         # iteration because _cholesky escalates self._constraint_l2,
         # which _C() reads on the next iteration (legacy ordering)
         constrained = self.terms.hasconstraint
+        loaded_at = self.coef_, self._constraint_l2
         if not constrained:
             E = self._cholesky(S + P, sparse=False, verbose=self.verbose)
             penalty = (S + P).toarray()
@@ -1622,6 +1651,7 @@ class GAM(Core, MetaTermMixin):
         for _ in range(self.max_iter):
             # recompute penalties/constraints when constraints are present
             if constrained:
+                loaded_at = self.coef_, self._constraint_l2
                 P = self._P()
                 C = self._C()
                 E = self._cholesky(S + P + C, sparse=False, verbose=self.verbose)
@@ -1701,6 +1731,7 @@ class GAM(Core, MetaTermMixin):
             "w2": w2,
             "gram": N,
             "E": E,
+            "loaded_at": loaded_at,
             "mask": mask,
         }
         if self._score_only:
@@ -1786,7 +1817,11 @@ class GAM(Core, MetaTermMixin):
         st = self._final_state
         R = self._final_r()
         edof_per_coef, cov_base, wald_base, confound_bases = self._stats_from_R(
-            R, int(st["mask"].sum()), R.shape[1], st["E"]
+            R,
+            int(st["mask"].sum()),
+            R.shape[1],
+            st["E"],
+            loads=self._loads(*st["loaded_at"]),
         )
         # ExpectileGAM also passes the REML gate, but its working weights are
         # asymmetric: only the sample-weight product may be reused
