@@ -1,6 +1,7 @@
 """Regression tests for the EDoF family of issues (#545, #535, #298, #303)."""
 
 import io
+import re
 from contextlib import redirect_stdout
 
 import numpy as np
@@ -31,7 +32,9 @@ def test_overparameterized_summary_displays_edof():
     lines = buf.getvalue().splitlines()
     s_rows = [ln for ln in lines if ln.strip().startswith("s(0)")]
     assert s_rows, "summary should contain a row for the spline term"
-    # EDoF is the 4th column: 33 (feature) + 1 + 20 (lambda) + 1 + 12 (rank) + 1
-    edof_field = s_rows[0][68:80].strip()
+    # EDoF is the 4th column: its cell lies under the 4th run of the rule
+    rule = next(ln for ln in lines if re.fullmatch("(=+ ){5}=+", ln))
+    start, end = [run.span() for run in re.finditer("=+", rule)][3]
+    edof_field = s_rows[0][start:end].strip()
     assert edof_field, "EDoF cell must not be empty for overparameterized fits"
     assert float(edof_field) >= 0.0

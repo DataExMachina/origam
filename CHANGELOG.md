@@ -98,6 +98,9 @@ fixtures.
   are slower, take over. `ORIGAM_DISABLE_NATIVE=1` chooses them silently.
 - `predict` keeps what does not depend on `X` from one call to the next: a
   row at a time, a model of 8 splines is about five times faster.
+- `summary()` prints a table of 79 columns instead of 106: a terminal or a
+  notebook no longer folds it. The statistics do not move. To read them from
+  a program, use `summary(return_dict=True)`.
 - `gridsearch` computes the full statistics of the winner only, and
   `fit_fs`, `TGAM`, `ZeroInflatedPoissonGAM` and `fit_quantile` evaluate the
   basis once for all their refits. With `n_jobs`, every candidate now starts

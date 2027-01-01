@@ -103,9 +103,9 @@ from origam.utils import (
 EPS = np.finfo(np.float64).eps  # machine epsilon
 
 _P_VALUE_CAVEAT = (
-    "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
-    "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
-    "         are typically lower than they should be, meaning that the tests reject the null too readily."
+    "WARNING: p-values behave correctly for un-penalized models or models with known\n"
+    "         smoothing parameters. Once these have been estimated, the p-values are\n"
+    "         typically too low: the tests reject the null too readily."
 )
 
 
@@ -3193,8 +3193,8 @@ class GAM(Core, MetaTermMixin):
             raise ValueError("format must be one of 'text', 'markdown' or 'html'")
 
         # high-level model summary
-        width_details = 47
-        width_results = 58
+        width_details = 37
+        width_results = 41
 
         model_fmt = [
             (self.__class__.__name__, "model_details", width_details),
@@ -3314,12 +3314,12 @@ class GAM(Core, MetaTermMixin):
             )
 
         fmt = [
-            ("Feature Function", "feature_func", 33),
+            ("Feature Function", "feature_func", 23),
             ("Lambda", "lam", 20),
-            ("Rank", "rank", 12),
-            ("EDoF", "edof", 12),
-            ("P > x", "p_value", 12),
-            ("Sig. Code", "sig_code", 12),
+            ("Rank", "rank", 6),
+            ("EDoF", "edof", 7),
+            ("P > x", "p_value", 9),
+            ("Sig. Code", "sig_code", 9),
         ]
 
         if format != "text":
@@ -3398,9 +3398,9 @@ class GAM(Core, MetaTermMixin):
             emit = print
 
         emit(TablePrinter(model_fmt, ul="=", sep=" ")(model_details))
-        emit("=" * 106)
+        emit("=" * 79)
         emit(TablePrinter(fmt, ul="=")(data))
-        emit("=" * 106)
+        emit("=" * 79)
         emit("Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
         emit("")
         emit(_P_VALUE_CAVEAT)
