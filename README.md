@@ -217,13 +217,13 @@ faster (resp. leaner) side. Timing = best of 3 wall clock; memory =
 Python/NumPy tracked peak allocated memory (`tracemalloc`, not
 total process RSS). `OPENBLAS_NUM_THREADS=1`,
 pyGAM 0.12.0, medians of the last 10 code merges up to
-2026-12-31 34a4259. Full history:
+2027-01-01 b98398e. Full history:
 `docs/benchmarks.csv`; the per-operation detail lives in
 [docs/benchmarks.md](docs/benchmarks.md).
 
 | Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
 |---|---|---|---|---|---|
-| Linear | 10k | 5.6× | 8× | 9.9× | 14× |
+| Linear | 10k | 5.6× | 8.1× | 9.9× | 14× |
 | Linear | 100k | 15× | 38× | 20× | 20× |
 | Logistic | 100k | 9.8× | 32× | 18× | 18× |
 | Poisson | 100k | 10× | 40× | 19× | 19× |
