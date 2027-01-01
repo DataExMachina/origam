@@ -15,7 +15,7 @@ A model is specified as a sum of terms over the feature columns:
 | `s(i)` | a penalized B-spline smooth of feature `i` |
 | `f(i)` | a factor (categorical) term of feature `i`: any numeric codes, but `predict` refuses a category unseen at fit time |
 | `l(i)` | a linear term |
-| `intercept()` | the model intercept as an explicit term, never penalized |
+| `intercept` | the model intercept as an explicit term, never penalized: an object, without parentheses |
 | `te(i, j)` | a full tensor product interaction |
 | `ti(i, j)` | a pure tensor interaction (the main-effect directions excluded, mgcv semantics) |
 
@@ -156,4 +156,4 @@ gam2 = LinearGAM.load("model.npz")
 ```
 
 Every class, term and method above is documented exhaustively in the
-[API reference](api.md).
+[API reference](api/index.md).

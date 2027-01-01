@@ -384,12 +384,9 @@ class GAM(Core, MetaTermMixin):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -432,16 +429,13 @@ class GAM(Core, MetaTermMixin):
 
     References
     ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
+    - Simon N. Wood (2006). Generalized Additive Models: an introduction
+      with R.
+    - Hastie, Tibshirani & Friedman. The Elements of Statistical Learning.
+      <http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf>
+    - Paul Eilers, Brian Marx & Maria Durbán (2015). Twenty years of
+      P-splines.
+      <https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content>
     """
 
     def __init__(
@@ -1855,6 +1849,10 @@ class GAM(Core, MetaTermMixin):
         intercept, so the re-scaled coefficients reproduce the
         garrote's predictions exactly.
 
+        The coordinate descent runs up to 200 sweeps per budget (the
+        warm-started path converges in a few sweeps; a warning is
+        issued on exhaustion).
+
         Parameters
         ----------
         X : array-like of shape (n_samples, m_features)
@@ -1869,6 +1867,7 @@ class GAM(Core, MetaTermMixin):
         -------
         dict
             the selection path with the keys:
+
             - ``budgets``: the lasso penalty multipliers along the path
               (descending; the smallest is t_max * 1e-3, the path's
               effectively unpenalized end)
@@ -1882,10 +1881,6 @@ class GAM(Core, MetaTermMixin):
               zeroed, the intercept at the garrote's implied value)
             - ``preds_unpenalized``: the predictions at the smallest
               budget
-
-        The coordinate descent runs up to 200 sweeps per budget (the
-        warm-started path converges in a few sweeps; a warning is
-        issued on exhaustion).
         """
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
@@ -2038,9 +2033,9 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like, shape (n_samples, m_features)
+        X : array-like of shape (n_samples, m_features)
             Training vectors.
-        y : array-like, shape (n_samples, )
+        y : array-like of shape (n_samples, )
             Target values,
             (e.g. integers in classification, real numbers in
             regression)
@@ -2129,10 +2124,10 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
-            Input data array of shape (n_samples, m_features)
-        y : array-like
-            Output data vector of shape (n_samples, )
+        X : array-like of shape (n_samples, m_features)
+            Input data.
+        y : array-like of shape (n_samples, )
+            Output data.
         weights : array-like shape (n_samples, ) or None, optional
             Sample weights.
             if None, defaults to array of ones
@@ -2154,10 +2149,10 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
-            Input data array of shape (n_samples, m_features)
-        y : array-like
-            Output data vector of shape (n_samples, )
+        X : array-like of shape (n_samples, m_features)
+            Input data.
+        y : array-like of shape (n_samples, )
+            Output data.
         weights : array-like shape (n_samples, ) or None, optional
             Sample weights.
             if None, defaults to array of ones
@@ -3046,10 +3041,12 @@ class GAM(Core, MetaTermMixin):
         probability : bool, optional (default=False)
             when True, the partial dependence is returned on the
             response scale (the inverse link applied) - aligned with
-            `predict_proba` units for LogisticGAM (#426). The
-            confidence intervals are computed on the link scale only:
-            combining these options with ``width``/``quantiles``
-            raises NotImplementedError.
+            `predict_proba` units for LogisticGAM (#426). This is the
+            shape of one effect, without the intercept and the other
+            terms, not the probability of an observation: for that,
+            call `predict_proba` on a grid. The confidence intervals are
+            computed on the link scale only: combining these options with
+            ``width``/``quantiles`` raises NotImplementedError.
 
         meshgrid : bool, whether to return and accept meshgrids.
 
@@ -3182,9 +3179,10 @@ class GAM(Core, MetaTermMixin):
 
         Returns
         -------
-        None for 'text' (or the statistics dictionary when
-        ``return_dict=True``); the markdown or HTML string for the
-        other formats (``None`` when written to ``file``).
+        None, dict or str
+            None for 'text' (or the statistics dictionary when
+            ``return_dict=True``); the markdown or HTML string for the
+            other formats (``None`` when written to ``file``).
         """
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
@@ -3456,11 +3454,11 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
-            input data of shape (n_samples, m_features)
+        X : array-like of shape (n_samples, m_features)
+            input data
 
-        y : array-like
-            label data of shape (n_samples, )
+        y : array-like of shape (n_samples, )
+            label data
 
         weights : array-like shape (n_samples, ), optional
             sample weights
@@ -3557,14 +3555,14 @@ class GAM(Core, MetaTermMixin):
         This is useful for when the dimensionality of the search space
         is very large, and we would prefer to execute a randomized search:
 
-        >>> lams = np.exp(np.random.random(50, 4) * 6 - 3)
+        >>> lams = np.exp(np.random.random((50, 4)) * 6 - 3)
         >>> gam.gridsearch(X, y, lam=lams)
 
         3. copying grids for parameters with multiple dimensions.
         if we specify a 1D np.ndarray for lam, we are implicitly testing the
         space where all points have the same value
 
-        >>> gam.gridsearch(lam=np.logspace(-3, 3, 11))
+        >>> gam.gridsearch(X, y, lam=np.logspace(-3, 3, 11))
 
         is equivalent to:
 
@@ -3932,9 +3930,9 @@ class GAM(Core, MetaTermMixin):
 
         References
         ----------
-        | Simon N. Wood, 2006
-        | Generalized Additive Models: an introduction with R
-        | Section 4.9.3 (pages 198–199) and Section 5.4.2 (page 256–257).
+        Simon N. Wood (2006). Generalized Additive Models: an introduction
+        with R. Section 4.9.3 (pages 198–199) and Section 5.4.2 (pages
+        256–257).
         """
         if quantity not in {"mu", "coef", "y"}:
             raise ValueError(
@@ -4020,9 +4018,9 @@ class GAM(Core, MetaTermMixin):
 
         References
         ----------
-        | Simon N. Wood, 2006.
-        | Generalized Additive Models: an introduction with R
-        | Section 4.9.3 (pages 198–199) and Section 5.4.2 (page 256–257).
+        Simon N. Wood (2006). Generalized Additive Models: an introduction
+        with R. Section 4.9.3 (pages 198–199) and Section 5.4.2 (pages
+        256–257).
         """
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
@@ -4139,7 +4137,7 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        path : str or path-like
+        path : str or os.PathLike
             destination file
 
         Raises
@@ -4225,12 +4223,12 @@ class GAM(Core, MetaTermMixin):
     @classmethod
     def load(cls, path):
         """
-        Load a model saved with :meth:`save` (#491, #344).
+        Load a model saved with `save` (#491, #344).
 
         Parameters
         ----------
-        path : str or path-like
-            archive written by :meth:`save`
+        path : str or os.PathLike
+            archive written by `save`
 
         Returns
         -------
@@ -4509,12 +4507,9 @@ class LinearGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -4548,19 +4543,6 @@ class LinearGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -4946,12 +4928,9 @@ class LogisticGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -4985,19 +4964,6 @@ class LogisticGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -5146,10 +5112,10 @@ class LogisticGAM(GAM):
 
         Parameters
         ----------
-        X : array-like
-            Input data array of shape (n_samples, m_features)
-        y : array-like
-            Output data vector of shape (n_samples, )
+        X : array-like of shape (n_samples, m_features)
+            Input data.
+        y : array-like of shape (n_samples, )
+            Output data.
 
         Returns
         -------
@@ -5205,12 +5171,9 @@ class PoissonGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -5244,19 +5207,6 @@ class PoissonGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -5362,11 +5312,11 @@ class PoissonGAM(GAM):
 
         Parameters
         ----------
-        X : array-like, shape (n_samples, m_features)
+        X : array-like of shape (n_samples, m_features)
             Training vectors, where n_samples is the number of samples
             and m_features is the number of features.
 
-        y : array-like, shape (n_samples, )
+        y : array-like of shape (n_samples, )
             Target values (integers in classification, real numbers in
             regression)
             For classification, labels must correspond to classes.
@@ -5823,12 +5773,9 @@ class NegativeBinomialGAM(DistributionParamMixin, GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> NegativeBinomialGAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
     """
 
     _dist_param = "alpha"
@@ -5937,11 +5884,8 @@ class GammaGAM(GAM):
     difficult to enforce the requirement that the mean of the Gamma distribution
     be positive. The log link guarantees this.
 
-    If you need to use the inverse link function, simply construct a custom GAM:
-
-    >>> from origam import GAM
-    >>> gam = GAM(distribution='gamma', link='inverse')
-
+    If you need to use the inverse link function, simply construct a custom
+    GAM: ``GAM(distribution='gamma', link='inverse')``.
 
     Parameters
     ----------
@@ -5949,12 +5893,9 @@ class GammaGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -5988,19 +5929,6 @@ class GammaGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -6056,11 +5984,8 @@ class InvGaussGAM(GAM):
     difficult to enforce the requirement that the mean of the Inverse Gaussian
     distribution be positive. The log link guarantees this.
 
-    If you need to use the inverse squared link function, simply construct a custom GAM:
-
-    >>> from origam import GAM
-    >>> gam = GAM(distribution='inv_gauss', link='inv_squared')
-
+    If you need to use the inverse squared link function, simply construct a
+    custom GAM: ``GAM(distribution='inv_gauss', link='inv_squared')``.
 
     Parameters
     ----------
@@ -6068,12 +5993,9 @@ class InvGaussGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -6107,19 +6029,6 @@ class InvGaussGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -6168,14 +6077,11 @@ class ExpectileGAM(GAM):
     """Expectile GAM.
 
     This is a GAM with a Normal distribution and an Identity Link,
-    but minimizing the Least Asymmetrically Weighted Squares
+    but minimizing the Least Asymmetrically Weighted Squares.
 
-    .. hint::
-       In general, a quantile of value `q` will NOT equal an expectile of value `q`.
-
-       However, we can automatically search for the for a desired quantile:
-
-       >>>  ExpectileGAM().fit_quantile(0.95, X, y)
+    In general, a quantile of value ``q`` does NOT equal an expectile of
+    value ``q``. To fit a given quantile, search for its expectile:
+    ``ExpectileGAM().fit_quantile(X, y, quantile=0.95)``.
 
     Parameters
     ----------
@@ -6183,24 +6089,12 @@ class ExpectileGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        We can be more specific:
-
-        >>> ExpectileGAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     expectile : float on [0, 1], default: 0.5,
         expectile to fit.
-
-        .. note::
-           In general an quantile of value `q` will NOT equal an expectile of value `q`
-
-           However, we can automatically search for the expectile that maximally approximates a quantile.
-
-           For example, we can fit a model equivalent to the ``0.95`` quantile:
-
-           >>>  ExpectileGAM().fit_quantile(0.95, X, y)
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -6208,9 +6102,7 @@ class ExpectileGAM(GAM):
     fit_intercept : bool, optional
         Specifies if a constant (a.k.a. bias or intercept) should be
         added to the decision function.
-
-        .. note::
-           The intercept receives no smoothing penalty.
+        Note: the intercept receives no smoothing penalty.
 
     max_iter : int, optional
         Maximum number of iterations allowed for the solver to converge.
@@ -6236,19 +6128,6 @@ class ExpectileGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -6364,10 +6243,10 @@ class ExpectileGAM(GAM):
 
         Parameters
         ----------
-        X : array-like, shape (n_samples, m_features)
+        X : array-like of shape (n_samples, m_features)
             Training vectors, where n_samples is the number of samples
             and m_features is the number of features.
-        y : array-like, shape (n_samples, )
+        y : array-like of shape (n_samples, )
             Target values (integers in classification, real numbers in
             regression)
             For classification, labels must correspond to classes.

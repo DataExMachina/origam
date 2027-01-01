@@ -22,6 +22,7 @@ theme:
   features:
     - content.code.copy
     - navigation.footer
+    - navigation.indexes
     - navigation.sections
     - navigation.top
     - search.highlight
@@ -30,7 +31,7 @@ theme:
 plugins:
   - search
   - mkdocs-jupyter:
-      # not the .md pages: pandoc reads the ::: of api.md as unclosed divs
+      # not the .md pages: pandoc reads the ::: of api/ as unclosed divs
       ignore: ["*.md"]
   - mkdocstrings:
       handlers:
@@ -38,9 +39,14 @@ plugins:
           paths: [.]
           options:
             docstring_style: numpy
-            show_source: false
-            show_root_heading: true
+            docstring_section_style: list
+            filters: ["!^_"]
             heading_level: 3
+            separate_signature: true
+            show_bases: false
+            show_root_full_path: false
+            show_root_heading: true
+            show_source: false
 
 nav:
   - Home: index.md
@@ -49,7 +55,12 @@ nav:
   - Usage: usage.md
   - Examples: examples.md
   - Performance: benchmarks.md
-  - API reference: api.md
+  - API reference:
+      - api/index.md
+      - Models: api/models.md
+      - Terms: api/terms.md
+      - Distributions and links: api/families.md
+      - Callbacks and checks: api/utilities.md
   - References: references.md
 
 # with --strict (docs.yml), a link to a missing anchor fails the build
@@ -65,7 +76,7 @@ exclude_docs: |
   !why-gams.md
   !usage.md
   !examples.md
-  !api.md
+  !api/
   !benchmarks.md
   !benchmarks.csv
   !references.md
