@@ -5,7 +5,7 @@ import io
 import numpy as np
 import pytest
 
-from origam import LinearGAM, s
+from origam import LinearGAM, QuantileGAM, s, te
 
 
 @pytest.fixture()
@@ -51,6 +51,25 @@ def test_summary_text_default_unchanged(fitted_gam, capsys):
     assert "Effective DoF" in out
     assert "Significance codes" in out
     assert "|" not in out.split("Feature Function")[0]
+
+
+def test_summary_text_fits_in_79_columns():
+    """A terminal and a code block of the site hold 80 columns. At 106, the
+    values on the right - the AIC, the p-values - were folded or cut."""
+    rng = np.random.default_rng(0)
+    X = rng.uniform(size=(300, 2))
+    y = 1e6 * (np.sin(5 * X[:, 0]) + rng.normal(scale=0.1, size=300))
+    # the longest name of a distribution, two penalties in one term
+    gam = QuantileGAM(s(0) + te(0, 1, n_splines=5, lam=[10, 0.1])).fit(X, y)
+    buf = io.StringIO()
+    stats = gam.summary(file=buf, return_dict=True)
+    text = buf.getvalue()
+    assert max(map(len, text.splitlines())) <= 79
+    # and nothing is cut to get there
+    for cell in ("AsymmetricLaplaceDist", "te(0, 1)", "[10.   0.1]", "Sig. Code"):
+        assert cell in text
+    for value in ("edof", "loglikelihood", "AIC", "AICc", "scale"):
+        assert str(stats[value]) in text
 
 
 def test_summary_format_and_return_dict_interaction(fitted_gam):
