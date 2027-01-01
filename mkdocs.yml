@@ -6,8 +6,8 @@ repo_name: DataExMachina/origam
 
 theme:
   name: material
-  logo: assets/logo.svg
-  favicon: assets/logo.svg
+  logo: assets/icon.svg
+  favicon: assets/favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -21,7 +21,11 @@ theme:
         name: switch to light mode
   features:
     - content.code.copy
+    - navigation.footer
     - navigation.sections
+    - navigation.top
+    - search.highlight
+    - toc.follow
 
 plugins:
   - search
@@ -64,7 +68,6 @@ exclude_docs: |
   !api.md
   !benchmarks.md
   !benchmarks.csv
-  !benchmarks.svg
   !references.md
   !notebooks/
   !assets/
@@ -75,6 +78,9 @@ markdown_extensions:
   - pymdownx.arithmatex:
       generic: true
   - pymdownx.superfences:
+
+extra_css:
+  - assets/extra.css
 
 extra_javascript:
   - javascripts/mathjax.js
