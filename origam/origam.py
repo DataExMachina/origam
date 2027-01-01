@@ -2,6 +2,7 @@
 
 import html
 import importlib.metadata
+import io
 import json
 import numbers
 import warnings
@@ -2240,8 +2241,11 @@ class GAM(Core, MetaTermMixin):
         modelmat : array-like, default: None
             contains the spline basis for each feature evaluated at the input
         cov_base : array of shape (m, m)
-            scale-free frequentist covariance of the coefficients,
-            (V d^-1 U1'U1 d^-1 V') from the stable optimizer
+            scale-free posterior covariance of the coefficients, V d^-2 V'
+            from the stable optimizer: the intervals
+        wald_base : array of shape (m, m)
+            their scale-free frequentist covariance, V d^-1 U1'U1 d^-1 V':
+            the p-values
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
         edof_per_coef : array of per-coefficient effective dof from _pirls
@@ -2272,8 +2276,8 @@ class GAM(Core, MetaTermMixin):
             )
         self.statistics_["scale"] = self.distribution.scale
         self.statistics_["cov"] = cov_base * self.distribution.scale**2
-        # the frequentist sandwich, for the coefficient Wald tests only
-        # (the loaded pre-2.0 archives fall back to the posterior)
+        # the frequentist sandwich, for the Wald tests of the terms only: they
+        # run at the end of the fit, so save() leaves it out
         self._wald_cov = (
             wald_base * self.distribution.scale**2
             if wald_base is not None
@@ -2693,12 +2697,7 @@ class GAM(Core, MetaTermMixin):
             raise AttributeError("GAM has not been fitted. Call fit first.")
 
         idxs = self.terms.get_coef_indices(term_i)
-        cov = getattr(self, "_wald_cov", None)
-        if cov is None:
-            # an archive saved before the two covariances were separated:
-            # the posterior is the only one it carries
-            cov = self.statistics_["cov"]
-        cov = cov[idxs][:, idxs]
+        cov = self._wald_cov[idxs][:, idxs]
         coef = self.coef_[idxs]
         Z = self.statistics_["confound_bases"][term_i]
 
@@ -4210,16 +4209,18 @@ class GAM(Core, MetaTermMixin):
             "statistics": statistics,
         }
 
+        # in memory first: an error must not cost the archive already there
+        archive = io.BytesIO()
+        np.savez(
+            archive,
+            meta=np.array(json.dumps(meta)),
+            coef_=self.coef_,
+            stat__edof_per_coef=self.statistics_["edof_per_coef"],
+            stat__cov=self.statistics_["cov"],
+            stat__se=self.statistics_["se"],
+        )
         with open(path, "wb") as fh:
-            np.savez(
-                fh,
-                meta=np.array(json.dumps(meta)),
-                coef_=self.coef_,
-                stat__edof_per_coef=self.statistics_["edof_per_coef"],
-                stat__cov=self.statistics_["cov"],
-                stat__wald_cov=self._wald_cov,
-                stat__se=self.statistics_["se"],
-            )
+            fh.write(archive.getbuffer())
 
     @classmethod
     def load(cls, path):
@@ -4251,7 +4252,6 @@ class GAM(Core, MetaTermMixin):
                     stats_arrays = {
                         "edof_per_coef": data["stat__edof_per_coef"],
                         "cov": data["stat__cov"],
-                        "wald_cov": data.get("stat__wald_cov"),
                         "se": data["stat__se"],
                     }
             except (
@@ -4334,9 +4334,6 @@ class GAM(Core, MetaTermMixin):
                 )
             gam.classes_ = np.asarray(classes_meta)
         gam.statistics_ = {**statistics_meta, **stats_arrays}
-        # the frequentist sandwich stays private: pre-2.0 archives carry
-        # none, and their p-values fall back to the posterior
-        gam._wald_cov = gam.statistics_.pop("wald_cov", None)
         gam.logs_ = defaultdict(list)
         return gam
 
@@ -4786,7 +4783,7 @@ class TGAM(DistributionParamMixin, GAM):
         """Fit the model with the robust scale and mean alternating
         (Lange, Little and Taylor 1989): each PIRLS pass re-estimates
         the scale from the new mean fit; iterate until the relative
-        scale change drops below 1e-6, with a hard cap of 10 passes
+        scale change drops below 1e-6, with a hard cap of 50 passes
         (a warning is issued on exhaustion, mirroring the PIRLS
         convention).
 
