@@ -156,5 +156,6 @@ def test_robust_scale_is_estimated_once_per_pass():
     rng, X, eta = data()
     y = eta + 0.1 * np.random.default_rng(1).standard_t(4, len(eta))
     gam = TGAM(s(0) + s(1)).fit(X, y)
-    # value of baf65a4, before the statistics were postponed to the last pass
-    assert gam.distribution.scale == pytest.approx(0.096757251135325, rel=1e-9)
+    # the converged scale: recorded at 50 passes, where the alternation
+    # settles (the previous constant was the 10-pass wobble of baf65a4)
+    assert gam.distribution.scale == pytest.approx(0.09674734892150492, rel=1e-9)

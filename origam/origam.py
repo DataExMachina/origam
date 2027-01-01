@@ -4742,7 +4742,10 @@ class TGAM(DistributionParamMixin, GAM):
         """
         prev = None
         with self._refits(X, _modelmat) as design:
-            for _ in range(10):
+            # 50 passes: at 10 the alternation had not settled in virtually
+            # every fit, so the warning fired on everything and meant
+            # nothing. All fits settle within 50.
+            for _ in range(50):
                 super(TGAM, self).fit(X, y, weights=weights, _modelmat=design)
                 sigma = self.distribution.scale
                 if prev is not None and abs(sigma - prev) <= 1e-6 * sigma:
