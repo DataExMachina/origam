@@ -27,6 +27,13 @@ shape:
 
 $$g(\mu(X)) = \beta_0 + f_1(X_1) + f_2(X_2) + \dots + f_p(X_p)$$
 
+Where:
+
+- $\mu(X)$ is the expected outcome, given the features $X_1 \dots X_p$.
+- $g$ is the link function: the identity for a measurement, the logit for a
+  probability, the log for a count.
+- $\beta_0$ is the base level, and $f_j$ the effect of each feature around it.
+
 Each $f_j$ is learned, not assumed. The predictor is still a *sum* of
 per-feature effects, so the model stays legible — but each effect can
 curve. On smooth-effect problems this recovers much of the fit quality
@@ -141,8 +148,8 @@ origam is built to make the good case easy:
   terms, tensor interactions, offsets and `by=` smooths.
 - **Shape constraints** (monotonic, convex, concave) when the domain
   demands them.
-- **Automatic smoothing** via a GCV/UBRE grid search or the
-  Fellner-Schall update — no manual penalty tuning required.
+- **Automatic smoothing** of its penalized B-splines, via a GCV/UBRE grid
+  search or the Fellner-Schall update — no manual penalty tuning required.
 - **scikit-learn compatibility** so GAMs drop into pipelines,
   `GridSearchCV` and `clone()`.
 - **Speed**: optimized C kernels (pure-NumPy twins everywhere else),

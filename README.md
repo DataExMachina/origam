@@ -1,137 +1,97 @@
 # origam
 
-<a href="https://github.com/DataExMachina/origam"><img src="docs/assets/logo.svg" width="250" align="right" /></a>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/logo-dark.svg">
+  <img src="docs/assets/logo.svg" alt="" width="200" align="right">
+</picture>
 
-**Generalized Additive Models in Python.**
+**Generalized Additive Models in Python: the flexibility of machine learning
+with the interpretability of a straight line.**
 
-A modern Python implementation of Generalized Additive Models, focused on
-interpretability, statistical rigor and computational efficiency — flexible
-non-linear modeling for regression, classification, and statistical
-analysis.
+A Generalized Additive Model (GAM) learns one smooth curve per feature and
+adds them up. It bends where the data bend, and you can still read, plot and
+explain what each feature does.
 
 [Documentation](https://dataexmachina.github.io/origam/) ·
-[Examples](examples/) · [Contributing](CONTRIBUTING.md) ·
+[Quick start](https://dataexmachina.github.io/origam/notebooks/quick_start/) ·
+[Examples](https://dataexmachina.github.io/origam/examples/) ·
 [Changelog](CHANGELOG.md)
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE) [![github-actions](https://img.shields.io/github/actions/workflow/status/DataExMachina/origam/ci.yml?logo=github)](https://github.com/DataExMachina/origam/actions/workflows/ci.yml)
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/linear_vs_gam-dark.png">
+  <img src="docs/figures/linear_vs_gam.png" alt="A straight line misses a curved effect, with an R² of 0.25; a GAM follows it, with an R² of 0.97">
+</picture>
 
-![Linear model vs GAM on the same data](docs/figures/linear_vs_gam.png)
+*The same data, two models. The straight line explains a quarter of the
+variation; the GAM finds the true effect.*
 
-*The same data, two models: a straight line explains a quarter of the
-variation; a GAM recovers the true effect — and stays just as readable.
-That is the whole idea.*
+## Install
 
-## What is a Generalized Additive Model?
-
-A Generalized Additive Model (GAM) is a statistical model that captures
-potentially non-linear relationships between input features and an outcome,
-while remaining interpretable.
-
-Unlike traditional linear models, GAMs don't assume that each feature has a
-linear effect. Instead, they learn smooth functions for individual features:
-
-$$g(\mathbb{E}[Y \mid X]) = \beta_0 + f_1(X_1) + f_2(X_2) + \dots + f_p(X_p)$$
-
-Where:
-
-- $Y$ is the target variable.
-- $X_1, \dots, X_p$ are the input features.
-- $g$ is a link function relating the expected outcome to the predictors.
-- $f_i$ are smooth functions describing the effect of each feature.
-
-These functions are typically represented using penalized splines, allowing
-the model to automatically capture non-linear relationships without
-requiring manual feature transformations.
-
-### How does it work?
-
-Each feature contributes to the model through its own learned smooth
-function. These contributions are then added together to produce the model
-prediction. Here, a model of the wage:
-
-![A GAM of the wage: a base level, plus a slow rise for the year, a hump for the age and steps for the education; the pieces are added up, then the inverse link gives the prediction](docs/figures/gam-additive.excalidraw.svg)
-
-### Why use GAMs?
-
-- **Model non-linearity:** capture complex relationships without manually
-  engineering transformations.
-- **Stay interpretable:** understand how individual features influence
-  predictions through their estimated effects.
-- **Control complexity:** smoothing penalties help prevent overfitting.
-- **Statistical flexibility:** support different response distributions and
-  link functions.
-- **Balance performance and transparency:** offer a practical middle ground
-  between simple linear models and complex black-box models.
-
-GAMs are particularly useful when predictive performance matters, but
-understanding why a model makes a prediction is equally important.
-
-## Why origam?
-
-Key capabilities include:
-
-- **Multiple model families:** Gaussian, logistic and Poisson among
-  others — Gamma, Tweedie, quantile regression, zero-inflated Poisson
-  and more (see the [documentation](https://dataexmachina.github.io/origam/usage/)).
-- **Smooth terms:** model non-linear relationships using penalized
-  B-splines.
-- **Linear terms:** plain linear effects alongside smooths (`l()`).
-- **Factor terms:** handle categorical predictors.
-- **Tensor interactions:** model interactions between multiple features
-  with `te()` and `ti()`.
-- **Offsets:** support standard GLM offset terms.
-- **Statistical inference:** model statistics, confidence intervals and
-  smoothing parameter estimation.
-- **Scikit-learn compatibility:** integrate with `clone()`, `GridSearchCV`
-  and sklearn workflows.
-- **Efficient computation:** optimized numerical routines for fitting,
-  prediction and statistical calculations.
-
-## Quick start
-
-Install origam from the repository (it is not published to PyPI, so
-this installs from Git sources and builds them locally — it does not
-download a prebuilt wheel):
+origam is not on PyPI; install it from the repository:
 
 ```bash
 pip install git+https://github.com/DataExMachina/origam.git
 ```
 
-origam supports Linux only (x86_64 and arm64): see the
-[platform notes](#wheels-and-kernels-per-platform) at the bottom of this page.
+It needs Linux (x86_64 or arm64), Python 3.11–3.15, NumPy ≥ 1.24 and
+SciPy ≥ 1.15. The installation compiles the C kernels; without a compiler,
+origam runs its NumPy kernels, which are slower.
 
-Requires Python 3.11–3.15, NumPy ≥ 1.24 and SciPy ≥ 1.15 (Python 3.15
-uses a separate SciPy range).
-
-Fit your first GAM:
+## Fit a first model
 
 ```python
 import numpy as np
 from origam import LinearGAM, s
 
-# Generate sample data
 rng = np.random.default_rng(0)
 X = np.linspace(0, 5, 100).reshape(-1, 1)
 y = np.sin(X[:, 0]) + rng.normal(scale=0.2, size=100)
 
-# Fit a Generalized Additive Model
-gam = LinearGAM(s(0, n_splines=20)).fit(X, y)
-
-# Make predictions
+gam = LinearGAM(s(0, n_splines=20)).fit(X, y)  # one smooth term
 X_new = np.linspace(0, 5, 200).reshape(-1, 1)
 y_pred = gam.predict(X_new)
+band = gam.confidence_intervals(X_new, width=0.95)
 ```
 
-![The data, the true sine, and the GAM fit with its 95% band](docs/figures/basic_gam_fit.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/basic_gam_fit-dark.png">
+  <img src="docs/figures/basic_gam_fit.png" alt="The data, the true sine, and the GAM fit with its 95% band">
+</picture>
 
-The model automatically learns a smooth non-linear relationship between the
-input feature and the target: with no hint about the sine, the fit finds its
-shape, and says how sure it is. That curve is the estimated $f_1(X_1)$ of the
-model equation above. The figure is generated by
-[`examples/basic_gam_regression.py`](examples/basic_gam_regression.py) — see
-it for the complete walk-through.
+With no hint about the sine, the fit finds its shape, and says how sure it is.
+
+## How it works
+
+Each feature goes through its own curve. The curves are added up, and the
+inverse of the link function turns the sum into a prediction. Here, a model of
+the wage:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/gam-additive-dark.svg">
+  <img src="docs/figures/gam-additive.excalidraw.svg" alt="A GAM of the wage: a base level, plus a slow rise for the year, a hump for the age and steps for the education; the pieces are added up, then the inverse link gives the prediction">
+</picture>
+
+Because the pieces stay separate, you can plot any of them and read how the
+model uses that feature. [Why GAMs?](https://dataexmachina.github.io/origam/why-gams/)
+makes the full case, equation included, and says when to reach for something
+else.
+
+## What is in origam
+
+- **Model families** for measurements, yes/no events, counts, skewed amounts,
+  excess zeros, quantiles and heavy tails.
+- **Terms**: penalized B-spline smooths `s()`, linear `l()` and factor `f()`
+  terms, tensor interactions `te()` and `ti()`, offsets, and `by=` smooths.
+- **Shape constraints**: monotonic, concave and convex effects when the
+  science demands them.
+- **Inference**: confidence and prediction intervals, model statistics, and
+  smoothing parameters estimated from the data.
+- **scikit-learn**: works with `clone()`, `GridSearchCV` and pipelines.
+- **Speed**: C kernels, measured against pyGAM at every code merge.
+
+[Usage](https://dataexmachina.github.io/origam/usage/) lists them all.
 
 ## Examples
 
@@ -139,13 +99,16 @@ Three worked examples on real data, each a runnable script in
 [`examples/`](examples/) and a chapter of the
 [documentation](https://dataexmachina.github.io/origam/examples/):
 
-| Example           | Model         | Data                         | What it shows                                        |
-| ----------------- | ------------- | ---------------------------- | ---------------------------------------------------- |
-| Wage regression   | `LinearGAM`   | ISLR `Wage`, 3,000 workers   | year, age and education, compared on one scale       |
-| Credit default    | `LogisticGAM` | ISLR `Default`, 10,000 clients | students default less often at the same balance    |
-| Chicago mortality | `PoissonGAM`  | NMMAPS Chicago, 4,863 days   | daily deaths against temperature and pollution       |
+| Example           | Model         | Data                           | What it shows                                   |
+| ----------------- | ------------- | ------------------------------ | ----------------------------------------------- |
+| Wage regression   | `LinearGAM`   | ISLR `Wage`, 3,000 workers     | year, age and education, compared on one scale  |
+| Credit default    | `LogisticGAM` | ISLR `Default`, 10,000 clients | students default less often at the same balance |
+| Chicago mortality | `PoissonGAM`  | NMMAPS Chicago, 4,863 days     | daily deaths against temperature and pollution  |
 
-![Probability of default against the credit card balance, for students and for the others](docs/figures/default_risk.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/default_risk-dark.png">
+  <img src="docs/figures/default_risk.png" alt="Probability of default against the credit card balance, for students and for the others">
+</picture>
 
 *From the credit example: two predicted curves with their 95% bands, and the
 default rates observed in the data. Students default more often overall, but
@@ -188,15 +151,6 @@ Results depend on dataset size, model configuration, hardware and numerical
 libraries: these figures are measurements of specific workloads, not
 universal performance guarantees.
 
-## Documentation
-
-The [documentation site](https://dataexmachina.github.io/origam/) includes:
-
-- Getting started guide
-- Model and term reference
-- Tutorials and examples
-- API reference
-
 ## Contributing
 
 Contributions are welcome!
@@ -207,23 +161,14 @@ instructions and contribution guidelines.
 ---
 
 <details>
-<summary><strong>Project history, platform notes, acknowledgments and references</strong></summary>
+<summary><strong>Project history, kernels, acknowledgments and references</strong></summary>
 
-## Wheels and kernels per platform
+## Wheels and kernels
 
 Linux (x86_64, arm64) is the only supported platform: nothing is built or
 tested elsewhere. Its binary wheels carry the C kernels and are attached
-to GitHub releases when one is published — they are not on PyPI yet. An
-install from source compiles the C kernels too, and falls back to the
-NumPy kernels when there is no compiler:
-
-```
-git clone https://github.com/DataExMachina/origam.git
-cd origam
-pip install .
-```
-
-Check which kernels you are running:
+to GitHub releases when one is published. An install from source compiles
+them too. To see which kernels you are running:
 
 ```
 python -c "from origam import _design as d; print('C kernels' if d._kernels is not None else 'NumPy kernels')"
