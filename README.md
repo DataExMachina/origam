@@ -217,7 +217,7 @@ faster (resp. leaner) side. Timing = best of 3 wall clock; memory =
 Python/NumPy tracked peak allocated memory (`tracemalloc`, not
 total process RSS). `OPENBLAS_NUM_THREADS=1`,
 pyGAM 0.12.0, medians of the last 10 code merges up to
-2027-01-01 a2ff69b. Full history:
+2027-01-01 4bbfa4a. Full history:
 `docs/benchmarks.csv`; the per-operation detail lives in
 [docs/benchmarks.md](docs/benchmarks.md).
 
@@ -225,8 +225,8 @@ pyGAM 0.12.0, medians of the last 10 code merges up to
 |---|---|---|---|---|---|
 | Linear | 10k | 5.6× | 8.1× | 9.9× | 14× |
 | Linear | 100k | 15× | 38× | 20× | 20× |
-| Logistic | 100k | 9.8× | 32× | 18× | 18× |
-| Poisson | 100k | 10× | 39× | 19× | 19× |
+| Logistic | 100k | 9.6× | 32× | 18× | 18× |
+| Poisson | 100k | 11× | 39× | 19× | 19× |
 <!-- performance:end -->
 
 origam ships two interchangeable kernel sets — **origam-C** (the Linux
