@@ -6,7 +6,7 @@ point of a GAM. Every script lives in
 [`examples/`](https://github.com/DataExMachina/origam/tree/main/examples) and
 writes its figures with matplotlib — regenerate any of them with
 `python examples/<name>.py`. The summaries below were verified against
-the current scripts with origam 1.0.0 (Python 3.13.7, 2026-12-30). The
+the current scripts with origam 1.0.0 (Python 3.14.6, 2027-01-01). The
 p-value caveat repeated in each summary is discussed once in
 [Usage → Statistical considerations](usage.md#statistical-considerations).
 
@@ -59,27 +59,27 @@ The model summary (`gam.summary()`):
 
 ```
 LinearGAM
-=============================================== ==========================================================
-Distribution:                        NormalDist Effective DoF:                                     15.8689
-Link Function:                     IdentityLink Log Likelihood:                                -14929.1241
-Number of Samples:                         3000 AIC:                                            29891.9861
-                                                AICc:                                           29892.1883
-                                                GCV:                                             1248.5329
-                                                Scale:                                              35.166
-                                                Pseudo R-Squared:                                   0.2933
-==========================================================================================================
-Feature Function                  Lambda               Rank         EDoF         P > x        Sig. Code
-================================= ==================== ============ ============ ============ ============
-s(0)                              [0.6]                11           6.0          4.29e-03     **
-s(1)                              [0.6]                7            4.9          1.11e-16     ***
-f(2)                              [0.6]                4            4.0          1.11e-16     ***
-intercept                                              1            1.0          1.11e-16     ***
-==========================================================================================================
+===================================== =========================================
+Distribution:              NormalDist Effective DoF:                    15.8689
+Link Function:           IdentityLink Log Likelihood:               -14929.1241
+Number of Samples:               3000 AIC:                           29891.9861
+                                      AICc:                          29892.1883
+                                      GCV:                            1248.5329
+                                      Scale:                             35.166
+                                      Pseudo R-Squared:                  0.2933
+===============================================================================
+Feature Function        Lambda               Rank   EDoF    P > x     Sig. Code
+======================= ==================== ====== ======= ========= =========
+s(0)                    [0.6]                11     6.0     4.29e-03  **
+s(1)                    [0.6]                7      4.9     1.11e-16  ***
+f(2)                    [0.6]                4      4.0     1.11e-16  ***
+intercept                                    1      1.0     1.11e-16  ***
+===============================================================================
 Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
-WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
-         known smoothing parameters, but when smoothing parameters have been estimated, the p-values
-         are typically lower than they should be, meaning that the tests reject the null too readily.
+WARNING: p-values behave correctly for un-penalized models or models with known
+         smoothing parameters. Once these have been estimated, the p-values are
+         typically too low: the tests reject the null too readily.
 ```
 
 ## Credit default — classification
@@ -127,27 +127,27 @@ The model summary (`gam.summary()`):
 
 ```
 LogisticGAM
-=============================================== ==========================================================
-Distribution:                      BinomialDist Effective DoF:                                      9.5432
-Link Function:                        LogitLink Log Likelihood:                                  -783.4143
-Number of Samples:                        10000 AIC:                                              1585.915
-                                                AICc:                                            1585.9394
-                                                UBRE:                                               0.1594
-                                                Scale:                                                 1.0
-                                                Pseudo R-Squared:                                   0.4635
-==========================================================================================================
-Feature Function                  Lambda               Rank         EDoF         P > x        Sig. Code
-================================= ==================== ============ ============ ============ ============
-f(0)                              [0.6]                1            1.0          2.51e-03     **
-s(1)                              [0.6]                9            3.5          0.00e+00     ***
-s(2)                              [0.6]                9            4.1          6.12e-01
-intercept                                              1            1.0          0.00e+00     ***
-==========================================================================================================
+===================================== =========================================
+Distribution:            BinomialDist Effective DoF:                     9.5432
+Link Function:              LogitLink Log Likelihood:                 -783.4143
+Number of Samples:              10000 AIC:                             1585.915
+                                      AICc:                           1585.9394
+                                      UBRE:                              0.1594
+                                      Scale:                                1.0
+                                      Pseudo R-Squared:                  0.4635
+===============================================================================
+Feature Function        Lambda               Rank   EDoF    P > x     Sig. Code
+======================= ==================== ====== ======= ========= =========
+f(0)                    [0.6]                1      1.0     2.51e-03  **
+s(1)                    [0.6]                9      3.5     0.00e+00  ***
+s(2)                    [0.6]                9      4.1     6.12e-01
+intercept                                    1      1.0     0.00e+00  ***
+===============================================================================
 Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
-WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
-         known smoothing parameters, but when smoothing parameters have been estimated, the p-values
-         are typically lower than they should be, meaning that the tests reject the null too readily.
+WARNING: p-values behave correctly for un-penalized models or models with known
+         smoothing parameters. Once these have been estimated, the p-values are
+         typically too low: the tests reject the null too readily.
 ```
 
 ## Chicago pollution and mortality — counts
@@ -195,26 +195,26 @@ The model summary (`gam.summary()`):
 
 ```
 PoissonGAM
-=============================================== ==========================================================
-Distribution:                       PoissonDist Effective DoF:                                     36.7986
-Link Function:                          LogLink Log Likelihood:                                -19585.0871
-Number of Samples:                         4863 AIC:                                            39243.7714
-                                                AICc:                                           39244.3794
-                                                UBRE:                                               1.4969
-                                                Scale:                                                 1.0
-                                                Pseudo R-Squared:                                   0.2352
-==========================================================================================================
-Feature Function                  Lambda               Rank         EDoF         P > x        Sig. Code
-================================= ==================== ============ ============ ============ ============
-s(0)                              [0.6]                11           10.9         0.00e+00     ***
-s(1)                              [0.6]                11           10.5         0.00e+00     ***
-s(2)                              [0.6]                9            5.9          0.00e+00     ***
-s(3)                              [0.6]                9            8.4          4.35e-07     ***
-intercept                                              1            1.0          0.00e+00     ***
-==========================================================================================================
+===================================== =========================================
+Distribution:             PoissonDist Effective DoF:                    36.7986
+Link Function:                LogLink Log Likelihood:               -19585.0871
+Number of Samples:               4863 AIC:                           39243.7714
+                                      AICc:                          39244.3794
+                                      UBRE:                              1.4969
+                                      Scale:                                1.0
+                                      Pseudo R-Squared:                  0.2352
+===============================================================================
+Feature Function        Lambda               Rank   EDoF    P > x     Sig. Code
+======================= ==================== ====== ======= ========= =========
+s(0)                    [0.6]                11     10.9    0.00e+00  ***
+s(1)                    [0.6]                11     10.5    0.00e+00  ***
+s(2)                    [0.6]                9      5.9     0.00e+00  ***
+s(3)                    [0.6]                9      8.4     4.35e-07  ***
+intercept                                    1      1.0     0.00e+00  ***
+===============================================================================
 Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
-WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with
-         known smoothing parameters, but when smoothing parameters have been estimated, the p-values
-         are typically lower than they should be, meaning that the tests reject the null too readily.
+WARNING: p-values behave correctly for un-penalized models or models with known
+         smoothing parameters. Once these have been estimated, the p-values are
+         typically too low: the tests reject the null too readily.
 ```
