@@ -190,7 +190,7 @@ def test_legacy_stats_qr_transient_bounded():
 
     gam = LinearGAM(s(0, n_splines=m - 1))  # method carrier, unfitted
     tracemalloc.start()
-    edof, cov, confounds = gam._legacy_stats(E, W, mm, mask, m, n)
+    edof, cov, _, confounds = gam._legacy_stats(E, W, mm, mask, m, n)
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
 
