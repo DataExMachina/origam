@@ -122,6 +122,13 @@ _SCENARIO_TOLERANCE_OVERRIDES = {
         "se": 1e-6,
         "edof_per_coef": 1e-8,
     },
+    # the posterior covariance amplifies the tail directions more than
+    # the sandwich did: the C-vs-NumPy se drift of the constraint
+    # endpoint moved from the solver-noise floor (1e-7) to a measured
+    # 2.9e-7 (every other scenario stays at the floor)
+    "poisson_monotonic_dec": {
+        "se": 1e-6,
+    },
 }
 
 
