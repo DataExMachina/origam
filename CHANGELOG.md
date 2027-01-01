@@ -44,15 +44,21 @@ fixtures.
   year as linear feature, its draws were 13 times too wide.
 - **`load`** raises `FileNotFoundError` on a missing file; it used to say
   "not a valid archive".
-+- **Breaking**: the coefficient covariance behind `statistics_["cov"]`,
-+  `se` and the confidence/prediction intervals is now the **Bayesian
-+  posterior variance** `(X'WX + S)^-1 scale^2`, as in mgcv (Wood 2006
-+  section 4.8) - the frequentist sandwich left out the smoothing bias
-+  and undercovered at nominal 95% wherever the penalty bites. Every
-+  interval bound moves. The p-values keep the frequentist Wald
-+  statistic (validated against exact OLS at `lam=0` and against the
-+  mgcv oracle at matched edof); a new `stat__wald_cov` entry carries it
-+  through the archives.
+- **`save`** leaves the existing archive alone when it fails: it used to
+  empty it first.
+- **Breaking**: the coefficient covariance behind `statistics_["cov"]`,
+  `se` and the confidence/prediction intervals is now the **Bayesian
+  posterior variance** `(X'WX + S)^-1 scale^2`, as in mgcv (Wood 2006
+  section 4.8) - the frequentist sandwich left out the smoothing bias
+  and undercovered at nominal 95% wherever the penalty bites. Every
+  interval bound moves. A direction that only a numerical load holds, such
+  as the level of a constrained spline against the intercept, is held fixed.
+  The p-values keep the frequentist Wald statistic (validated against exact
+  OLS at `lam=0` and against the mgcv oracle at matched edof). A model saved
+  before this change keeps its former intervals: refit it to get the new
+  ones.
+- **`TGAM`** alternates the scale and the mean for up to 50 passes. It
+  stopped at 10, before settling, and warned on almost every fit.
 - **`fit_fs`** no longer returns a flat model when `y` is tiny (around
   1e-6): the threshold under which a term counts as flat was absolute. So was
   the stopping rule of `TGAM`, and its scale was 7% too large there.
@@ -88,6 +94,8 @@ fixtures.
 
 - **Breaking**: Linux (x86_64, arm64) is the only supported platform; the
   binary wheels, with the C kernels, ship for it alone.
+- Importing origam without its C kernels warns that the NumPy ones, which
+  are slower, take over. `ORIGAM_DISABLE_NATIVE=1` chooses them silently.
 - `predict` keeps what does not depend on `X` from one call to the next: a
   row at a time, a model of 8 splines is about five times faster.
 - `gridsearch` computes the full statistics of the winner only, and
