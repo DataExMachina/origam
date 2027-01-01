@@ -40,10 +40,10 @@ gam = LinearGAM(s(0, n_splines=20)).fit(X, y)   # one smooth term
 y_pred = gam.predict(np.linspace(0, 5, 200).reshape(-1, 1))
 ```
 
-With no hint about the sine's shape, the fit recovered it — that curve
-is the learned smooth term, read straight off the model.
+With no hint about the sine, the fit finds its shape, and says how sure it
+is — that curve is the learned smooth term, read straight off the model.
 
-![Basic GAM regression — the data and the learned smooth](figures/basic_gam_fit.png)
+![The data, the true sine, and the GAM fit with its 95% band](figures/basic_gam_fit.png)
 
 **New here?** The [Why GAMs?](why-gams.md) page makes the full case in
 five minutes. Ready to build? Jump to the
