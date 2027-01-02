@@ -234,3 +234,28 @@ intercept                                    1      1.0     0.00e+00  ***
 ===============================================================================
 Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 ```
+
+## With scikit-learn — cross-validation and pipelines
+
+origam estimators follow the scikit-learn API, so they pass through
+`cross_val_score`, `cross_val_predict`, `GridSearchCV` and `Pipeline`.
+The full scripts are in
+[`examples/`](https://github.com/DataExMachina/origam/tree/main/examples);
+`python examples/sklearn_classification.py` and
+`python examples/sklearn_pipeline.py` draw the figures again.
+
+The classifier is cross-validated on the ISLR `Default` data of the
+section above: the ROC curve comes from out-of-fold probabilities, so it
+measures generalization, not the training fit. The band is the central
+95% of the five per-fold curves; the mean AUC is 0.948.
+
+![ROC of the default classifier under five-fold cross-validation: the out-of-fold curve rises steeply and hugs the top-left corner, with the central 95% band of the folds around it](figures/sklearn_roc.png)
+
+The regressor runs on scikit-learn's diabetes data (442 patients), inside
+a `Pipeline` with a `StandardScaler` and tuned by `GridSearchCV` through
+the `gam__lam` route. The scaler demonstrates the plumbing — B-splines
+are scale-adaptive, it changes nothing statistically. Grouped by decile
+of predicted score, every point sits on the diagonal, within the 95%
+confidence interval of the observed mean.
+
+![Observed against predicted score, by decile of prediction, on the diabetes data: the ten points sit on the diagonal, each within the 95% confidence interval of the observed mean](figures/sklearn_pipeline_fit.png)
