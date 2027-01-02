@@ -32,7 +32,8 @@ Where:
 - $\mu(X)$ is the expected outcome, given the features $X_1 \dots X_p$.
 - $g$ is the link function: the identity for a measurement, the logit for a
   probability, the log for a count.
-- $\beta_0$ is the base level, and $f_j$ the effect of each feature around it.
+- $\beta_0$ is the base level, and $f_j$ the effect of each feature around it: a
+  curve for a number, steps for a category.
 
 Each $f_j$ is learned, not assumed. The predictor is still a *sum* of
 per-feature effects, so the model stays legible — but each effect can
@@ -40,7 +41,7 @@ curve. On smooth-effect problems this recovers much of the fit quality
 of a black box; on problems dominated by high-order interactions it
 will not — the honest trade is some accuracy for a model you can read.
 
-![Linear model vs GAM on the same data](figures/linear_vs_gam.png)
+![Linear model vs GAM on the same simulated data](figures/linear_vs_gam.png)
 
 *The left panel is what a straight line can do with a curved effect; the
 right panel is a GAM with a single smooth term. Same simulated data, same
