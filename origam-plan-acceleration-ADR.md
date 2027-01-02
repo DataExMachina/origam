@@ -1990,19 +1990,19 @@ diff --git a/benchmarks/bench.py b/benchmarks/bench.py
 +++ b/benchmarks/bench.py
 @@ -6,6 +6,7 @@ confidence_intervals workloads. Every M3 optimization task verifies
  against the numbers recorded in docs/benchmarks-baseline.md.
- 
+
  Run:  uv run --no-sync python benchmarks/bench.py [--json out.json]
 +      [--scenario linear_8x20_n1e5 ...] [--repeats 1]
  """
- 
+
  import argparse
 @@ -15,7 +16,7 @@ import tracemalloc
- 
+
  import numpy as np
- 
+
 -from origam import LinearGAM, s
 +from origam import LinearGAM, LogisticGAM, PoissonGAM, s
- 
+
  N_SPLINES = 20
  N_FEATURES = 8
 @@ -23,34 +24,42 @@ N_FEATURES = 8
@@ -2014,8 +2014,8 @@ diff --git a/benchmarks/bench.py b/benchmarks/bench.py
  }
 -OPS = ("fit", "gridsearch", "confidence_intervals")
 +OPS = ("fit", "gridsearch", "predict", "confidence_intervals")
- 
- 
+
+
 -def make_data(n, seed=0):
 +def make_data(n, seed=0, model=LinearGAM):
      rng = np.random.default_rng(seed)
@@ -2028,8 +2028,8 @@ diff --git a/benchmarks/bench.py b/benchmarks/bench.py
 +    if model is LogisticGAM:
 +        return X, (rng.uniform(size=n) < 1 / (1 + np.exp(-eta))).astype(int)
 +    return X, eta + rng.normal(0, 0.1, n)
- 
- 
+
+
 -def make_model():
 +def make_model(model=LinearGAM):
      terms = s(0, n_splines=N_SPLINES)
@@ -2037,12 +2037,12 @@ diff --git a/benchmarks/bench.py b/benchmarks/bench.py
          terms = terms + s(i, n_splines=N_SPLINES)
 -    return LinearGAM(terms)
 +    return model(terms)
- 
- 
+
+
 -def _measure(op, repeats, **kwargs):
 +def _measure(op, repeats, model=LinearGAM, **kwargs):
      """Best-of-repeats wall time, plus peak allocated memory on one pass."""
- 
+
      def once():
          if op == "fit":
 -            make_model().fit(kwargs["X"], kwargs["y"])
@@ -2056,11 +2056,11 @@ diff --git a/benchmarks/bench.py b/benchmarks/bench.py
 +            kwargs["gam"].predict(kwargs["X"])
          elif op == "confidence_intervals":
              kwargs["gam"].confidence_intervals(kwargs["X"], width=0.95)
- 
+
 @@ -67,36 +76,39 @@ def _measure(op, repeats, **kwargs):
      return {"time_s": best, "peak_mem_mb": peak / 1e6}
- 
- 
+
+
 -def run(quick=False, repeats=None):
 +def run(quick=False, repeats=None, only=None):
      if quick:
@@ -2073,7 +2073,7 @@ diff --git a/benchmarks/bench.py b/benchmarks/bench.py
 +        scenarios = {name: SCENARIOS[name] for name in only or SCENARIOS}
          repeats = repeats or 3
          lam_grid = np.logspace(-3, 3, 7)
- 
+
      results = {}
      for name, cfg in scenarios.items():
 -        X, y = make_data(cfg["n"])
@@ -2095,15 +2095,15 @@ diff --git a/benchmarks/bench.py b/benchmarks/bench.py
          }
 +        results[name] = {op: _measure(op, repeats, model, **work[op]) for op in OPS}
      return results
- 
- 
+
+
  def main():
      parser = argparse.ArgumentParser(description=__doc__)
      parser.add_argument("--json", type=str, default=None, help="write results as json")
 +    parser.add_argument("--scenario", nargs="+", choices=SCENARIOS, help="only these")
 +    parser.add_argument("--repeats", type=int, default=None)
      args = parser.parse_args()
- 
+
 -    results = run()
 +    results = run(repeats=args.repeats, only=args.scenario)
      header = f"{'scenario':<22}{'operation':<26}{'time_s':>10}{'peak_mem_mb':>14}"
@@ -3262,7 +3262,7 @@ diff --git a/pyproject.toml b/pyproject.toml
 --- a/pyproject.toml
 +++ b/pyproject.toml
 @@ -65,6 +65,7 @@ include = ["origam*"]    # Only find 'origam' packages
- 
+
  [tool.setuptools.package-data]
  origam = [
 +  "_kernels.c",
@@ -3433,7 +3433,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +            q, _ = np.linalg.qr(Z * d_inv[start:stop, None])
              bases.append(q)
          return bases
- 
+
 @@ -2635,7 +2631,12 @@ class GAM(Core, MetaTermMixin):
              # score silently drops those directions while the reference
              # df stays at the arithmetic rank - a conservative bias,
@@ -3445,7 +3445,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +            score = float(
 +                c_est @ np.linalg.pinv(LV, rcond=1e-13, hermitian=True) @ c_est
 +            )
- 
+
          # compute p-values
          if self.distribution._known_scale:
 ```
@@ -3566,12 +3566,12 @@ diff --git a/origam/origam.py b/origam/origam.py
 @@ -2237,7 +2242,7 @@ class GAM(Core, MetaTermMixin):
          )
          self.statistics_["p_values"] = self._estimate_p_values()
- 
+
 -    def _estimate_AIC(self, y, mu, weights=None):
 +    def _estimate_AIC(self, y, mu, weights=None, loglik=None):
          """
          Estimate the Akaike Information Criterion.
- 
+
 @@ -2258,8 +2263,10 @@ class GAM(Core, MetaTermMixin):
          estimated_scale = not (
              self.distribution._known_scale
@@ -3587,29 +3587,29 @@ diff --git a/origam/origam.py b/origam/origam.py
 @@ -2292,7 +2299,9 @@ class GAM(Core, MetaTermMixin):
              y.shape[0] - edof - 2
          )
- 
+
 -    def _estimate_r2(self, X=None, y=None, mu=None, weights=None, offset=None):
 +    def _estimate_r2(
 +        self, X=None, y=None, mu=None, weights=None, offset=None, loglik=None
 +    ):
          """
          Estimate some pseudo R^2 values.
- 
+
 @@ -2332,7 +2341,9 @@ class GAM(Core, MetaTermMixin):
          full_d = self.distribution.deviance(y=y, mu=mu, weights=weights)
- 
+
          null_ll = self._loglikelihood(y=y, mu=null_mu, weights=weights)
 -        full_ll = self._loglikelihood(y=y, mu=mu, weights=weights)
 +        full_ll = loglik
 +        if full_ll is None:
 +            full_ll = self._loglikelihood(y=y, mu=mu, weights=weights)
- 
+
          r2 = OrderedDict()
          r2["explained_deviance"] = 1.0 - full_d.sum() / null_d.sum()
 @@ -2454,13 +2465,20 @@ class GAM(Core, MetaTermMixin):
          else:
              Lam = p_vals[:0]  # exactly unpenalized: no Occam term
- 
+
 -        sign, logdet_A = np.linalg.slogdet(A)
 +        # a singular A has no determinant, only rounding noise of either sign:
 +        # decide on the condition number of the unit-diagonal matrix
@@ -3640,13 +3640,13 @@ diff --git a/origam/origam.py b/origam/origam.py
 @@ -2521,16 +2540,16 @@ class GAM(Core, MetaTermMixin):
                  f"gamma scaling should be greater than 1, but found gamma = {gamma}"
              )
- 
+
 -        if modelmat is None:
 -            modelmat = self._modelmat(X)
 -
          if weights is None:
              weights = np.ones_like(y).astype("float64")
- 
+
 -        lp = self._linear_predictor(modelmat=modelmat)
 -        if offset is not None:
 -            lp = lp + offset
@@ -3660,7 +3660,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +            mu = self.link.mu(lp, self.distribution)
          n = y.shape[0]
          edof = self.statistics_["edof"]
- 
+
 ```
 
 ### Annexe P-006 — Base et contrainte
@@ -3678,7 +3678,7 @@ diff --git a/origam/tests/test_basis_impl.py b/origam/tests/test_basis_impl.py
 @@ -1,9 +1,9 @@
 -"""_basis_impl flag: scipy BSpline.design_matrix path (M3-06, #408).
 +"""_basis_impl flag: the three evaluations of the basis agree (M3-06, #408).
- 
+
 -The default "deboor" implementation is unchanged. The "scipy" path uses
 -scipy.interpolate.BSpline.design_matrix (C) for in-range points and the
 -de Boor core for extrapolated points, so outputs are equivalent on the
@@ -3688,12 +3688,12 @@ diff --git a/origam/tests/test_basis_impl.py b/origam/tests/test_basis_impl.py
 +points and the de Boor core for extrapolated points. The default "runs"
 +path only computes the order + 1 non-zeros of every row.
  """
- 
+
  import numpy as np
 @@ -104,6 +104,20 @@ def test_scipy_path_fit_equivalence(monkeypatch):
      assert np.max(np.abs(pred_a - pred_b)) / pred_scale < 1e-6
- 
- 
+
+
 +@pytest.mark.parametrize("periodic", [False, True])
 +@pytest.mark.parametrize("order", range(6))
 +def test_runs_match_deboor(order, periodic):
@@ -3869,11 +3869,11 @@ diff --git a/origam/terms.py b/origam/terms.py
 @@ -13,6 +13,7 @@ import scipy as sp
  # coefficient count
  MAX_FACTOR_BY_LEVELS = 1000
- 
+
 +from origam import _design
  from origam.core import Core, nice_repr
  from origam.penalties import CONSTRAINTS, PENALTIES
- 
+
 @@ -1196,23 +1197,16 @@ class SplineTerm(Term):
          a dense Householder basis materializes O(m^2) memory). The
          constraint direction is computed from the sparse column sums
@@ -3905,7 +3905,7 @@ diff --git a/origam/terms.py b/origam/terms.py
 +        return _design.column_sums(
 +            x, self.edge_knots_, self.n_splines, self.spline_order, self.basis == "cp"
 +        )
- 
+
      def _raw_columns(self, X, verbose=False):
          """The term's basis before the sum-to-zero transform."""
 @@ -1824,29 +1818,11 @@ class TensorTerm(SplineTerm, MetaTermMixin):
@@ -3939,7 +3939,7 @@ diff --git a/origam/terms.py b/origam/terms.py
 +            c_i = term._column_sums(X)
 +            c = np.kron(c, c_i / np.linalg.norm(c_i))
 +        return _design.sum_to_zero(c)
- 
+
      def build_columns(self, X, verbose=False):
          """Construct the model matrix columns for the term.
 ```
@@ -3951,8 +3951,8 @@ diff --git a/origam/utils.py b/origam/utils.py
 --- a/origam/utils.py
 +++ b/origam/utils.py
 @@ -719,10 +719,11 @@ def gen_edge_knots(data, dtype, verbose=True):
- 
- 
+
+
  # which implementation builds the B-spline basis (M3-06, #408):
 +#   "runs"   - order + 1 local values per row (C kernel or NumPy twin)
  #   "deboor" - vectorized De Boor recursion in numpy (historical)
@@ -3960,8 +3960,8 @@ diff --git a/origam/utils.py b/origam/utils.py
  #              points, De Boor core for extrapolated ones
 -_basis_impl = "deboor"
 +_basis_impl = "runs"
- 
- 
+
+
  def _deboor_basis_core(x, aug_knots, spline_order, periodic):
 @@ -844,11 +845,12 @@ def b_spline_basis(
      verbose : bool, default: True
@@ -3975,12 +3975,12 @@ diff --git a/origam/utils.py b/origam/utils.py
          are equivalent, extrapolation included). None uses the module-level
 -        ``_basis_impl`` default ('deboor').
 +        ``_basis_impl`` default ('runs').
- 
+
      Returns
      -------
 @@ -905,9 +907,10 @@ def b_spline_basis(
      aug_knots[-1] += 1e-9  # want last knot inclusive
- 
+
      impl = _basis_impl if impl is None else impl
 -    if impl not in ("deboor", "scipy"):
 +    if impl not in ("runs", "deboor", "scipy"):
@@ -3989,12 +3989,12 @@ diff --git a/origam/utils.py b/origam/utils.py
 +            f"unknown basis implementation {impl!r}: "
 +            "use 'runs', 'deboor' or 'scipy'"
          )
- 
+
      if len(x) == 0:
 @@ -917,7 +920,28 @@ def b_spline_basis(
              return sp.sparse.csc_array((0, columns))
          return np.zeros((0, columns))
- 
+
 -    if impl == "deboor":
 +    if impl == "runs":
 +        from origam import _design
@@ -4037,7 +4037,7 @@ diff --git a/origam/tests/test_design.py b/origam/tests/test_design.py
 +++ b/origam/tests/test_design.py
 @@ -1,8 +1,113 @@
  """The structured design X = B T against the sparse model matrix it replaces."""
- 
+
 +import tracemalloc
 +
  import numpy as np
@@ -4140,15 +4140,15 @@ diff --git a/origam/tests/test_design.py b/origam/tests/test_design.py
 +    with pytest.raises(IndexError):
 +        gam.predict(X)
 +
- 
+
 -from origam._design import sum_to_zero
 +def test_high_orders_use_the_numpy_kernels():
 +    """Spline orders beyond the C kernels must still work."""
 +    X = np.random.default_rng(0).uniform(0, 1, (300, 1))
 +    gam = LinearGAM(s(0, spline_order=17, n_splines=25)).fit(X, X[:, 0] ** 2)
 +    np.testing.assert_allclose(gam.predict(X), X[:, 0] ** 2, atol=0.05)
- 
- 
+
+
  def test_sum_to_zero_is_compact():
 ```
 
@@ -4162,10 +4162,10 @@ diff --git a/origam/_design.py b/origam/_design.py
 +++ b/origam/_design.py
 @@ -16,6 +16,7 @@ import numpy as np
  import scipy as sp
- 
+
  from origam import _kernels_py
 +from origam.utils import dense_col
- 
+
  try:
      if os.environ.get("ORIGAM_DISABLE_NATIVE"):
 @@ -98,3 +99,134 @@ def sum_to_zero(c):
@@ -4322,16 +4322,16 @@ diff --git a/origam/origam.py b/origam/origam.py
 @@ -787,7 +788,7 @@ class GAM(Core, MetaTermMixin):
              verbose=self.verbose,
          )
- 
+
 -        lp = self._linear_predictor(X)
 +        lp = self._term_design(X).dot(self.coef_)
          if offset is not None:
              lp = lp + np.asarray(offset, dtype=float).ravel()
          return self.link.mu(lp, self.distribution)
 @@ -868,6 +869,11 @@ class GAM(Core, MetaTermMixin):
- 
+
          return self.terms.build_columns(X, term=term)
- 
+
 +    def _term_design(self, X, term=-1):
 +        """The design of the model, or of one term, evaluated on the fly."""
 +        terms = self.terms if term == -1 else [self.terms[term]]
@@ -4359,7 +4359,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 @@ -2765,22 +2769,13 @@ class GAM(Core, MetaTermMixin):
              if (quantile >= 1) or (quantile <= 0):
                  raise ValueError(f"quantiles must be in (0, 1), but found {quantiles}")
- 
+
 -        if modelmat is None:
 -            modelmat = self._modelmat(X, term=term)
 -        if lp is None:
@@ -4370,7 +4370,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +        design = self._term_design(X, term)
 +        if lp is None:
 +            lp = design.dot(self.coef_[idxs])
- 
+
 -        # diag(modelmat cov modelmat') without a second dense n x m array
 -        # (#575): gather the dense product along the sparse pattern and
 -        # reduce per row (sparse.multiply would densify internally)
@@ -4383,10 +4383,10 @@ diff --git a/origam/origam.py b/origam/origam.py
 +        var = design.quadform(self.statistics_["cov"][np.ix_(idxs, idxs)])
          if prediction:
              var += self.distribution.scale**2
- 
+
 @@ -3033,17 +3028,17 @@ class GAM(Core, MetaTermMixin):
              shape = X[0].shape
- 
+
              X = self._flatten_mesh(X, term=term)
 -            X = check_X(
 -                X,
@@ -4396,7 +4396,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 -                features=self.feature,
 -                verbose=self.verbose,
 -            )
- 
+
 -        modelmat = self._modelmat(X, term=term)
 -        pdep = self._linear_predictor(modelmat=modelmat, term=term)
 +        X = check_X(
@@ -4431,7 +4431,7 @@ diff --git a/origam/terms.py b/origam/terms.py
 @@ -348,6 +348,24 @@ class Term(Core):
          """Coefficient count before the sum-to-zero reduction."""
          return self.n_coefs
- 
+
 +    # -- run representation, see origam/_design.py --------------------------
 +
 +    def _raw_width(self):
@@ -4456,29 +4456,29 @@ diff --git a/origam/terms.py b/origam/terms.py
 @@ -712,6 +730,10 @@ class Intercept(Term):
          """
          return sp.sparse.csc_array(np.ones((X.shape[0], 1)))
- 
+
 +    def _runs(self, X):
 +        n = X.shape[0]
 +        return [np.zeros(n, dtype=np.int32)], [np.ones((n, 1))]
 +
- 
+
  class LinearTerm(Term):
      """Creates an instance of a LinearTerm.
 @@ -831,6 +853,10 @@ class LinearTerm(Term):
          """
          return sp.sparse.csc_array(dense_col(X[:, self.feature])[:, np.newaxis])
- 
+
 +    def _runs(self, X):
 +        x = dense_col(X[:, self.feature]).astype(float)
 +        return [np.zeros(len(x), dtype=np.int32)], [x[:, np.newaxis]]
 +
- 
+
  class SplineTerm(Term):
      """Creates an instance of a SplineTerm.
 @@ -1208,6 +1234,40 @@ class SplineTerm(Term):
              x, self.edge_knots_, self.n_splines, self.spline_order, self.basis == "cp"
          )
- 
+
 +    def _raw_width(self):
 +        return _design.raw_columns(
 +            self.n_splines, self.spline_order, self.basis == "cp"
@@ -4518,8 +4518,8 @@ diff --git a/origam/terms.py b/origam/terms.py
          x = dense_col(X[:, self.feature])
 @@ -1425,6 +1485,18 @@ class FactorTerm(SplineTerm):
          return super(FactorTerm, self).build_columns(X, verbose=verbose)
- 
- 
+
+
 +def _kron_all(matrices):
 +    out = matrices[0]
 +    for M in matrices[1:]:
@@ -4534,11 +4534,11 @@ diff --git a/origam/terms.py b/origam/terms.py
 +
  class TensorTerm(SplineTerm, MetaTermMixin):
      """Creates an instance of a Tensor Term.
- 
+
 @@ -1860,6 +1932,42 @@ class TensorTerm(SplineTerm, MetaTermMixin):
- 
+
          return sp.sparse.csc_array(splines)
- 
+
 +    def _raw_width(self):
 +        return int(np.prod([t._raw_width() for t in self._terms]))
 +
@@ -4581,7 +4581,7 @@ diff --git a/origam/terms.py b/origam/terms.py
 @@ -2577,6 +2685,10 @@ class TiTerm(TensorTerm):
              K = sp.sparse.kron(K, Q, format="csc")
          return K
- 
+
 +    def _run_transform(self):
 +        F = _kron_all([_marginal_fold(t) for t in self._terms])
 +        return sp.sparse.csc_array(F @ self._kron_range_Q())
@@ -4604,8 +4604,8 @@ diff --git a/origam/tests/test_design.py b/origam/tests/test_design.py
 --- a/origam/tests/test_design.py
 +++ b/origam/tests/test_design.py
 @@ -35,18 +35,26 @@ def data(n=900):
- 
- 
+
+
  @models
 -def test_design_matches_the_model_matrix(terms):
 +@pytest.mark.parametrize("store", [True, False])
@@ -4631,8 +4631,8 @@ diff --git a/origam/tests/test_design.py b/origam/tests/test_design.py
      np.testing.assert_allclose(design.quadform(cov), expected, rtol=1e-10)
 +    blocks = np.concatenate(list(design.dense_blocks(w)))
 +    np.testing.assert_allclose(blocks, w[:, None] * mm, atol=1e-12)
- 
- 
+
+
  @models
 @@ -129,3 +137,19 @@ def test_sum_to_zero_pivot_ignores_rounding():
      assert np.array_equal(
@@ -4668,14 +4668,14 @@ diff --git a/origam/tests/test_gridsearch_reuse.py b/origam/tests/test_gridsearc
      calls = []
 -    original = GAM._modelmat
 +    original = GAM._design
- 
+
      def spy(self, X, *args, **kwargs):
          calls.append(1)
          return original(self, X, *args, **kwargs)
- 
+
 -    monkeypatch.setattr(GAM, "_modelmat", spy)
 +    monkeypatch.setattr(GAM, "_design", spy)
- 
+
      LinearGAM(s(0) + s(1)).gridsearch(X, y, lam=[0.1, 1.0, 10.0], progress=False)
      assert len(calls) == 1, f"model matrix built {len(calls)} times"
 @@ -38,13 +38,13 @@ def test_gridsearch_rebuilds_model_matrix_when_basis_changes(monkeypatch):
@@ -4684,14 +4684,14 @@ diff --git a/origam/tests/test_gridsearch_reuse.py b/origam/tests/test_gridsearc
      calls = []
 -    original = GAM._modelmat
 +    original = GAM._design
- 
+
      def spy(self, X, *args, **kwargs):
          calls.append(1)
          return original(self, X, *args, **kwargs)
- 
+
 -    monkeypatch.setattr(GAM, "_modelmat", spy)
 +    monkeypatch.setattr(GAM, "_design", spy)
- 
+
      LinearGAM(s(0) + s(1)).gridsearch(
          X, y, n_splines=[5, 10, 20], progress=False
 @@ -92,13 +92,13 @@ def test_logistic_gridsearch_reuses_model_matrix(monkeypatch):
@@ -4700,14 +4700,14 @@ diff --git a/origam/tests/test_gridsearch_reuse.py b/origam/tests/test_gridsearc
      calls = []
 -    original = GAM._modelmat
 +    original = GAM._design
- 
+
      def spy(self, X, *args, **kwargs):
          calls.append(1)
          return original(self, X, *args, **kwargs)
- 
+
 -    monkeypatch.setattr(GAM, "_modelmat", spy)
 +    monkeypatch.setattr(GAM, "_design", spy)
- 
+
      LogisticGAM(s(0) + s(1)).gridsearch(X, y, lam=[0.1, 1.0, 10.0], progress=False)
      assert len(calls) == 1, f"model matrix built {len(calls)} times"
 ```
@@ -4814,19 +4814,19 @@ diff --git a/origam/tests/test_review_fixes_m3.py b/origam/tests/test_review_fix
 --- a/origam/tests/test_review_fixes_m3.py
 +++ b/origam/tests/test_review_fixes_m3.py
 @@ -49,13 +49,13 @@ def test_gridsearch_over_edge_knots_rebuilds_model_matrix(monkeypatch):
- 
+
      X, y = _data()
      calls = []
 -    original = GAM._modelmat
 +    original = GAM._design
- 
+
      def spy(self, X, *args, **kwargs):
          calls.append(1)
          return original(self, X, *args, **kwargs)
- 
+
 -    monkeypatch.setattr(GAM, "_modelmat", spy)
 +    monkeypatch.setattr(GAM, "_design", spy)
- 
+
      gam = LinearGAM(s(0))
      gam.fit(X, y)  # compile once so edge_knots_ exists
 ```
@@ -4840,20 +4840,20 @@ diff --git a/origam/_design.py b/origam/_design.py
 --- a/origam/_design.py
 +++ b/origam/_design.py
 @@ -27,6 +27,7 @@ except ImportError:
- 
+
  KERNELS = _kernels if _kernels is not None else _kernels_py
- 
+
 +EPS = np.finfo(np.float64).eps
  ROWS = 16_384  # rows evaluated at once
- 
- 
+
+
 @@ -102,16 +103,18 @@ def sum_to_zero(c):
- 
- 
+
+
  class Design:
 -    """X = B T with B evaluated as runs, ``rows`` rows at a time.
 +    """X = B T with B stored (or re-evaluated on the fly) as runs.
- 
+
      Parameters
      ----------
      terms : iterable of compiled terms
@@ -4862,7 +4862,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 +        the working set is then independent of n)
      rows : rows evaluated at once
      """
- 
+
 -    def __init__(self, terms, X, rows=ROWS):
 +    def __init__(self, terms, X, store=True, rows=ROWS):
          self.groups = _group_factor_by(list(terms))
@@ -4878,13 +4878,13 @@ diff --git a/origam/_design.py b/origam/_design.py
 +            val = np.empty(self.n * int(self.lens.sum()))
 +            self._fill(start, val, 0, self.n)
 +            self._start, self._val = start, val
- 
+
      @property
      def kernels(self):
 @@ -156,10 +165,24 @@ class Design:
              raise IndexError("a row refers to a column outside of the basis")
          return start, vals
- 
+
 -    def _pieces(self):
 -        """Yield (kernel arguments, slice of the length-n vectors)."""
 -        for lo in range(0, self.n, self.rows):
@@ -4918,7 +4918,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 +        for args, rows in self._pieces(0, self.n):
              self.kernels.matvec(*args, beta, out[rows])
          return out
- 
+
 +    def rmatvec(self, x):
 +        """X' @ x."""
 +        x = np.ascontiguousarray(x, dtype=float)
@@ -4955,7 +4955,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 +        for args, rows in self._pieces(0, self.n):
              self.kernels.quadform(*args, C, self.M, out[rows])
          return out
- 
+
 +    def dense_blocks(self, sw, right=None, rows=4096):
 +        """Yield dense row blocks of diag(sw) X (or of diag(sw) B right)."""
 +        sw = np.ascontiguousarray(sw, dtype=float)
@@ -4973,7 +4973,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 +def _shift(part, lo):
 +    return part if part.start is None else slice(part.start - lo, part.stop - lo)
 +
- 
+
  def _group_factor_by(terms):
      """Expanded factor-by levels share one basis: one group per by-term."""
 ```
@@ -5021,7 +5021,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +        if chunk_size is None:
 +            return Design(self.terms, X)
 +        return Design(self.terms, X, store=False, rows=chunk_size)
- 
+
      def _cholesky(self, A, **kwargs):
          """
 @@ -1236,8 +1245,8 @@ class GAM(Core, MetaTermMixin):
@@ -5032,18 +5032,18 @@ diff --git a/origam/origam.py b/origam/origam.py
 -            containing model matrix of the spline basis
 +        modelmat : Design of shape (n, m)
 +            the structured model matrix
- 
+
          Returns
          -------
 @@ -1260,18 +1269,13 @@ class GAM(Core, MetaTermMixin):
          y[y == 1] -= 0.01  # edge case for logit link
- 
+
          y_ = self.link.link(y, self.distribution)
 -        y_ = make_2d(y_, verbose=False)
          assert np.isfinite(y_).all(), (
              "transformed response values should be well-behaved."
          )
- 
+
          # solve the linear problem
 -        return np.linalg.solve(
 -            load_diagonal(modelmat.T.dot(modelmat).toarray()), modelmat.T.dot(y_)
@@ -5053,7 +5053,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 -        # return np.linalg.pinv(modelmat.T.dot(modelmat)).dot(modelmat.T.dot(y_))
 +        N, rhs = modelmat.gram(np.ones(len(y)), y_)
 +        return np.linalg.solve(load_diagonal(N), rhs)
- 
+
      def _legacy_coef(self, E, W, mm, z, mask, m, n):
          """Legacy dense QR+SVD coefficient draw - the fallback rung's
 @@ -1337,8 +1341,8 @@ class GAM(Core, MetaTermMixin):
@@ -5065,7 +5065,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +        # memory win. A fit with chunk_size still streams blocks by
 +        # necessity and keeps the accumulation.
          return self._stats_from_blocks([WB.toarray()], m, E)
- 
+
      def _stats_from_blocks(self, blocks, m, E):
 @@ -1378,6 +1382,10 @@ class GAM(Core, MetaTermMixin):
              # still land here if every row is masked at the final
@@ -5109,7 +5109,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +        if design is None:
 +            design = modelmat = self._design(X, chunk_size)
 +        n, m = design.shape
- 
+
          # initialize GLM coefficients if model is not yet fitted
          if (
 @@ -1491,7 +1497,7 @@ class GAM(Core, MetaTermMixin):
@@ -5118,7 +5118,7 @@ diff --git a/origam/origam.py b/origam/origam.py
              # initialize the model
 -            self.coef_ = self._initial_estimate(Y, modelmat)
 +            self.coef_ = self._initial_estimate(Y, design)
- 
+
          assert np.isfinite(self.coef_).all(), (
              f"coefficients should be well-behaved, but found: {self.coef_}"
 @@ -1506,58 +1512,70 @@ class GAM(Core, MetaTermMixin):
@@ -5130,10 +5130,10 @@ diff --git a/origam/origam.py b/origam/origam.py
 +        if not constrained:
              E = self._cholesky(S + P, sparse=False, verbose=self.verbose)
 +            penalty = (S + P).toarray()
- 
+
          diff = np.inf
 +        N = w2 = None
- 
+
          for _ in range(self.max_iter):
              # recompute penalties/constraints when constraints are present
 -            if self.terms.hasconstraint:
@@ -5142,7 +5142,7 @@ diff --git a/origam/origam.py b/origam/origam.py
                  C = self._C()
                  E = self._cholesky(S + P + C, sparse=False, verbose=self.verbose)
 +                penalty = (S + P + C).toarray()
- 
+
              # forward pass
 -            y = deepcopy(Y)  # for simplicity
 +            y = Y.copy()  # callbacks may keep or change it
@@ -5156,7 +5156,7 @@ diff --git a/origam/origam.py b/origam/origam.py
              mu = self.link.mu(lp, self.distribution)
              W = self._W(mu, weights, y)  # create pirls weight matrix
 +            w = np.asarray(W.diagonal()).ravel()
- 
+
              # check for weights == 0, nan, and update
 -            mask = self._mask(W.diagonal())
 -            y = y[mask]  # update
@@ -5168,10 +5168,10 @@ diff --git a/origam/origam.py b/origam/origam.py
 +            if not mask.all():
 +                y, lp0, lp, mu = y[mask], lp0[mask], lp[mask], mu[mask]
 +                W = sp.sparse.diags(w[mask])
- 
+
              # log on-loop-start stats
              self._on_loop_start(vars())
- 
+
 -            # M5 sparse core: normal equations with the #25 mask (see
 -            # origam.sparse_core); the legacy dense QR+SVD below is the
 -            # fallback rung
@@ -5215,11 +5215,11 @@ diff --git a/origam/origam.py b/origam/origam.py
 +                )
              else:
                  coef_new = solved
- 
+
 @@ -1571,23 +1589,32 @@ class GAM(Core, MetaTermMixin):
              if diff < self.tol:
                  break
- 
+
 -        # statistics: always through the legacy QR square-root route,
 -        # computed once from the last iteration's state (F1 - see
 -        # sparse_core module notes for why the covariance does not come
@@ -5237,7 +5237,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +        edof_per_coef, cov_base, confound_bases = self._stats_from_R(
 +            R, int(mask.sum()), m, E
          )
- 
+
 +        # ExpectileGAM also passes the REML gate, but its working weights are
 +        # asymmetric: only the sample-weight product may be reused
 +        same = np.allclose(w2, weights, rtol=1e-12, atol=0.0)
@@ -5282,7 +5282,7 @@ diff --git a/origam/origam.py b/origam/origam.py
              an offset added to the linear predictor during fitting
              (the standard GLM offset: g(mu) = f(X) + offset). At
 @@ -1962,7 +1985,7 @@ class GAM(Core, MetaTermMixin):
- 
+
      def _estimate_model_statistics(
          self, y, modelmat, cov_base=None, weights=None, edof_per_coef=None,
 -        confound_bases=None, offset=None
@@ -5296,7 +5296,7 @@ diff --git a/origam/origam.py b/origam/origam.py
              the legacy path
 +        gram : array of shape (m, m) or None, default None
 +            X' diag(weights) X when the caller already has it (REML)
- 
+
          Returns
          -------
 @@ -2046,6 +2071,7 @@ class GAM(Core, MetaTermMixin):
@@ -5306,15 +5306,15 @@ diff --git a/origam/origam.py b/origam/origam.py
 +            gram=gram,
          )
          self.statistics_["p_values"] = self._estimate_p_values()
- 
+
 @@ -2200,7 +2226,7 @@ class GAM(Core, MetaTermMixin):
              best_a = float(res.x)
          return self.link.mu(best_a + offset, self.distribution)
- 
+
 -    def _estimate_REML(self, modelmat, weights, deviance, scale):
 +    def _estimate_REML(self, modelmat, weights, deviance, scale, gram=None):
          """Wood (2011) REML criterion for the penalized likelihood.
- 
+
          The penalty eigendecomposition splits the coefficients into the
 @@ -2256,15 +2282,14 @@ class GAM(Core, MetaTermMixin):
          weights = np.asarray(weights, dtype=float).ravel()
@@ -5323,12 +5323,12 @@ diff --git a/origam/origam.py b/origam/origam.py
 -        W = sp.sparse.diags(weights)
 -        N = sp.sparse.csc_array(modelmat.T @ (W @ modelmat))
 +        N = modelmat.gram(weights)[0] if gram is None else gram
- 
+
          P = sp.sparse.csc_array(self._P())
          Pd = np.asarray(P.todense())
          coef = np.asarray(self.coef_).ravel()
          beta_P_beta = float(coef @ (Pd @ coef))
- 
+
 -        A = np.asarray((N + P).todense())
 +        A = N + Pd
          p_vals = np.linalg.eigvalsh(Pd)
@@ -5343,7 +5343,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 -            probe.statistics_ = {"m_features": X.shape[1]}
 -            shared_modelmat = probe._modelmat(X)
 +            shared_modelmat = probe._design(X)
- 
+
          # candidate fitting: sequential (streaming, memory flat in grid
          # size) or dispatched to joblib workers (#406, #124)
 ```
@@ -5361,11 +5361,11 @@ diff --git a/origam/tests/test_design.py b/origam/tests/test_design.py
 --- a/origam/tests/test_design.py
 +++ b/origam/tests/test_design.py
 @@ -4,6 +4,7 @@ import tracemalloc
- 
+
  import numpy as np
  import pytest
 +import scipy as sp
- 
+
  from origam import LinearGAM, f, l, s, te, ti
  from origam._design import Design, sum_to_zero
 @@ -153,3 +154,23 @@ def test_null_columns_are_exactly_null():
@@ -5403,12 +5403,12 @@ diff --git a/origam/tests/test_pirls_design.py b/origam/tests/test_pirls_design.
 @@ -3,7 +3,7 @@
  import numpy as np
  import pytest
- 
+
 -from origam import GAM, ExpectileGAM, LinearGAM, PoissonGAM, s
 +from origam import GAM, ExpectileGAM, LinearGAM, LogisticGAM, PoissonGAM, s, te
  from origam._design import Design
- 
- 
+
+
 @@ -88,3 +88,19 @@ def test_reml_uses_the_sample_weights_not_the_working_weights():
          - np.log(spectrum[spectrum > 1e-10 * spectrum.max()]).sum()
      )
@@ -5442,7 +5442,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 @@ -225,6 +225,59 @@ class Design:
          N[:, empty] = 0.0
          return N, None if wz is None else self.T.T @ r
- 
+
 +    def r_factor(self, w2, N):
 +        """R with R'R = X' diag(w2) X, as accurate as a QR of the design.
 +
@@ -5510,7 +5510,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 @@ -1589,14 +1589,16 @@ class GAM(Core, MetaTermMixin):
              if diff < self.tol:
                  break
- 
+
 -        # statistics: through a QR of the weighted design, once, from the last
 -        # iteration's state (F1 - see sparse_core module notes for why the
 -        # covariance does not come from the explicit normal matrix). A single
@@ -5555,7 +5555,7 @@ diff --git a/origam/sparse_core.py b/origam/sparse_core.py
 +of the preconditioned design, whose condition number is ~1 (CholeskyQR2),
 +and retains the covariance the normal equations lose. A QR of the
 +design remains the fallback.
- 
+
  The legacy dense QR+SVD path remains as the ladder's fallback rung
  for non-finite inputs, a non-finite spectrum, a non-positive spectrum,
 ```
@@ -5696,7 +5696,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 @@ -225,6 +227,28 @@ class Design:
          N[:, empty] = 0.0
          return N, None if wz is None else self.T.T @ r
- 
+
 +    def gram_cached(self, w2, wz):
 +        """gram(), remembering the last product.
 +
@@ -5721,7 +5721,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 +
      def r_factor(self, w2, N):
          """R with R'R = X' diag(w2) X, as accurate as a QR of the design.
- 
+
 ```
 
 Patch de `origam/origam.py` :
@@ -5737,33 +5737,33 @@ diff --git a/origam/origam.py b/origam/origam.py
 +    if gam._score_only:  # 40 MB per candidate: the parent has its own
 +        del gam._final_state["design"]
      return gam, gam.statistics_[objective]
- 
- 
+
+
 @@ -620,13 +622,15 @@ class GAM(Core, MetaTermMixin):
                  callbacks[i] = CALLBACKS[c]()
          self.callbacks = [validate_callback(c) for c in callbacks]
- 
+
 -    def _validate_data_dep_params(self, X):
 +    def _validate_data_dep_params(self, X, compile=True):
          """Method to validate and prepare data-dependent parameters.
- 
+
          Parameters
          ----------
          X : array-like
              containing the input dataset
 +        compile : bool
 +            False when the terms were already compiled on this X
- 
+
          Returns
          -------
 @@ -665,7 +669,8 @@ class GAM(Core, MetaTermMixin):
          for k in remove:
              delattr(self, k)
- 
+
 -        self.terms.compile(X)
 +        if compile:
 +            self.terms.compile(X)
- 
+
      def loglikelihood(self, X, y, weights=None):
          """
 @@ -1558,7 +1563,7 @@ class GAM(Core, MetaTermMixin):
@@ -5774,11 +5774,11 @@ diff --git a/origam/origam.py b/origam/origam.py
 +                N, rhs = design.gram_cached(w2, wz)
              else:  # constant working weights (Gaussian, identity link)
                  rhs = design.rmatvec(wz)
- 
+
 @@ -1589,40 +1594,90 @@ class GAM(Core, MetaTermMixin):
              if diff < self.tol:
                  break
- 
+
 -        # statistics: through a triangular factor of the weighted design, once,
 -        # from the last iteration's state (F1 - see sparse_core module notes
 -        # for why the covariance does not come from the explicit normal matrix)
@@ -5884,19 +5884,19 @@ diff --git a/origam/origam.py b/origam/origam.py
 -        warnings.warn("did not converge")
 -        return
 +        del self._final_state
- 
+
      def select_terms(self, X, y, n_budgets=20):
          """Term selection via the non-negative garrote (Marra & Wood
 @@ -1878,8 +1933,9 @@ class GAM(Core, MetaTermMixin):
          else:
              weights = np.ones_like(y).astype("float64")
- 
+
 -        # validate data-dependent parameters
 -        self._validate_data_dep_params(X)
 +        # validate data-dependent parameters; a shared design comes with the
 +        # compiled terms it was built from
 +        self._validate_data_dep_params(X, compile=_modelmat is None)
- 
+
          # set up logging
          if not hasattr(self, "logs_"):
 @@ -3381,11 +3437,14 @@ class GAM(Core, MetaTermMixin):
@@ -5913,7 +5913,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +            # return_scores=True hands every fitted model to the caller
 +            if self._score_only_supported and not return_scores:
 +                probe._score_only = objective
- 
+
          # candidate fitting: sequential (streaming, memory flat in grid
          # size) or dispatched to joblib workers (#406, #124)
 @@ -3397,23 +3456,25 @@ class GAM(Core, MetaTermMixin):
@@ -5925,7 +5925,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +            # no execution order, so no chain of warm starts: every candidate
 +            # starts from the same coefficients, those of the first one
              warm_coef = self.coef_ if warm_start and self._is_fitted else None
- 
+
              def fitted():
 -                return Parallel(n_jobs=n_jobs, return_as="generator")(
 +                shared = (base, X, y, weights)
@@ -5952,7 +5952,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 -                    for param_grid in param_grid_list
 +                    for param_grid in todo
                  )
- 
+
          else:
 @@ -3422,7 +3483,7 @@ class GAM(Core, MetaTermMixin):
                  for param_grid in param_grid_list:
@@ -5961,12 +5961,12 @@ diff --git a/origam/origam.py b/origam/origam.py
 -                        gam = deepcopy(self)
 +                        gam = deepcopy(base)
                          gam.set_params(**param_grid)
- 
+
                          # warm start with parameters from the best build
 @@ -3470,6 +3531,11 @@ class GAM(Core, MetaTermMixin):
                  warnings.warn(msg)
              return self
- 
+
 +        if best_model is not self and best_model._score_only:
 +            del best_model._score_only
 +            best_model._final_state["design"] = shared_modelmat
@@ -5977,16 +5977,16 @@ diff --git a/origam/origam.py b/origam/origam.py
          # update installs a value-identical deepcopy) and keeps object
 @@ -4403,6 +4469,7 @@ class TGAM(DistributionParamMixin, GAM):
      """
- 
+
      _dist_param = "df"
 +    _score_only_supported = False
- 
+
      def __init__(
          self,
 @@ -5210,6 +5277,8 @@ class ZeroInflatedPoissonGAM(PoissonGAM):
          By default a univariate spline term will be allocated for each feature.
      """
- 
+
 +    _score_only_supported = False
 +
      def __init__(
@@ -6009,7 +6009,7 @@ diff --git a/origam/tests/test_shared_design.py b/origam/tests/test_shared_desig
 @@ -5,7 +5,15 @@ import pickle
  import numpy as np
  import pytest
- 
+
 -from origam import LinearGAM, LogisticGAM, PoissonGAM, s
 +from origam import (
 +    TGAM,
@@ -6022,7 +6022,7 @@ diff --git a/origam/tests/test_shared_design.py b/origam/tests/test_shared_desig
 +)
  from origam._design import Design
  from origam.origam import GAM, _fit_gridsearch_candidate
- 
+
 @@ -103,3 +111,50 @@ def test_workers_do_not_send_the_design_back():
          probe, X, y, None, {"lam": 1.0}, design, None, "GCV"
      )
@@ -6090,12 +6090,12 @@ diff --git a/origam/origam.py b/origam/origam.py
  from collections import OrderedDict, defaultdict
 +from contextlib import contextmanager
  from copy import deepcopy
- 
+
  import numpy as np
 @@ -1044,20 +1045,27 @@ class GAM(Core, MetaTermMixin):
                      "fit_fs does not support terms with lam_bounds"
                  )
- 
+
 -        self.fit(X, y, weights=weights)
 +        with self._refits(X) as design:
 +            self._fellner_schall(
@@ -6147,13 +6147,13 @@ diff --git a/origam/origam.py b/origam/origam.py
          else:
              warnings.warn("fit_fs did not converge in max_iter iterations")
 -        return self
- 
+
      def _C(self):
          """
 @@ -1613,6 +1620,25 @@ class GAM(Core, MetaTermMixin):
      _score_only = None
      _score_only_supported = True
- 
+
 +    @contextmanager
 +    def _refits(self, X, design=None):
 +        """Several fits on one X: compile and evaluate the basis once.
@@ -6175,7 +6175,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +
      def _final_r(self):
          """R with R'R = X'W^2X at the last iteration, as accurate as a QR.
- 
+
 @@ -1676,6 +1702,7 @@ class GAM(Core, MetaTermMixin):
              confound_bases=confound_bases,
              offset=st["offset"],
@@ -6183,9 +6183,9 @@ diff --git a/origam/origam.py b/origam/origam.py
 +            estimate_scale="scale" not in self.statistics_,
          )
          del self._final_state
- 
+
 @@ -2043,7 +2070,7 @@ class GAM(Core, MetaTermMixin):
- 
+
      def _estimate_model_statistics(
          self, y, modelmat, cov_base=None, weights=None, edof_per_coef=None,
 -        confound_bases=None, offset=None, gram=None
@@ -6200,7 +6200,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +        estimate_scale : bool, default True
 +            False when _estimate_score() already did: the robust scale of
 +            TGAM is one step of an iteration, a second call would move it
- 
+
          Returns
          -------
 @@ -2094,7 +2124,7 @@ class GAM(Core, MetaTermMixin):
@@ -6236,8 +6236,8 @@ diff --git a/origam/origam.py b/origam/origam.py
 +            else:
 +                warnings.warn("TGAM scale alternation did not converge")
          return self
- 
- 
+
+
 @@ -5371,36 +5400,35 @@ class ZeroInflatedPoissonGAM(PoissonGAM):
          fixed = self.pi is not None
          if weights is None:
@@ -6337,7 +6337,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +                ratio = self._get_quantile_ratio(X, y)
 +                if _within_tol(ratio, quantile, tol):
 +                    break
- 
+
          # print diagnostics
          if not _within_tol(ratio, quantile, tol) and self.verbose:
 ```
@@ -6355,12 +6355,12 @@ diff --git a/origam/tests/test_design.py b/origam/tests/test_design.py
 --- a/origam/tests/test_design.py
 +++ b/origam/tests/test_design.py
 @@ -8,3 +8,3 @@ import scipy as sp
- 
+
 -from origam import LinearGAM, f, l, s, te, ti
 +from origam import LinearGAM, _design, f, l, s, te, ti
  from origam._design import Design, sum_to_zero
 @@ -142,2 +142,48 @@ def test_sum_to_zero_pivot_ignores_rounding():
- 
+
 +def test_results_do_not_depend_on_the_number_of_threads(monkeypatch):
 +    rng = np.random.default_rng(0)
 +    n = 45_000  # 4 groups of rows
@@ -6420,14 +6420,14 @@ diff --git a/origam/_design.py b/origam/_design.py
 +++ b/origam/_design.py
 @@ -11,6 +11,7 @@ drop-in NumPy version.
  """
- 
+
  import os
 +from concurrent.futures import ThreadPoolExecutor
- 
+
  import numpy as np
  import scipy as sp
 @@ -29,6 +30,20 @@ KERNELS = _kernels if _kernels is not None else _kernels_py
- 
+
  EPS = np.finfo(np.float64).eps
  ROWS = 16_384  # rows evaluated at once
 +# a pass over the rows is split into at most GROUPS groups of at least
@@ -6444,8 +6444,8 @@ diff --git a/origam/_design.py b/origam/_design.py
 +        if value.isdigit() and int(value) > 0:
 +            return int(value)
 +    return 1
- 
- 
+
+
  def spline_runs(x, edge_knots, n_splines, order, periodic):
 @@ -138,7 +153,7 @@ class Design:
          if store:
@@ -6454,12 +6454,12 @@ diff --git a/origam/_design.py b/origam/_design.py
 -            self._fill(start, val, 0, self.n)
 +            self._map(lambda a, b: self._fill(start, val, a, b))
              self._start, self._val = start, val
- 
+
      @property
 @@ -189,31 +204,61 @@ class Design:
              val = np.concatenate([v.ravel() for v in vals])
              yield (start, val, self.lens, hi - lo, 0, hi - lo), slice(lo, hi)
- 
+
 +    def _map(self, fn, groups=GROUPS):
 +        """[fn(a, b)] over fixed groups of rows.
 +
@@ -6475,7 +6475,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 +            return list(pool.map(fn, edges[:-1], edges[1:]))
 +
      # -- products -----------------------------------------------------------
- 
+
      def dot(self, coef):
          """X @ coef."""
          beta = np.ascontiguousarray(self.T @ np.asarray(coef, dtype=float).ravel())
@@ -6489,7 +6489,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 +
 +        self._map(job)
          return out
- 
+
      def rmatvec(self, x):
          """X' @ x."""
          x = np.ascontiguousarray(x, dtype=float)
@@ -6505,7 +6505,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 +            return r
 +
 +        return self.T.T @ np.sum(self._map(job), axis=0)
- 
+
      def gram(self, w2, wz=None):
          """X' diag(w2) X and X' wz (None when wz is None)."""
          w2 = np.ascontiguousarray(w2, dtype=float)
@@ -6540,7 +6540,7 @@ diff --git a/origam/_design.py b/origam/_design.py
 +
 +        self._map(job)
          return out
- 
+
      def dense_blocks(self, sw, right=None, rows=4096):
 ```
 
@@ -6627,17 +6627,17 @@ diff --git a/.github/workflows/pypi.yml b/.github/workflows/pypi.yml
 +#   - one stable-ABI wheel per platform (Python >= 3.11), one free-threaded wheel
 +#   - one pure-Python wheel for every other platform (NumPy kernels)
 +#   - the source distribution
- 
+
  name: Publish to PyPI
- 
+
  on:
    release:
      types: [published]
 +  workflow_dispatch:  # a dry run: everything except the upload
- 
+
  permissions:
    contents: read
- 
+
  jobs:
 -  build_wheels:
 -    name: Build wheels
@@ -6663,7 +6663,7 @@ diff --git a/.github/workflows/pypi.yml b/.github/workflows/pypi.yml
 -          python-version: '3.11'
 +          name: wheels-${{ matrix.os }}
 +          path: wheelhouse/*.whl
- 
+
 -      - name: Build wheel
 -        run: |
 -          python -m pip install build
@@ -6689,7 +6689,7 @@ diff --git a/.github/workflows/pypi.yml b/.github/workflows/pypi.yml
 +          path: |
 +            wheelhouse/*.whl
 +            wheelhouse/*.tar.gz
- 
+
    test_wheels:
 -    needs: build_wheels
 -    name: Test wheels on ${{ matrix.os }} with ${{ matrix.python-version }}
@@ -6748,7 +6748,7 @@ diff --git a/.github/workflows/pypi.yml b/.github/workflows/pypi.yml
 +          python -c "from origam import _design as d; assert d._kernels is not None"
 +      - name: Test the installed package
 +        run: python -m pytest -q --pyargs origam.tests.test_kernels origam.tests.test_design origam.tests.test_GAMs
- 
+
    deploy:
 -    name: Upload wheels to PyPI
 +    name: Upload to PyPI
@@ -6782,7 +6782,7 @@ diff --git a/pyproject.toml b/pyproject.toml
 @@ -71,6 +71,19 @@ origam = [
    "**/*.txt",
  ]
- 
+
 +[tool.cibuildwheel]
 +# one stable-ABI wheel per platform serves every Python >= 3.11, plus one for
 +# the free-threaded build, which has no stable ABI
@@ -6809,11 +6809,11 @@ diff --git a/setup.py b/setup.py
 +++ b/setup.py
 @@ -1,5 +1,6 @@
  """Build the optional C kernels; every other setting lives in pyproject.toml."""
- 
+
 +import os
  import sys
  import sysconfig
- 
+
 @@ -8,6 +9,9 @@ from setuptools import Extension, setup
  # The free-threaded builds have no stable ABI: they get a version-specific wheel.
  FREE_THREADED = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
@@ -6821,13 +6821,13 @@ diff --git a/setup.py b/setup.py
 +# the release also ships one wheel without the kernels, for the platforms that
 +# have no binary wheel (see .github/workflows/pypi.yml)
 +PURE = os.environ.get("ORIGAM_PURE_PYTHON") == "1"
- 
+
  kernels = Extension(
      "origam._kernels",
 @@ -20,7 +24,9 @@ kernels = Extension(
      optional=True,
  )
- 
+
 +ABI3 = {"bdist_wheel": {"py_limited_api": "cp311"}}
 +
  setup(
@@ -6910,7 +6910,7 @@ diff --git a/origam/distributions.py b/origam/distributions.py
 @@ -99,6 +99,15 @@ class Distribution(Core):
          else:
              return np.sum(weights * self.V(mu) ** -1 * (y - mu) ** 2) / (len(mu) - edof)
- 
+
 +    def start(self, y):
 +        """Mean of the first PIRLS step.
 +
@@ -6926,7 +6926,7 @@ diff --git a/origam/distributions.py b/origam/distributions.py
 @@ -285,6 +294,10 @@ class BinomialDist(Distribution):
          p = mu / self.levels
          return sp.stats.binom.logpmf(y, n, p)
- 
+
 +    def start(self, y):
 +        """(y + 1/2) / (levels + 1): never on an edge of [0, levels]."""
 +        return self.levels * (y + 0.5) / (self.levels + 1.0)
@@ -6937,7 +6937,7 @@ diff --git a/origam/distributions.py b/origam/distributions.py
 @@ -393,6 +406,10 @@ class PoissonDist(Distribution):
          mu = mu * weights
          return sp.stats.poisson.logpmf(y, mu=mu)
- 
+
 +    def start(self, y):
 +        """y + 0.1: strictly positive for the log link."""
 +        return y + 0.1
@@ -6948,7 +6948,7 @@ diff --git a/origam/distributions.py b/origam/distributions.py
 @@ -512,6 +529,10 @@ class NegativeBinomialDist(Distribution):
              y, n=self.alpha, p=1.0 / (1.0 + mu / self.alpha)
          )
- 
+
 +    def start(self, y):
 +        """y, with the exact zeros moved to 0.1 for the log link."""
 +        return np.where(y == 0, 0.1, y)
@@ -6959,7 +6959,7 @@ diff --git a/origam/distributions.py b/origam/distributions.py
 @@ -1085,6 +1106,10 @@ class TweedieDist(Distribution):
              out[pos] = logsumexp(log_t, axis=1)
          return out
- 
+
 +    def start(self, y):
 +        """y, with the exact zeros moved to 0.1 for the log link."""
 +        return np.where(y == 0, 0.1, y)
@@ -6978,7 +6978,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 @@ -1244,50 +1244,23 @@ class GAM(Core, MetaTermMixin):
              )
          return mask
- 
+
 -    def _initial_estimate(self, y, modelmat):
 -        """
 -        Makes an initial estimate for the model coefficients.
@@ -6989,7 +6989,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 -        and solve an unpenalized version.
 +    def _initial_estimate(self, y, design):
 +        """Where PIRLS starts: ``(coef, mu)``.
- 
+
 -        Parameters
 -        ----------
 -        y : array-like of shape (n, )
@@ -7035,12 +7035,12 @@ diff --git a/origam/origam.py b/origam/origam.py
 -        N, rhs = modelmat.gram(np.ones(len(y)), y_)
 -        return np.linalg.solve(load_diagonal(N), rhs)
 +        return np.zeros(m), mu
- 
+
      def _legacy_coef(self, E, W, mm, z, mask, m, n):
          """Legacy dense QR+SVD coefficient draw - the fallback rung's
 @@ -1503,13 +1476,14 @@ class GAM(Core, MetaTermMixin):
          n, m = design.shape
- 
+
          # initialize GLM coefficients if model is not yet fitted
 +        start = None
          if (
@@ -7051,7 +7051,7 @@ diff --git a/origam/origam.py b/origam/origam.py
              # initialize the model
 -            self.coef_ = self._initial_estimate(Y, design)
 +            self.coef_, start = self._initial_estimate(Y, design)
- 
+
          assert np.isfinite(self.coef_).all(), (
              f"coefficients should be well-behaved, but found: {self.coef_}"
 @@ -1546,9 +1520,14 @@ class GAM(Core, MetaTermMixin):
@@ -7071,7 +7071,7 @@ diff --git a/origam/origam.py b/origam/origam.py
 +                lp0 = lp - offset
              W = self._W(mu, weights, y)  # create pirls weight matrix
              w = np.asarray(W.diagonal()).ravel()
- 
+
 ```
 
 **Références**, dans un commit séparé :
@@ -7079,4 +7079,3 @@ diff --git a/origam/origam.py b/origam/origam.py
 ```bash apply
 python -m origam.tests.golden_harness record
 ```
-

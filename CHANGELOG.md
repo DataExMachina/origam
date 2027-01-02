@@ -108,6 +108,10 @@ fixtures.
 - `summary()` prints a table of 79 columns instead of 106: a terminal or a
   notebook no longer folds it. The statistics do not move. To read them from
   a program, use `summary(return_dict=True)`.
+- **The comparison with pyGAM** measures one commit on five GitHub runners,
+  when a maintainer starts it, and gives the median and the range. It ran
+  after the merges, on one runner each time: its numbers followed the
+  processor more than the code.
 - `gridsearch` computes the full statistics of the winner only, and
   `fit_fs`, `TGAM`, `ZeroInflatedPoissonGAM` and `fit_quantile` evaluate the
   basis once for all their refits. With `n_jobs`, every candidate now starts
