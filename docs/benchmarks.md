@@ -9,34 +9,48 @@ written by hand. The raw times are in [benchmarks.csv](benchmarks.csv).
 ## Results
 
 <!-- benchmarks:start -->
-origam-C and origam-NumPy measured against pyGAM
-0.12.0, baseline 1.0, at merge 2026-12-30 01f1ec5, on the
-ubuntu runners (best of 3, `OPENBLAS_NUM_THREADS=1`): every cell
-is pyGAM divided by origam - a speed-up above 1× means origam is
-faster, a memory saving above 1× means origam is leaner. Runner
-ratios compare merges with each other.
+origam at `61ae752` against pyGAM 0.12.0, measured on 2027-01-02 on 5 GitHub
+runners. Each value is pyGAM divided by origam: above 1×, origam is faster, or
+needs less memory. It is the median of the runners, with their range in
+parentheses when they differ.
 
-| Operation | Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
-|---|---|---|---|---|---|---|
-| Confidence intervals | Linear | 10k | 3.075× | 9.57× | 1.783× | 4.844× |
-| Fit | Linear | 10k | 5.075× | 7.077× | 9.932× | 13.525× |
-| Gridsearch | Linear | 10k | 9.149× | 11.42× | 10× | 11.761× |
-| Predict | Linear | 10k | 10.454× | 16.119× | 2.394× | 2.472× |
-| Confidence intervals | Linear | 100k | 8.422× | 28.628× | 15.107× | 32.924× |
-| Fit | Linear | 100k | 14.955× | 35.268× | 20.155× | 20.154× |
-| Gridsearch | Linear | 100k | 32.18× | 66.695× | 20.487× | 20.482× |
-| Predict | Linear | 100k | 17.9× | 38.128× | 17.377× | 17.858× |
-| Confidence intervals | Logistic | 100k | 8.307× | 29.083× | 15.107× | 32.923× |
-| Fit | Logistic | 100k | 9.967× | 31.221× | 18.289× | 18.287× |
-| Gridsearch | Logistic | 100k | 11.813× | 38.768× | 18.053× | 18.913× |
-| Predict | Logistic | 100k | 16.589× | 36.853× | 17.377× | 17.858× |
-| Confidence intervals | Poisson | 100k | 8.785× | 28.114× | 15.107× | 32.923× |
-| Fit | Poisson | 100k | 9.868× | 36.953× | 18.991× | 18.99× |
-| Gridsearch | Poisson | 100k | 11.27× | 40.699× | 17.718× | 19.294× |
-| Predict | Poisson | 100k | 16.966× | 35.3× | 16.605× | 17.041× |
+### Fit
 
-History: `benchmarks.csv`, one row per scenario x op per
-merge.
+| Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
+| --- | --- | --- | --- | --- | --- |
+| Linear | 10k | 5.5× (4.8–⁠6.8) | 7.2× (6–⁠8.9) | 9.9× | 13× |
+| Linear | 100k | 14× (14–⁠18) | 37× (33–⁠41) | 20× | 20× |
+| Poisson | 100k | 10× (9.9–⁠14) | 38× (34–⁠44) | 19× | 19× |
+| Logistic | 100k | 9.6× (9.1–⁠13) | 31× (27–⁠36) | 18× | 18× |
+
+### Gridsearch
+
+| Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
+| --- | --- | --- | --- | --- | --- |
+| Linear | 10k | 10× (8.9–⁠13) | 13× (11–⁠15) | 10× | 12× |
+| Linear | 100k | 32× (30–⁠38) | 72× (65–⁠80) | 20× | 20× |
+| Poisson | 100k | 11× (11–⁠15) | 41× (36–⁠49) | 18× | 19× |
+| Logistic | 100k | 11× (11–⁠15) | 37× (33–⁠43) | 18× | 19× |
+
+### Predict
+
+| Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
+| --- | --- | --- | --- | --- | --- |
+| Linear | 10k | 13× (12–⁠13) | 31× (29–⁠36) | 2.4× | 2.5× |
+| Linear | 100k | 16× (16–⁠21) | 42× (40–⁠58) | 17× | 18× |
+| Poisson | 100k | 16× (14–⁠20) | 40× (37–⁠58) | 17× | 17× |
+| Logistic | 100k | 16× (16–⁠18) | 40× (39–⁠56) | 17× | 18× |
+
+### Confidence intervals
+
+| Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
+| --- | --- | --- | --- | --- | --- |
+| Linear | 10k | 3.1× (3–⁠3.7) | 12× (12–⁠16) | 1.8× | 4.8× |
+| Linear | 100k | 6.2× (5.5–⁠6.8) | 25× (22–⁠26) | 15× | 33× |
+| Poisson | 100k | 6.1× (5.3–⁠6.6) | 25× (21–⁠26) | 15× | 33× |
+| Logistic | 100k | 6.1× (5.5–⁠6.2) | 24× (22–⁠26) | 15× | 33× |
+
+The processors: AMD EPYC 9V74 (3), AMD EPYC 7763 (1), Intel Xeon 6973P-C (1).
 <!-- benchmarks:end -->
 
 ## Methodology
