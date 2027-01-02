@@ -20,6 +20,9 @@ except ModuleNotFoundError:  # installed trees without the dev extras
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
 WHEELS = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "pypi.yml"
 DOCS = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "docs.yml"
+BENCHMARKS = (
+    Path(__file__).resolve().parents[2] / ".github" / "workflows" / "benchmarks.yml"
+)
 
 
 def _load_workflow(path):
@@ -56,27 +59,41 @@ def test_platform_matrix():
         }, name
 
 
-def test_docs_only_pushes_skip_ci_and_benchmarks():
-    """Merging a bot benchmark PR pushes docs-only changes to main; a
-    docs-only change must not re-run the benchmark measurement, or every
-    data merge would trigger the next one (the infinite loop observed
-    across #38/#42/#43). The benchmarks workflow declares the
-    paths-ignore so a docs-only push measures nothing. The CI's push
-    trigger carries the same skip; its pull_request trigger deliberately
-    does NOT - GitHub applied the PR paths evaluation over-broadly and
-    skipped CI on code PRs too (PR #53 ran zero checks)."""
-    ignore = {"docs/**", "README.md", "CHANGELOG.md"}
-    ci = _load_workflow(
-        Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
-    )
+def test_docs_only_pushes_skip_ci():
+    """A docs-only push to main changes no code: the push trigger of the CI
+    skips it. Its pull_request trigger deliberately does NOT - GitHub applied
+    the PR paths evaluation over-broadly and skipped CI on code PRs too
+    (PR #53 ran zero checks)."""
+    ci = _load_workflow(WORKFLOW)
     on_ci = ci.get("on", ci.get(True))
-    assert set(on_ci["push"].get("paths-ignore", [])) == ignore
+    assert set(on_ci["push"].get("paths-ignore", [])) == {
+        "docs/**",
+        "README.md",
+        "CHANGELOG.md",
+    }
     assert "paths-ignore" not in (on_ci["pull_request"] or {})
-    benchmarks = _load_workflow(
-        Path(__file__).resolve().parents[2] / ".github" / "workflows" / "benchmarks.yml"
-    )
-    on_bench = benchmarks.get("on", benchmarks.get(True))
-    assert set(on_bench["push"].get("paths-ignore", [])) == ignore
+
+
+def test_the_benchmark_starts_by_hand():
+    """Started by pushes, it measured its own data merges in a loop
+    (#38/#42/#43), skipped the merges that waited, and ran after changes of
+    AGENTS.md. Several machines measure one commit, because the ratio depends
+    on the processor."""
+    workflow = _load_workflow(BENCHMARKS)
+    on = workflow.get("on", workflow.get(True))
+    assert set(on) == {"workflow_dispatch"}
+    measure, publish = workflow["jobs"]["measure"], workflow["jobs"]["publish"]
+    assert len(measure["strategy"]["matrix"]["machine"]) == 5
+    assert publish["needs"] == "measure"
+    # the measurement runs code from PyPI: it must not find a token that can
+    # write, neither in its permissions nor in .git/config
+    assert workflow["permissions"] == {"contents": "read"}
+    assert "permissions" not in measure
+    checkout = measure["steps"][0]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["persist-credentials"] is False
+    assert not any("pip" in step.get("run", "") for step in publish["steps"])
+    assert not any("uv" in step.get("run", "").split() for step in publish["steps"])
 
 
 def test_every_pull_request_is_checked():
