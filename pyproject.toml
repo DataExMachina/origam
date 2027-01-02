@@ -213,7 +213,7 @@ allowed-confusables=["σ"]
 convention = "numpy"
 
 [dependency-groups]
-# the pyGAM mirror of bench.py: measured against at every merge to main
-# (benchmarks.yml), never imported by the package - the suite pins the
-# mirror's parity without it, so the group stays out of the default envs
+# the pyGAM mirror of bench.py: measured against by benchmarks.yml, never
+# imported by the package - the suite pins the mirror's parity without it,
+# so the group stays out of the default envs
 benchmarks = ["pygam==0.12.0; python_version < '3.15'"]
