@@ -89,7 +89,7 @@ else.
 - **Inference**: confidence and prediction intervals, model statistics, and
   smoothing parameters estimated from the data.
 - **scikit-learn**: works with `clone()`, `GridSearchCV` and pipelines.
-- **Speed**: C kernels, measured against pyGAM at every code merge.
+- **Speed**: C kernels, [measured against pyGAM](#performance).
 
 [Usage](https://dataexmachina.github.io/origam/usage/) lists them all.
 
@@ -116,12 +116,8 @@ less often at the same balance.*
 
 ## Performance
 
-origam's performance is measured continuously: every **code** merge to
-`main` is benchmarked against `pygam==0.12.0` on the ubuntu runners
-(best of 3, `OPENBLAS_NUM_THREADS=1`) and recorded in
-[docs/benchmarks.csv](docs/benchmarks.csv); the bot publishes the
-updated data through an automated pull request. The table below is
-regenerated at every code merge — the `fit` operation:
+The `fit` operation, timed on the same data and the same machine for origam
+and `pygam==0.12.0`:
 
 <!-- performance:start -->
 Every cell is pyGAM divided by origam - above 1×, origam is the
@@ -140,12 +136,11 @@ pyGAM 0.12.0, at merge 2026-12-30 01f1ec5. Full history:
 | Poisson | 100k | 9.868× | 36.953× | 18.991× | 18.99× |
 <!-- performance:end -->
 
-origam ships two interchangeable kernel sets — **origam-C** (the Linux
-binary wheels) and **origam-NumPy** (the pure-NumPy twins that run
-everywhere else) — and both are measured. The full per-operation table
-(`fit`, `gridsearch`, `predict`, `confidence_intervals`), the
-methodology and the complete history live in the
-[benchmark report](docs/benchmarks.md).
+origam has two interchangeable sets of kernels, and both are measured:
+**origam-C**, compiled at the installation, and **origam-NumPy**, the
+pure-NumPy twins that take over without a compiler. The
+[benchmark report](docs/benchmarks.md) has the method, and the same table for
+`gridsearch`, `predict` and `confidence_intervals`.
 
 Results depend on dataset size, model configuration, hardware and numerical
 libraries: these figures are measurements of specific workloads, not

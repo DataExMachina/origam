@@ -1,39 +1,12 @@
 # Benchmarks
 
-origam's performance is tracked continuously: every **code** merge to
-`main` runs the benchmark harness against `pygam==0.12.0` on the ubuntu
-runners and appends one row per scenario and operation to
-[benchmarks.csv](benchmarks.csv); the updated data is published through
-an automated pull request. Docs-only merges (README, CHANGELOG, these
-pages) change no code and are not measured. This page is generated from
-that data - the tables below are bot-owned output, not hand-maintained
-numbers.
+origam is timed against `pygam==0.12.0`: the same data, the same operations
+and the same machine for both. A maintainer starts the measurement, before a
+release or after a change of speed; it runs on GitHub's ubuntu runners and is
+published through a pull request. The results below are generated from it, not
+written by hand. The raw times are in [benchmarks.csv](benchmarks.csv).
 
-## Methodology
-
-- **Workloads**: 4 scenarios - linear, logistic and Poisson fits at
-  n=100k plus a linear fit at n=10k - with 8 features and 20 splines
-  per feature; 4 operations per scenario (`fit`, `gridsearch`,
-  `predict`, `confidence_intervals`).
-- **Timing**: best of 3 wall-clock repeats per operation.
-- **Memory**: Python/NumPy **tracked peak allocated memory** (the
-  `tracemalloc` metric), not total process RSS. This captures every
-  Python and NumPy allocation; the C kernels allocate nothing
-  themselves (all their scratch and output buffers belong to the
-  caller, per the design contract in `origam/_kernels.c`), so the
-  metric is directly comparable between the C and NumPy sides.
-- **Environment**: the ubuntu runners, `OPENBLAS_NUM_THREADS=1`, one
-  interpreter per side (the kernels are chosen at import time, so the
-  NumPy-twin pass runs in a fresh interpreter with the native
-  extension disabled).
-- **Ratios**: the speedup = pyGAM's time divided by origam's; the
-  memory saving = pyGAM's peak memory divided by origam's. Above 1,
-  origam is faster (resp. leaner). Both kernel sets are measured:
-  origam-C (the Linux binary wheels) and origam-NumPy (the pure-NumPy
-  twins).
-- **Comparability**: runner ratios compare merges with each other -
-  the same machines and environment - not absolute numbers on other
-  hardware.
+## Results
 
 <!-- benchmarks:start -->
 origam-C and origam-NumPy measured against pyGAM
@@ -66,18 +39,50 @@ History: `benchmarks.csv`, one row per scenario x op per
 merge.
 <!-- benchmarks:end -->
 
+## Methodology
+
+- **Workloads**: 4 scenarios - linear, logistic and Poisson fits at
+  n=100k plus a linear fit at n=10k - with 8 features and 20 splines
+  per feature; 4 operations per scenario (`fit`, `gridsearch`,
+  `predict`, `confidence_intervals`).
+- **Timing**: best of 3 wall-clock repeats per operation.
+- **Memory**: the peak of the Python and NumPy allocations that
+  `tracemalloc` sees. It is not the memory of the whole process: a
+  library that allocates by itself, such as OpenBLAS, is not counted.
+  The C kernels allocate nothing themselves (all their scratch and
+  output buffers belong to the caller, per the design contract in
+  `origam/_kernels.c`), so the metric is comparable between the C and
+  NumPy sides.
+- **Environment**: the ubuntu runners, `OPENBLAS_NUM_THREADS=1`, one
+  interpreter per side (the kernels are chosen at import time).
+- **Ratios**: the speedup = pyGAM's time divided by origam's; the
+  memory saving = pyGAM's peak memory divided by origam's. Above 1,
+  origam is faster (resp. leaner). Both kernel sets are measured:
+  origam-C, compiled at the installation, and origam-NumPy, the
+  pure-NumPy twins that take over without a compiler.
+- **Machines**: a speed-up depends on the processor, and GitHub gives
+  one or another. A run therefore measures one commit on five runners.
+  Compare the ratios, not the times, and expect other ratios on your
+  hardware.
+
 ## Versions
 
 - **origam 1.0.0** - the C kernels for the origam-C side, the pure
-  NumPy twins for the origam-NumPy side (both measured per merge).
+  NumPy twins for the origam-NumPy side (both measured in every run).
 - **pyGAM 0.12.0** - installed from the lockfile's benchmarks group;
-  the version is read from the imported package and written into the
-  block above, so the report cannot drift from the environment.
+  the version is read from the installed package and written above the
+  tables, so the report cannot drift from the environment.
 
 ## Reproducing
 
-The harness: `benchmarks/bench.py` (origam) and
-`benchmarks/bench_pygam.py` (the pyGAM mirror). The full pipeline:
-`benchmarks/compare_pygam.py`, invoked by
+From a clone of the repository, for the tables of your own machine:
+
+```
+uv sync --locked --group benchmarks
+OPENBLAS_NUM_THREADS=1 uv run --no-sync python benchmarks/compare_pygam.py measure machine.json
+```
+
+The harness is in `benchmarks/bench.py` (origam) and
+`benchmarks/bench_pygam.py` (the pyGAM mirror).
 [.github/workflows/benchmarks.yml](https://github.com/DataExMachina/origam/blob/main/.github/workflows/benchmarks.yml)
-at every merge to `main`.
+runs the same command on its five machines, then publishes the medians.

@@ -152,8 +152,8 @@ origam is built to make the good case easy:
   search or the Fellner-Schall update — no manual penalty tuning required.
 - **scikit-learn compatibility** so GAMs drop into pipelines,
   `GridSearchCV` and `clone()`.
-- **Speed**: optimized C kernels (pure-NumPy twins everywhere else),
-  [benchmarked](benchmarks.md) against pyGAM on every merge.
+- **Speed**: optimized C kernels, with pure-NumPy twins that take over without
+  a compiler, [benchmarked](benchmarks.md) against pyGAM.
 
 ## Start here
 

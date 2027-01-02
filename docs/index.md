@@ -72,8 +72,7 @@ to reach for something else.
 - **Inference**: confidence and prediction intervals, model statistics, and
   smoothing parameters estimated from the data.
 - **scikit-learn**: works with `clone()`, `GridSearchCV` and pipelines.
-- **Speed**: C kernels, [measured against pyGAM](benchmarks.md) at every code
-  merge.
+- **Speed**: C kernels, [measured against pyGAM](benchmarks.md).
 
 origam is a fork of [pyGAM](https://github.com/dswah/pyGAM), by Daniel Servén
 and Charlie Brummitt ([doi:10.5281/zenodo.1208723](https://doi.org/10.5281/zenodo.1208723)),

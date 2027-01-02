@@ -6,9 +6,7 @@ name: CI
 on:
   push:
     branches: [ "main" ]
-    # docs-only pushes (the bot's benchmark data merges) change no code:
-    # re-running the full matrix would waste 25 jobs and re-trigger the
-    # benchmark loop
+    # docs-only pushes change no code: the full matrix would be wasted
     paths-ignore:
       - "docs/**"
       - "README.md"
