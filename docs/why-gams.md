@@ -43,16 +43,21 @@ will not — the honest trade is some accuracy for a model you can read.
 ![Linear model vs GAM on the same data](figures/linear_vs_gam.png)
 
 *The left panel is what a straight line can do with a curved effect; the
-right panel is a GAM with a single smooth term. Same data, same
+right panel is a GAM with a single smooth term. Same simulated data, same
 readability — very different fit.*
 
-## One readable curve per feature
+## One readable effect per feature
 
 Because the effects stay separate and additive, you can plot any one of
 them and read exactly how the model uses that feature, holding the others
-fixed. This is the **partial dependence**, and it is the GAM's
-superpower: the explanation *is* the model, not a post-hoc approximation
-of it.
+fixed. This is the GAM's superpower: the explanation *is* the model, not a
+post-hoc approximation of it.
+
+`partial_dependence()` returns this effect: one term of the sum, centered, on
+the scale of the link. In machine learning, the same words name something
+broader: the average prediction of any model as one feature moves, on the scale
+of the outcome. For a `LinearGAM` with the feature in a single term, the two
+differ by a constant only.
 
 ![Learned effects of the year, the age and the education on the wage, each with its 95% band](figures/wage_pdep.png)
 
@@ -116,7 +121,7 @@ Reach for a GAM when:
 - You want the **science** encoded: a dose-response that must be
   monotone, a cost curve that must be convex — shape constraints make
   those guarantees.
-- You need **calibrated uncertainty**, not just a ranking.
+- You need a **margin of error**, not just a ranking.
 
 This covers an enormous amount of applied statistics: epidemiology,
 credit risk, insurance pricing, demand modeling, environmental and

@@ -119,7 +119,7 @@ Two alternatives to the grid search exist as public methods:
 gam.predict(X_new)                       # point predictions
 gam.prediction_intervals(X_new)          # prediction intervals of a LinearGAM
 gam.confidence_intervals(X_new)          # confidence intervals
-gam.partial_dependence(0, X_grid)        # term 0's partial dependence
+gam.partial_dependence(0, X_grid)        # the effect of term 0, on the link scale
 gam.summary()                            # the statistics table
 ```
 
