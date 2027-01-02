@@ -75,3 +75,8 @@ docs/2026-*.md
 docs/*-design-brief.md
 docs/*-design-brief.md
 docs/cookbook-*.md
+
+# the drawings pipeline: dependencies and rendered outputs stay local
+excalidraw/node_modules/
+excalidraw/out/
+excalidraw/bundle/

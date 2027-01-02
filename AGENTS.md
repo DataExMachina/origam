@@ -43,6 +43,14 @@ in [CONTRIBUTING.md](CONTRIBUTING.md), which wins on any disagreement.
   `docs.yml`). Verify docs edits with
   `uv run --no-sync zensical build --strict` (Zensical reads `mkdocs.yml`),
   look at them with `uv run --no-sync zensical serve`.
+- Docs verification tools, from the repo root: `tools/refresh_examples.py`
+  re-runs the code of docs/examples.md and compares the summary tables;
+  `tools/check_figures.py` redraws the examples and compares with the
+  committed figures; `tools/check_api.py` scans the built API pages for
+  rendering defects (run a strict build first); `tools/check_drawings.py`
+  compares the rendered drawings with the committed ones (after
+  `node render.mjs` in excalidraw/). The C-side suite runs in a Linux
+  container: `bash tools/linux.sh`.
 - Never report success without fresh command output from the current
   session.
 
