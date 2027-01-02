@@ -79,6 +79,13 @@ The processors: AMD EPYC 9V74 (3), AMD EPYC 7763 (1), Intel Xeon 6973P-C (1).
   Compare the ratios, not the times, and expect other ratios on your
   hardware.
 
+## From one version to the next
+
+Every pull request that changes the code is timed against its base, with the
+same workloads. Both versions run in turns on one machine, because two runners
+differ more than two versions do. The check fails when an operation takes 25%
+more time or 10% more memory.
+
 ## Versions
 
 - **origam 1.0.0** - the C kernels for the origam-C side, the pure
