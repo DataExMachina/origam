@@ -78,7 +78,7 @@ class Term(Core):
         whether to fit a linear model of the feature
 
     fit_splines : bool
-        whether to fit spliens to the feature
+        whether to fit splines to the feature
 
     Attributes
     ----------
@@ -310,7 +310,7 @@ class Term(Core):
 
         Parameters
         ----------
-        X : array-like
+        X : array-like of shape (n_samples, m_features)
             Input dataset
 
         verbose : bool
@@ -329,8 +329,8 @@ class Term(Core):
 
         Parameters
         ----------
-        X : array-like
-            Input dataset with n rows
+        X : array-like of shape (n_samples, m_features)
+            Input dataset
 
         verbose : bool
             whether to show warnings
@@ -362,6 +362,9 @@ class Term(Core):
     def _runs(self, X):
         """(starts, vals): one start vector and one (n, length) block per run."""
         raise NotImplementedError
+
+    def _refuse_unseen_levels(self, X):
+        """Raise ValueError on a category that the fit has not seen."""
 
     def build_penalties(self, verbose=False):
         """
@@ -426,7 +429,9 @@ class Term(Core):
             # on the original coefficients beta = Z alpha
             total = sp.sparse.csc_array(total)
             total = Z.T.dot(total).dot(Z)
-        return total
+        # on the raw coefficients, the same lam would leave a feature in bytes
+        # alone and flatten a rate
+        return total * getattr(self, "variance_", 1.0)
 
     def build_constraints(self, coef, constraint_lam, constraint_l2):
         """
@@ -439,7 +444,7 @@ class Term(Core):
 
         Parameters
         ----------
-        coef : array-like
+        coef : array-like of shape (n_coefs, )
             the coefficients of the term
 
         constraint_lam : float
@@ -487,7 +492,7 @@ class Term(Core):
         if Cs.nnz > 0:
             Cs += sp.sparse.diags(constraint_l2 * np.ones(Cs.shape[0]))
 
-        return Cs
+        return Cs * getattr(self, "variance_", 1.0)
 
 
 class MetaTermMixin:
@@ -694,7 +699,7 @@ class Intercept(Term):
 
         Parameters
         ----------
-        X : array-like
+        X : array-like of shape (n_samples, m_features)
             Input dataset
 
         verbose : bool
@@ -712,8 +717,8 @@ class Intercept(Term):
 
         Parameters
         ----------
-        X : array-like
-            Input dataset with n rows
+        X : array-like of shape (n_samples, m_features)
+            Input dataset
 
         verbose : bool
             whether to show warnings
@@ -729,42 +734,28 @@ class Intercept(Term):
         return [np.zeros(n, dtype=np.int32)], [np.ones((n, 1))]
 
 
+def _squared_unit(z):
+    """The squared unit of a feature that multiplies a smooth, like ``by=``.
+
+    Its mean square over the rows where it is not zero: 1 for an indicator,
+    however rare. So ``lam`` means what it means in ``s(x)``, on the rows that
+    count. At most 100 times its variance: far from zero, the mean square is so
+    much larger that it would flatten an interaction.
+    """
+    z = z.astype(float)
+    rows = np.count_nonzero(z)
+    if not rows:
+        return 1.0
+    total = z @ z
+    if np.ptp(z) > 0:
+        total = min(total, 100 * len(z) * np.var(z))
+    return float(total / rows)
+
+
 class LinearTerm(Term):
-    """Creates an instance of a LinearTerm.
+    """The term that `l` builds, where its parameters are described.
 
-    Parameters
-    ----------
-    feature : int
-        Index of the feature to use for the feature function.
-
-    lam :  float or iterable of floats
-        Strength of smoothing penalty. Must be a positive float.
-        Larger values enforce stronger smoothing.
-
-        If single value is passed, it will be repeated for every penalty.
-
-        If iterable is passed, the length of `lam` must be equal to the
-        length of `penalties`
-
-    lam_bounds : float or iterable of floats, optional (default: None)
-        Minimum smoothing bound, following Wood (2006) pg 177: the
-        penalty matrix H = sum(b_i * S_i) is added to the term penalty,
-        imposing a floor on the smoothing associated with each penalty.
-
-        If a single value is passed, it will be repeated for every
-        penalty. If an iterable is passed, the length of `lam_bounds`
-        must be equal to the length of `penalties`.
-
-    penalties : {'auto', 'derivative', 'l2', None} or callable or iterable
-        Type of smoothing penalty to apply to the term.
-
-        If an iterable is used, multiple penalties are applied to the term.
-        The length of the iterable must match the length of `lam`.
-
-        If 'auto', then 2nd derivative smoothing for 'numerical' dtypes,
-        and L2/ridge smoothing for 'categorical' dtypes.
-
-        Custom penalties can be passed as a callable.
+    It also takes ``lam_bounds``, as `s` does.
 
     Attributes
     ----------
@@ -812,7 +803,7 @@ class LinearTerm(Term):
 
         Parameters
         ----------
-        X : array-like
+        X : array-like of shape (n_samples, m_features)
             Input dataset
 
         verbose : bool
@@ -827,9 +818,17 @@ class LinearTerm(Term):
                 f"term requires feature {self.feature}, but X has only {X.shape[1]} dimensions"
             )
 
-        self.edge_knots_ = gen_edge_knots(
-            dense_col(X[:, self.feature]), self.dtype, verbose=verbose
-        )
+        x = dense_col(X[:, self.feature])
+        self.edge_knots_ = gen_edge_knots(x, self.dtype, verbose=verbose)
+        self.variance_ = 1.0
+        if np.ptp(x) > 0:
+            self.variance_ = float(np.var(x))
+            if self.variance_ < 1e-12 * np.mean(x) ** 2:
+                warnings.warn(
+                    f"feature {self.feature} varies by less than a millionth of "
+                    "its mean: its slope is imprecise. Subtract the mean first.",
+                    stacklevel=2,
+                )
         return self
 
     def build_columns(self, X, verbose=False):
@@ -837,8 +836,8 @@ class LinearTerm(Term):
 
         Parameters
         ----------
-        X : array-like
-            Input dataset with n rows
+        X : array-like of shape (n_samples, m_features)
+            Input dataset
 
         verbose : bool
             whether to show warnings
@@ -855,91 +854,7 @@ class LinearTerm(Term):
 
 
 class SplineTerm(Term):
-    """Creates an instance of a SplineTerm.
-
-    Parameters
-    ----------
-    feature : int
-        Index of the feature to use for the feature function.
-
-    n_splines : int, default=20
-        Number of splines to use for the feature function.
-
-        Must be non-negative.
-
-    spline_order : int, default=3
-        Order of spline to use for the feature function.
-
-        Must be non-negative.
-
-    lam :  float or iterable of floats, default=0.6
-        Strength of smoothing penalty. Must be a positive float.
-
-        Larger values enforce stronger smoothing.
-
-        If single value is passed, it will be repeated for every penalty.
-
-        If iterable is passed, the length of ``lam`` must be equal to the
-        length of ``penalties``
-
-    penalties : {'auto', 'derivative', 'l2', None} or callable or iterable, default='auto'
-
-        Type of smoothing penalty to apply to the term.
-
-        If an iterable is used, multiple penalties are applied to the term.
-        The length of the iterable must match the length of ``lam``.
-
-        If ``'auto'``, then 2nd derivative smoothing for ``'numerical'`` dtypes,
-        and L2/ridge smoothing for ``'categorical'`` dtypes.
-
-        Custom penalties can be passed as callables.
-
-    constraints : {None, 'convex', 'concave', 'monotonic_inc', 'monotonic_dec'}
-        or callable or iterable, defualt=None
-
-        Type of constraint to apply to the term.
-
-        If an iterable is used, multiple penalties are applied to the term.
-
-    dtype : {'numerical', 'categorical'}, default='numerical'
-        String describing the data-type of the feature.
-
-    basis : {'ps', 'cp'}, default='ps'
-        Type of basis function to use in the term.
-
-        ps :
-            p-spline basis
-        cp :
-            Cyclic p-spline basis, useful for building periodic functions.
-
-            By default, the maximum and minimum of the feature values
-            are used to determine the function's period.
-
-            To specify a custom period use argument ``edge_knots``
-
-    edge_knots : optional, array-like of floats of length 2, default=None
-
-        These values specify minimum and maximum domain of the spline function.
-
-        In the case that ``basis="cp"``, ``edge_knots`` determines
-        the period of the cyclic function.
-
-        When ``edge_knots=None`` these values are inferred from the data.
-
-    by : int, optional, default=None
-        Feature to use as a by-variable in the term.
-
-        For example, if ``feature`` = 2 ``by`` = 0, then the term will produce:
-
-        >>> x0 * f(x2)
-
-    by_dtype : {'numeric', 'factor'}, optional, default='numeric'
-
-        How the by-variable modulates the term. ``'numeric'`` multiplies
-        the basis rows by the by-column's values. ``'factor'`` fits one
-        smooth per level of the by-column (non-negative integer codes),
-        each with its own smoothing parameter and its own sum-to-zero
-        constraint over the level's rows (#305, #289, #238).
+    """The term that `s` builds, where its parameters are described.
 
     Attributes
     ----------
@@ -1162,7 +1077,7 @@ class SplineTerm(Term):
 
         Parameters
         ----------
-        X : array-like
+        X : array-like of shape (n_samples, m_features)
             Input dataset
 
         verbose : bool
@@ -1181,6 +1096,10 @@ class SplineTerm(Term):
             raise ValueError(
                 f"by variable requires feature {self.by}, but X has only {X.shape[1]} dimensions"
             )
+
+        self.variance_ = 1.0
+        if self.by is not None and self.by_dtype == "numeric":
+            self.variance_ = _squared_unit(dense_col(X[:, self.by]))
 
         if not hasattr(self, "edge_knots_"):
             self.edge_knots_ = gen_edge_knots(
@@ -1306,8 +1225,8 @@ class SplineTerm(Term):
 
         Parameters
         ----------
-        X : array-like
-            Input dataset with n rows
+        X : array-like of shape (n_samples, m_features)
+            Input dataset
 
         verbose : bool
             whether to show warnings
@@ -1327,49 +1246,9 @@ class SplineTerm(Term):
 
 
 class FactorTerm(SplineTerm):
-    """Creates an instance of a FactorTerm.
+    """The term that `f` builds, where its parameters are described.
 
-    Parameters
-    ----------
-    feature : int
-        Index of the feature to use for the feature function.
-
-    lam :  float or iterable of floats
-        Strength of smoothing penalty. Must be a positive float.
-        Larger values enforce stronger smoothing.
-
-        If single value is passed, it will be repeated for every penalty.
-
-        If iterable is passed, the length of `lam` must be equal to the
-        length of `penalties`
-
-    lam_bounds : float or iterable of floats, optional (default: None)
-        Minimum smoothing bound, following Wood (2006) pg 177: the
-        penalty matrix H = sum(b_i * S_i) is added to the term penalty,
-        imposing a floor on the smoothing associated with each penalty.
-
-        If a single value is passed, it will be repeated for every
-        penalty. If an iterable is passed, the length of `lam_bounds`
-        must be equal to the length of `penalties`.
-
-    penalties : {'auto', 'derivative', 'l2', None} or callable or iterable
-        Type of smoothing penalty to apply to the term.
-
-        If an iterable is used, multiple penalties are applied to the term.
-        The length of the iterable must match the length of `lam`.
-
-        If 'auto', then 2nd derivative smoothing for 'numerical' dtypes,
-        and L2/ridge smoothing for 'categorical' dtypes.
-
-        Custom penalties can be passed as a callable.
-
-    coding : {'one-hot', 'dummy'} type of contrast encoding to use.
-        'one-hot' keeps all columns while 'dummy' drops the first column.
-
-        .. note:: Superseded by the sum-to-zero identifiability
-           constraints (#530): both codings now produce the identical
-           deviation-coded basis with ``n_levels - 1`` coefficients;
-           the kwarg is accepted for API compatibility only.
+    It also takes ``lam_bounds``, as `s` does.
 
     Attributes
     ----------
@@ -1450,7 +1329,7 @@ class FactorTerm(SplineTerm):
 
         Parameters
         ----------
-        X : array-like
+        X : array-like of shape (n_samples, m_features)
             Input dataset
 
         verbose : bool
@@ -1462,20 +1341,51 @@ class FactorTerm(SplineTerm):
         """
         # n_splines (the level count) must be set before super().compile:
         # the sum-to-zero transform is sized by it
-        self.n_splines = len(np.unique(dense_col(X[:, self.feature])))
-        self.edge_knots_ = gen_edge_knots(
-            dense_col(X[:, self.feature]), self.dtype, verbose=verbose
-        )
+        self.levels_ = np.unique(dense_col(X[:, self.feature]))
+        self.n_splines = len(self.levels_)
+        self.edge_knots_ = gen_edge_knots(self.levels_, self.dtype, verbose=verbose)
         super(FactorTerm, self).compile(X, verbose=verbose)
         return self
+
+    def _basis_runs(self, X):
+        """One indicator per level, wherever its code lies.
+
+        A value between two codes (the grid of a plot) goes to the nearest one.
+        """
+        if not hasattr(self, "levels_"):  # loaded from an earlier version
+            return super()._basis_runs(X)
+        middles = (self.levels_[1:] + self.levels_[:-1]) / 2
+        level = np.searchsorted(middles, dense_col(X[:, self.feature]), side="right")
+        return level.astype(np.int32), np.ones((len(level), 1))
+
+    def _raw_columns(self, X, verbose=False):
+        level, ones = self._basis_runs(X)
+        rows = np.arange(len(level), dtype=np.int32)
+        return sp.sparse.csc_array(
+            (ones.ravel(), (rows, level)), shape=(len(level), self.n_splines)
+        )
+
+    def _column_sums(self, X):
+        return self._raw_columns(X).sum(axis=0)
+
+    def _refuse_unseen_levels(self, X):
+        if not hasattr(self, "levels_"):
+            return
+        x = dense_col(X[:, self.feature])
+        unseen = x != self.levels_[self._basis_runs(X)[0]]
+        if unseen.any():
+            raise ValueError(
+                f"feature {self.feature} has categories unseen at fit time: "
+                f"{np.unique(x[unseen]).tolist()}"
+            )
 
     def build_columns(self, X, verbose=False):
         """Construct the model matrix columns for the term.
 
         Parameters
         ----------
-        X : array-like
-            Input dataset with n rows
+        X : array-like of shape (n_samples, m_features)
+            Input dataset
 
         verbose : bool
             whether to show warnings
@@ -1503,166 +1413,7 @@ def _marginal_fold(term):
 
 
 class TensorTerm(SplineTerm, MetaTermMixin):
-    """Creates an instance of a Tensor Term.
-
-    This is useful for creating interactions between features or other terms.
-
-    .. note::
-       ``te(...)`` is preferred over ``TensorTerm(...)``
-
-       although they are equivalent.
-
-
-    The marginals combine into the tensor-product basis; each accepts the
-    per-term options listed below.
-
-    *args : Terms or Indices of features to combine into a tensorm product.
-
-        For example, we can create a tensor term from marginal spline terms on features 0 and 1:
-
-        >>> te(0, 1)
-
-        Or we can do it more explicitly by first instantiating the splines on each feature:
-
-        >>> te(s(0), s(1))
-
-        This representation is useful in order to control specific arguments individual marginal terms:
-
-        >>> te(s(0), s(1, n_splines=20))
-
-        .. note::
-           This is the preferred way to specify marginal terms.
-
-           Marginal terms can alternatively be specified via the kwarg ``feature=...``
-           but not both.
-
-    feature : list of Terms or list of integers to use for marginal terms, default=None
-
-        If None, then must be specified via ``*args``
-
-        .. note::
-           This is *not* the preferred way to specify marginal terms.
-
-           The preferred way is via ``*args``
-
-           This format exists mostly for symmetry, since it can be easier to align arguments of terms
-
-        For example we can build as follows:
-
-        >>> te(feature=(0, 1), n_splines=(10,20))
-
-        which is equivalent to
-
-        >>> te(s(0, n_splines=10), s(1, n_splines=20))
-
-    n_splines : int or list of integers, one per maginal term, default=10
-
-        Number of splines to use for each marginal term.
-
-        If single value is passed, it will be repeated for every marginal term.
-
-        If iterable is passed, it must be of same length as ``feature``.
-
-    spline_order : int or list of integers, one per marginal term, default=3
-
-        Order of spline to use for the feature function.
-
-        If iterable is passed, it must be of same length as ``feature``.
-
-    lam :  float or iterable of floats, default=0.6
-
-        Strength of smoothing penalty. Must be a positive float.
-
-        Larger values enforce stronger smoothing.
-
-        If a single value is passed, it will be repeated for every penalty.
-
-        If an iterable is passed, the length of ``lam`` must equal the
-        length of ``feature``
-
-        Multiple smoothing penalties are allowed per merginal term.
-
-        In this case, lam should be an iterable of iterables of floats, where the
-        outer length matches the length of ``feature`` and the
-        length of each inner iterable matches the number of penalties per term.
-
-    penalties : {'auto', 'derivative', 'l2', 'periodic', None} or callable, or iterable of these, default='auto'
-
-        Type of smoothing penalty to apply to the term.
-
-        If 'auto', then 2nd derivative smoothing for 'numerical' dtypes,
-        and L2/ridge smoothing for 'categorical' dtypes.
-
-        If an iterable is passed, the length of ``penalties`` must match the
-        length of ``feature``.
-
-        Multiple smoothing penalties can be applied to each marginal term.
-
-        In this case, ``penalties`` should be an iterable of iterables of penalties.
-        The outer length must match the length of ``feature`` and
-        the length of each inner iterable should match the number of penalties per term.
-
-        Custom penalties can be passed as callables.
-
-    constraints : {None, 'convex', 'concave', 'monotonic_inc', 'monotonic_dec'} or callable, or iterable of these, default=None
-
-        Type of constraint to apply to the term.
-
-        If an iterable is passed, the length of ``constraints`` must match
-        the length of ``feature``.
-
-        Multiple constraints can be applied to each term.
-
-        In this case, `constraints` should be an iterable of iterables of constraints.
-        The outer length must match the length of ``feature`` and
-        the length of each inner iterable should match the number of constraints per term.
-
-        Custom constraints can be passed as callables.
-
-    dtype : list of {'numerical', 'categorical'}
-        String describing the data-type of the feature.
-
-        Must be of same length as ``feature``.
-
-    basis : list of {'ps', 'cp'}
-        Type of basis function to use in the term.
-
-        ps :
-            p-spline basis
-        cp :
-            cyclic p-spline basis, useful for building periodic functions.
-            by default, the maximum and minimum of the feature values
-            are used to determine the function's period.
-            To specify a custom period use argument ``edge_knots``
-
-        Must be of same length as ``feature``.
-
-    edge_knots : optional, array-like of floats of length 2, iterable of array-like, default=None
-
-        These values specify minimum and maximum domain of the marginal term spline functions.
-
-        In the case that ``basis="cp"``, ``edge_knots`` determines
-        the period of the cyclic function.
-
-        When ``edge_knots=None`` these values are inferred from the data.
-
-    by : int, optional
-        Feature to use as an overall by-variable in the complete Tensor Term.
-
-        For example, with ``feature`` set to [1, 2] and ``by`` set to 0,
-        the term will produce:
-
-        >>> x0 * te(x1, x2)
-
-        In order to apply a by-variable to a marginal term, then it must be added
-        explicitly to the marginal term before building the Tensor Term.
-
-    Examples
-    --------
-    We can build a tensor term where each marginal term has a by-variable
-
-    >>> te(s(0, by=2), s(1, by=3))
-
+    """The term that `te` builds, where its parameters are described.
 
     Attributes
     ----------
@@ -1839,7 +1590,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
+        X : array-like of shape (n_samples, m_features)
             Input dataset
 
         verbose : bool
@@ -1886,6 +1637,15 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             raise ValueError(
                 f"by variable requires feature {self.by}, but X has only {X.shape[1]} dimensions"
             )
+
+        # a linear marginal multiplies the other ones, like by=
+        self.variance_ = 1.0
+        if self.by is not None:
+            self.variance_ *= _squared_unit(dense_col(X[:, self.by]))
+        for t in self._terms:
+            if isinstance(t, LinearTerm):
+                self.variance_ *= _squared_unit(dense_col(X[:, t.feature]))
+                t.variance_ = 1.0
         return self
 
     def _build_tensor_sum_to_zero_Z(self, X):
@@ -1906,8 +1666,8 @@ class TensorTerm(SplineTerm, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
-            Input dataset with n rows
+        X : array-like of shape (n_samples, m_features)
+            Input dataset
 
         verbose : bool
             whether to show warnings
@@ -1936,6 +1696,10 @@ class TensorTerm(SplineTerm, MetaTermMixin):
                 splines = sp.sparse.csc_array(splines).dot(Z)
 
         return sp.sparse.csc_array(splines)
+
+    def _refuse_unseen_levels(self, X):
+        for term in self._terms:
+            term._refuse_unseen_levels(X)
 
     def _raw_width(self):
         return int(np.prod([t._raw_width() for t in self._terms]))
@@ -2009,7 +1773,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             # the tensor-level sum-to-zero constraint (#530): the raw
             # kron penalty conjugated into the reduced space
             P = Z.T.dot(P).dot(Z)
-        return P
+        return P * getattr(self, "variance_", 1.0)
 
     def _build_marginal_penalties(self, i):
         for j, term in enumerate(self._terms):
@@ -2034,7 +1798,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
 
         Parameters
         ----------
-        coef : array-like
+        coef : array-like of shape (n_coefs, )
             the coefficients of the term
 
         constraint_lam : float
@@ -2064,7 +1828,7 @@ class TensorTerm(SplineTerm, MetaTermMixin):
             )
         if Z is not None:
             C = Z.T.dot(C).dot(Z)
-        return C.tocsc()
+        return C.tocsc() * getattr(self, "variance_", 1.0)
 
     def _build_marginal_constraints(self, i, coef, constraint_lam, constraint_l2):
         """Builds a constraint matrix for a marginal term in the tensor term.
@@ -2342,7 +2106,7 @@ class TermList(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
+        X : array-like of shape (n_samples, m_features)
             Input dataset
 
         verbose : bool
@@ -2376,6 +2140,10 @@ class TermList(Core, MetaTermMixin):
             if term.isintercept:
                 n_intercepts += 1
         return self
+
+    def _refuse_unseen_levels(self, X):
+        for term in self._terms:
+            term._refuse_unseen_levels(X)
 
     def pop(self, i=None):
         """Remove the ith term from the term list.
@@ -2448,8 +2216,8 @@ class TermList(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
-            Input dataset with n rows
+        X : array-like of shape (n_samples, m_features)
+            Input dataset
 
         verbose : bool
             whether to show warnings
@@ -2521,11 +2289,36 @@ class TermList(Core, MetaTermMixin):
 
 # Minimal representations
 def l(feature, lam=0.6, penalties="auto", verbose=False):  # noqa: E743
-    """
+    """A linear effect of one feature.
 
-    See Also
-    --------
-    LinearTerm : for developer details
+    Parameters
+    ----------
+    feature : int
+        Index of the feature.
+
+    lam : float or iterable of floats, default=0.6
+        Strength of the penalty. Must be a positive float. Larger values
+        shrink the slope more.
+
+        It is a ridge on the slope per standard deviation of the feature: the
+        unit of the feature plays no part.
+
+        A single value is repeated for every penalty. An iterable must have
+        the length of ``penalties``.
+
+    penalties : {'auto', 'l2', None} or callable or iterable, default='auto'
+        Type of penalty to apply to the term. ``'auto'`` is L2/ridge.
+
+        An iterable applies several penalties, one per value of ``lam``.
+        Custom penalties can be passed as callables.
+
+    verbose : bool, default=False
+        Whether to show origam warnings.
+
+    Returns
+    -------
+    LinearTerm
+        The term: pass it to a model, alone or added to others.
     """
     return LinearTerm(feature=feature, lam=lam, penalties=penalties, verbose=verbose)
 
@@ -2545,11 +2338,84 @@ def s(
     edge_knots=None,
     verbose=False,
 ):
-    """
+    """A penalized B-spline smooth of one feature.
 
-    See Also
-    --------
-    SplineTerm : for developer details
+    Parameters
+    ----------
+    feature : int
+        Index of the feature.
+
+    n_splines : int, default=20
+        Number of splines. Must be non-negative.
+
+    spline_order : int, default=3
+        Order of the splines. Must be non-negative.
+
+    lam : float or iterable of floats, default=0.6
+        Strength of the smoothing penalty. Must be a positive float. Larger
+        values enforce stronger smoothing.
+
+        A single value is repeated for every penalty. An iterable must have
+        the length of ``penalties``.
+
+    lam_bounds : float or iterable of floats, default=None
+        Minimum smoothing bound, following Wood (2006) pg 177: the
+        penalty matrix H = sum(b_i * S_i) is added to the term penalty,
+        imposing a floor on the smoothing associated with each penalty.
+
+        A single value is repeated for every penalty. An iterable must have
+        the length of ``penalties``.
+
+    penalties : {'auto', 'derivative', 'l2', None} or callable or iterable, default='auto'
+        Type of smoothing penalty to apply to the term. ``'auto'`` smooths
+        the 2nd derivative for the ``'numerical'`` dtype, and is L2/ridge for
+        the ``'categorical'`` one.
+
+        An iterable applies several penalties, one per value of ``lam``.
+        Custom penalties can be passed as callables.
+
+    constraints : {None, 'convex', 'concave', 'monotonic_inc', 'monotonic_dec'} or callable or iterable, default=None
+        Type of constraint to apply to the term. An iterable applies several
+        constraints.
+
+    dtype : {'numerical', 'categorical'}, default='numerical'
+        Data type of the feature.
+
+    basis : {'ps', 'cp'}, default='ps'
+        Type of basis function to use in the term: ``'ps'`` for P-splines,
+        ``'cp'`` for cyclic P-splines, useful for building periodic functions.
+
+        By default, the minimum and the maximum of the feature give the
+        period of a cyclic term. ``edge_knots`` gives another one.
+
+    by : int, default=None
+        Feature to use as a by-variable in the term.
+
+        For example, with ``feature=2`` and ``by=0``, the term produces
+        ``x0 * f(x2)``.
+
+        Its unit plays no part: ``lam`` means what it means without ``by``.
+        When it varies little around a large mean and the model also has
+        ``s(feature)``, center it, or the two terms compete.
+
+    by_dtype : {'numeric', 'factor'}, default='numeric'
+        How the by-variable modulates the term. ``'numeric'`` multiplies
+        the basis rows by the by-column's values. ``'factor'`` fits one
+        smooth per level of the by-column (non-negative integer codes),
+        each with its own smoothing parameter and its own sum-to-zero
+        constraint over the level's rows.
+
+    edge_knots : array-like of floats of length 2, default=None
+        Minimum and maximum of the domain of the spline function; the period
+        of the function when ``basis='cp'``. None infers them from the data.
+
+    verbose : bool, default=False
+        Whether to show origam warnings.
+
+    Returns
+    -------
+    SplineTerm
+        The term: pass it to a model, alone or added to others.
     """
     return SplineTerm(
         feature=feature,
@@ -2569,11 +2435,38 @@ def s(
 
 
 def f(feature, lam=0.6, penalties="auto", coding="one-hot", verbose=False):
-    """
+    """A factor: one effect per level of a categorical feature.
 
-    See Also
-    --------
-    FactorTerm : for developer details
+    Parameters
+    ----------
+    feature : int
+        Index of the feature, which holds any numeric codes.
+
+    lam : float or iterable of floats, default=0.6
+        Strength of the penalty. Must be a positive float. Larger values
+        shrink the effects more.
+
+        A single value is repeated for every penalty. An iterable must have
+        the length of ``penalties``.
+
+    penalties : {'auto', 'l2', None} or callable or iterable, default='auto'
+        Type of penalty to apply to the term. ``'auto'`` is L2/ridge.
+
+        An iterable applies several penalties, one per value of ``lam``.
+        Custom penalties can be passed as callables.
+
+    coding : str, default='one-hot'
+        ``'one-hot'`` or ``'dummy'``. Kept for compatibility: both give the
+        same basis of ``n_levels - 1`` coefficients, and effects that average
+        zero over the training data.
+
+    verbose : bool, default=False
+        Whether to show origam warnings.
+
+    Returns
+    -------
+    FactorTerm
+        The term: pass it to a model, alone or added to others.
     """
     return FactorTerm(
         feature=feature, lam=lam, penalties=penalties, coding=coding, verbose=verbose
@@ -2581,42 +2474,81 @@ def f(feature, lam=0.6, penalties="auto", coding="one-hot", verbose=False):
 
 
 def te(*args, **kwargs):
-    """
+    """A tensor product smooth of several features: main effects and interaction.
 
-    See Also
-    --------
-    TensorTerm : for developer details
+    Parameters
+    ----------
+    *args : int or Term
+        The features to combine, or one term per feature.
+
+        ``te(0, 1)`` combines the features 0 and 1, with 10 splines each. To
+        set the options of each marginal term, prefer
+        ``te(s(0, n_splines=10), s(1, n_splines=20))``.
+
+    Other Parameters
+    ----------------
+    n_splines : int or list of integers, default=10
+        Number of splines of each marginal term, 10 by default. Here and
+        below, a single value is repeated for every marginal term, and a list
+        holds one value per marginal term.
+
+    spline_order : int or list of integers, default=3
+        Order of the splines of each marginal term, 3 by default.
+
+    lam : float or iterable of floats, default=0.6
+        Strength of the smoothing penalty of each marginal term, 0.6 by
+        default. Must be a positive float. Larger values enforce stronger
+        smoothing.
+
+        When a marginal term has several penalties, give an iterable of
+        iterables: one per marginal term, with one value per penalty.
+
+    penalties : {'auto', 'derivative', 'l2', 'periodic', None} or callable, or iterable of these, default='auto'
+        Type of smoothing penalty of each marginal term. ``'auto'`` smooths
+        the 2nd derivative for the ``'numerical'`` dtype, and is L2/ridge for
+        the ``'categorical'`` one.
+
+        Custom penalties can be passed as callables. Several penalties per
+        marginal term go in an iterable of iterables.
+
+    constraints : {None, 'convex', 'concave', 'monotonic_inc', 'monotonic_dec'} or callable, or iterable of these, default=None
+        Type of constraint of each marginal term.
+
+        Custom constraints can be passed as callables. Several constraints
+        per marginal term go in an iterable of iterables.
+
+    dtype : list of {'numerical', 'categorical'}
+        Data type of each feature.
+
+    basis : list of {'ps', 'cp'}
+        Type of basis function of each marginal term: ``'ps'`` for P-splines,
+        ``'cp'`` for cyclic P-splines, useful for building periodic functions.
+
+    edge_knots : array-like of floats of length 2, or iterable of these, default=None
+        Minimum and maximum of the domain of each marginal spline function;
+        its period when ``basis='cp'``. None infers them from the data.
+
+    by : int, default=None
+        Feature to use as a by-variable of the whole term.
+
+        For example, ``te(1, 2, by=0)`` produces ``x0 * te(x1, x2)``. To apply
+        a by-variable to one marginal term, give it to this term:
+        ``te(s(0, by=2), s(1, by=3))``.
+
+    feature : list of Terms or list of integers, default=None
+        Another way to give ``*args``, but not both, easier to align with
+        lists of options: ``te(feature=(0, 1), n_splines=(10, 20))``.
+
+    Returns
+    -------
+    TensorTerm
+        The term: pass it to a model, alone or added to others.
     """
     return TensorTerm(*args, **kwargs)
 
 
 class TiTerm(TensorTerm):
-    """Pure tensor-product interaction: the tensor of the marginal
-    penalty RANGE spaces (mgcv's ``ti``).
-
-    For use alongside explicit main effects::
-
-        LinearGAM(s(0) + s(1) + ti(0, 1))
-
-    The ti's column space is the tensor product of the marginal
-    penalties' ranges: the main-effect directions (in particular the
-    constant) are annihilated, so the interaction cannot compete with
-    the main-effect terms for identifiability. The penalty is the te
-    penalty conjugated into that subspace - positive definite there,
-    so no sum-to-zero constraint is applied. The coefficient count is
-    the rank product of the marginal penalties (e.g. (k-2)**2 for two
-    default cubic k-spline marginals).
-
-    Caveats: sign constraints are not supported (they act on the raw
-    kron coefficients, which the range projection does not preserve);
-    the projector is (prod k_i) x (prod r_i) - practical for a handful
-    of marginals with modest k. Marginal penalties must have a
-    non-trivial range (a zero penalty has nothing to project onto).
-
-    See Also
-    --------
-    TensorTerm : for developer details
-    """
+    """The term that `ti` builds, where it is described."""
 
     _name = "ti_term"
     _minimal_name = "ti"
@@ -2706,28 +2638,45 @@ class TiTerm(TensorTerm):
         K = self._kron_range_Q()
         return sp.sparse.csc_array(K.T.dot(P).dot(K))
 
+    def build_constraints(self, coef, constraint_lam, constraint_l2):
+        """Nothing: compile() refuses a constraint on a ti() term.
+
+        The model still asks for this matrix when another term has one.
+        """
+        return sp.sparse.csc_array((self.n_coefs, self.n_coefs))
+
 
 def ti(*args, **kwargs):
-    """
+    """Pure tensor-product interaction: the tensor of the marginal
+    penalty RANGE spaces (mgcv's ``ti``).
 
-    See Also
-    --------
-    TiTerm : for developer details
+    For use alongside explicit main effects, as in
+    ``LinearGAM(s(0) + s(1) + ti(0, 1))``. It takes the options of `te`.
+
+    The ti's column space is the tensor product of the marginal
+    penalties' ranges: the main-effect directions (in particular the
+    constant) are annihilated, so the interaction cannot compete with
+    the main-effect terms for identifiability. The penalty is the te
+    penalty conjugated into that subspace - positive definite there,
+    so no sum-to-zero constraint is applied. The coefficient count is
+    the rank product of the marginal penalties (e.g. (k-2)**2 for two
+    default cubic k-spline marginals).
+
+    Caveats: sign constraints are not supported (they act on the raw
+    kron coefficients, which the range projection does not preserve);
+    the projector is (prod k_i) x (prod r_i) - practical for a handful
+    of marginals with modest k. Marginal penalties must have a
+    non-trivial range (a zero penalty has nothing to project onto).
+
+    Returns
+    -------
+    TiTerm
+        The term: pass it to a model, alone or added to others.
     """
     return TiTerm(*args, **kwargs)
 
 
 intercept = Intercept()
-
-# copy docs
-for _minimal, _class in zip(
-    [l, s, f, te, ti], [LinearTerm, SplineTerm, FactorTerm, TensorTerm, TiTerm]
-):
-    _minimal.__doc__ = _class.__doc__ + _minimal.__doc__
-
-del _class
-del _minimal
-
 
 TERMS = {
     "term": Term,

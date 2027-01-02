@@ -31,21 +31,9 @@ def derivative(n, coef, derivative=2, periodic=False):
     if n == 1:
         # no derivative for constant functions
         return sp.sparse.csc_array([[0.0]])
-    D = sparse_diff(
-        sp.sparse.identity(n + 2 * derivative * periodic).tocsc(), n=derivative
-    ).tolil()
-
-    if periodic:
-        # wrap penalty
-        cols = D[:, :derivative]
-        D[:, -2 * derivative : -derivative] += cols * (-1) ** derivative
-
-        # do symmetric operation on lower half of matrix
-        n_rows = int((n + 2 * derivative) / 2)
-        D[-n_rows:] = D[:n_rows][::-1, ::-1]
-
-        # keep only the center of the augmented matrix
-        D = D[derivative:-derivative, derivative:-derivative]
+    # around the circle, the first coefficients follow the last ones
+    columns = np.arange(n + derivative * periodic) % n
+    D = sparse_diff(sp.sparse.identity(n).tocsc()[:, columns], n=derivative)
     return D.dot(D.T).tocsc()
 
 

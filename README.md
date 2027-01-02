@@ -1,227 +1,147 @@
 # origam
 
-<a href="https://github.com/DataExMachina/origam"><img src="docs/assets/logo.svg" width="250" align="right" /></a>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/logo-dark.svg">
+  <img src="docs/assets/logo.svg" alt="" width="200" align="right">
+</picture>
 
-**Generalized Additive Models in Python.**
+**Generalized Additive Models in Python: the flexibility of machine learning
+with the interpretability of a straight line.**
 
-A modern Python implementation of Generalized Additive Models, focused on
-interpretability, statistical rigor and computational efficiency — flexible
-non-linear modeling for regression, classification, and statistical
-analysis.
+A Generalized Additive Model (GAM) learns one smooth curve per feature and
+adds them up. It bends where the data bend, and you can still read, plot and
+explain what each feature does.
 
 [Documentation](https://dataexmachina.github.io/origam/) ·
-[Examples](examples/) · [Contributing](CONTRIBUTING.md) ·
+[Quick start](https://dataexmachina.github.io/origam/notebooks/quick_start/) ·
+[Examples](https://dataexmachina.github.io/origam/examples/) ·
 [Changelog](CHANGELOG.md)
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE) [![github-actions](https://img.shields.io/github/actions/workflow/status/DataExMachina/origam/ci.yml?logo=github)](https://github.com/DataExMachina/origam/actions/workflows/ci.yml)
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/linear_vs_gam-dark.png">
+  <img src="docs/figures/linear_vs_gam.png" alt="A straight line misses a curved effect, with an R² of 0.25; a GAM follows it, with an R² of 0.97">
+</picture>
 
-## What is a Generalized Additive Model?
+*The same data, two models. The straight line explains a quarter of the
+variation; the GAM finds the true effect.*
 
-A Generalized Additive Model (GAM) is a statistical model that captures
-potentially non-linear relationships between input features and an outcome,
-while remaining interpretable.
+## Install
 
-Unlike traditional linear models, GAMs don't assume that each feature has a
-linear effect. Instead, they learn smooth functions for individual features:
-
-$$g(\mathbb{E}[Y \mid X]) = \beta_0 + f_1(X_1) + f_2(X_2) + \dots + f_p(X_p)$$
-
-Where:
-
-- $Y$ is the target variable.
-- $X_1, \dots, X_p$ are the input features.
-- $g$ is a link function relating the expected outcome to the predictors.
-- $f_i$ are smooth functions describing the effect of each feature.
-
-These functions are typically represented using penalized splines, allowing
-the model to automatically capture non-linear relationships without
-requiring manual feature transformations.
-
-### How does it work?
-
-Each feature contributes to the model through its own learned smooth
-function. These contributions are then added together to produce the model
-prediction.
-
-```mermaid
-flowchart TD
-    A["Input features"] --> B["Smooth function f₁(x₁)"]
-    A --> C["Smooth function f₂(x₂)"]
-    A --> D["Smooth function f₃(x₃)"]
-    B --> E["Additive predictor"]
-    C --> E
-    D --> E
-    E --> F["Link function"]
-    F --> G["Prediction"]
-```
-
-### Why use GAMs?
-
-- **Model non-linearity:** capture complex relationships without manually
-  engineering transformations.
-- **Stay interpretable:** understand how individual features influence
-  predictions through their estimated effects.
-- **Control complexity:** smoothing penalties help prevent overfitting.
-- **Statistical flexibility:** support different response distributions and
-  link functions.
-- **Balance performance and transparency:** offer a practical middle ground
-  between simple linear models and complex black-box models.
-
-GAMs are particularly useful when predictive performance matters, but
-understanding why a model makes a prediction is equally important.
-
-## Why origam?
-
-Key capabilities include:
-
-- **Multiple model families:** Gaussian, logistic and Poisson models.
-- **Smooth terms:** model non-linear relationships using penalized
-  B-splines.
-- **Factor terms:** handle categorical predictors.
-- **Tensor interactions:** model interactions between multiple features
-  with `te()` and `ti()`.
-- **Offsets:** support standard GLM offset terms.
-- **Statistical inference:** model statistics, confidence intervals and
-  smoothing parameter estimation.
-- **Scikit-learn compatibility:** integrate with `clone()`, `GridSearchCV`
-  and sklearn workflows.
-- **Efficient computation:** optimized numerical routines for fitting,
-  prediction and statistical calculations.
-
-## Quick start
-
-Install origam from the repository (it is not published to PyPI):
+origam is not on PyPI; install it from the repository:
 
 ```bash
 pip install git+https://github.com/DataExMachina/origam.git
 ```
 
-Fit your first GAM:
+It needs Linux (x86_64 or arm64), Python 3.11–3.15, NumPy ≥ 1.24 and
+SciPy ≥ 1.15. The installation compiles the C kernels; without a compiler,
+origam runs its NumPy kernels, which are slower.
+
+## Fit a first model
 
 ```python
 import numpy as np
 from origam import LinearGAM, s
 
-# Generate sample data
 rng = np.random.default_rng(0)
 X = np.linspace(0, 5, 100).reshape(-1, 1)
 y = np.sin(X[:, 0]) + rng.normal(scale=0.2, size=100)
 
-# Fit a Generalized Additive Model
-gam = LinearGAM(s(0, n_splines=20)).fit(X, y)
-
-# Make predictions
+gam = LinearGAM(s(0, n_splines=20)).fit(X, y)  # one smooth term
 X_new = np.linspace(0, 5, 200).reshape(-1, 1)
 y_pred = gam.predict(X_new)
+band = gam.confidence_intervals(X_new, width=0.95)
 ```
 
-![Basic GAM regression — the data and the learned smooth](docs/figures/basic_gam_fit.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/basic_gam_fit-dark.png">
+  <img src="docs/figures/basic_gam_fit.png" alt="The data, the true sine, and the GAM fit with its 95% band">
+</picture>
 
-The model automatically learns a smooth non-linear relationship between the
-input feature and the target: with no hint about the sine's shape, the fit
-recovered it. That curve is the estimated $f_1(X_1)$ of the model equation
-above. The figure is generated by
-[`examples/basic_gam_regression.py`](examples/basic_gam_regression.py) — see
-it for the complete walk-through.
+With no hint about the sine, the fit finds its shape, and says how sure it is.
+
+## How it works
+
+Each feature goes through its own curve. The curves are added up, and the
+inverse of the link function turns the sum into a prediction. Here, a model of
+the wage:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/gam-additive-dark.svg">
+  <img src="docs/figures/gam-additive.excalidraw.svg" alt="A GAM of the wage: a base level, plus a slow rise for the year, a hump for the age and steps for the education; the pieces are added up, then the inverse link gives the prediction">
+</picture>
+
+Because the pieces stay separate, you can plot any of them and read how the
+model uses that feature. [Why GAMs?](https://dataexmachina.github.io/origam/why-gams/)
+makes the full case, equation included, and says when to reach for something
+else.
+
+## What is in origam
+
+- **Model families** for measurements, yes/no events, counts, skewed amounts,
+  excess zeros, quantiles and heavy tails.
+- **Terms**: penalized B-spline smooths `s()`, linear `l()` and factor `f()`
+  terms, tensor interactions `te()` and `ti()`, offsets, and `by=` smooths.
+- **Shape constraints**: monotonic, concave and convex effects when the
+  science demands them.
+- **Inference**: confidence and prediction intervals, model statistics, and
+  smoothing parameters estimated from the data.
+- **scikit-learn**: works with `clone()`, `GridSearchCV` and pipelines.
+- **Speed**: C kernels, [measured against pyGAM](#performance).
+
+[Usage](https://dataexmachina.github.io/origam/usage/) lists them all.
 
 ## Examples
 
-Three worked examples, each a runnable script in [`examples/`](examples/):
+Three worked examples on real data, each a runnable script in
+[`examples/`](examples/) and a chapter of the
+[documentation](https://dataexmachina.github.io/origam/examples/):
 
-| Example           | Model        | Data                                       | What it shows                                              |
-| ----------------- | ------------ | ------------------------------------------ | ---------------------------------------------------------- |
-| Wage regression   | `LinearGAM`  | ISLR `Wage` (2003–2009 survey)             | smooth terms for `year` and `age`, factor term `education` |
-| Credit default    | `LogisticGAM`| ISLR `Default` (10,000 records, 333 defaults) | default probability from `student`, `balance`, `income` |
-| Chicago mortality | `PoissonGAM` | NMMAPS Chicago (via R `gamair`)            | daily deaths as smooths of time, temperature, PM10, ozone  |
+| Example           | Model         | Data                           | What it shows                                   |
+| ----------------- | ------------- | ------------------------------ | ----------------------------------------------- |
+| Wage regression   | `LinearGAM`   | ISLR `Wage`, 3,000 workers     | year, age and education, compared on one scale  |
+| Credit default    | `LogisticGAM` | ISLR `Default`, 10,000 clients | students default less often at the same balance |
+| Chicago mortality | `PoissonGAM`  | NMMAPS Chicago, 4,863 days     | daily deaths against temperature and pollution  |
 
-<details>
-<summary><strong>The figures — partial dependence and fit quality</strong></summary>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/default_risk-dark.png">
+  <img src="docs/figures/default_risk.png" alt="Probability of default against the credit card balance, for students and for the others">
+</picture>
 
-### Wage regression
-
-Model the relationship between age, year and wages using smooth terms and
-categorical predictors ([`examples/wage_gam.py`](examples/wage_gam.py)).
-
-![Wage partial dependence](docs/figures/wage_pdep.png)
-
-Workers binned into deciles of predicted wage — the bin-average observed
-wage tracks the prediction, with the top decile slightly under-predicted:
-
-![Wage observed vs predicted by decile](docs/figures/wage_fit.png)
-
-### Credit default prediction
-
-Use a `LogisticGAM` to model default probabilities and understand the
-contribution of individual features, with partial dependence in probability
-units ([`examples/default_gam.py`](examples/default_gam.py)).
-
-![Default probability partial dependence](docs/figures/default_pdep.png)
-
-Kernel density of the predicted probability by class — non-defaulters
-concentrate at 0, defaulters spread across the range:
-
-![Default estimated probability density by class](docs/figures/default_fit.png)
-
-### Chicago pollution and mortality
-
-Use a `PoissonGAM` to model daily mortality as a function of time,
-temperature, PM10 and ozone concentrations — the classic NMMAPS data
-([`examples/chicago_gam.py`](examples/chicago_gam.py)).
-
-![Chicago partial dependence](docs/figures/chicago_pdep.png)
-
-Observed and fitted daily deaths over time — the fit tracks the seasonal
-wave; the most extreme days stand above it:
-
-![Chicago daily deaths, observed and fitted](docs/figures/chicago_fit.png)
-
-All examples can be regenerated with:
-
-```bash
-python examples/<name>.py
-```
-
-See the [documentation](https://dataexmachina.github.io/origam/) for
-rendered examples and additional explanations.
-
-</details>
+*From the credit example: two predicted curves with their 95% bands, and the
+default rates observed in the data. Students default more often overall, but
+less often at the same balance.*
 
 ## Performance
 
-origam includes a redesigned numerical implementation, with a focus on both
-statistical correctness and computational efficiency. Benchmarks against
-pyGAM 0.12.0, measured 2026-12-25 (Python 3.13.7, NumPy 2.5.5, SciPy
-1.16.3), show substantial improvements on the tested workloads.
+The `fit` operation, timed on the same data and the same machine for origam
+and `pygam==0.12.0`:
 
-| Scenario            |   pyGAM |  origam | Improvement |
-| ------------------- | ------: | ------: | ----------: |
-| Fit, n=10⁴          | 0.097 s | 0.018 s | 5.4× faster |
-| Fit, n=10⁵          |  1.14 s | 0.049 s |  23× faster |
-| GridSearch, n=10⁵   |  7.58 s |  0.31 s |  24× faster |
-| Prediction, n=10⁵   |  0.23 s | 0.008 s |  29× faster |
-| Fit Poisson, n=10⁵  |  3.95 s |  0.18 s |  22× faster |
-| Fit Logistic, n=10⁵ |  2.68 s |  0.15 s |  18× faster |
+<!-- performance:start -->
+origam at `61ae752` against pyGAM 0.12.0, measured on 2027-01-02 on 5 GitHub
+runners. Each value is pyGAM divided by origam: above 1×, origam is faster, or
+needs less memory. It is the median of the runners, with their range in
+parentheses when they differ.
 
-Memory usage is also substantially reduced, with approximately 20× lower
-peak memory on large fitting workloads.
+| Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
+| --- | --- | --- | --- | --- | --- |
+| Linear | 10k | 5.5× (4.8–⁠6.8) | 7.2× (6–⁠8.9) | 9.9× | 13× |
+| Linear | 100k | 14× (14–⁠18) | 37× (33–⁠41) | 20× | 20× |
+| Poisson | 100k | 10× (9.9–⁠14) | 38× (34–⁠44) | 19× | 19× |
+| Logistic | 100k | 9.6× (9.1–⁠13) | 31× (27–⁠36) | 18× | 18× |
+<!-- performance:end -->
+
+origam has two interchangeable sets of kernels, and both are measured:
+**origam-C**, compiled at the installation, and **origam-NumPy**, the
+pure-NumPy twins that take over without a compiler. The
+[benchmark report](docs/benchmarks.md) has the method, and the same table for
+`gridsearch`, `predict` and `confidence_intervals`.
 
 Results depend on dataset size, model configuration, hardware and numerical
-libraries. These figures should therefore be interpreted as measurements of
-specific workloads, not universal performance guarantees.
-
-Detailed methodology and additional measurements are in the benchmarks
-section at the bottom of this page.
-
-## Documentation
-
-The [documentation site](https://dataexmachina.github.io/origam/) includes:
-
-- Getting started guide
-- Model and term reference
-- Tutorials and examples
-- API reference
+libraries: these figures are measurements of specific workloads, not
+universal performance guarantees.
 
 ## Contributing
 
@@ -233,7 +153,18 @@ instructions and contribution guidelines.
 ---
 
 <details>
-<summary><strong>Project history, comparison with pyGAM, benchmarks and references</strong></summary>
+<summary><strong>Project history, kernels, acknowledgments and references</strong></summary>
+
+## Wheels and kernels
+
+Linux (x86_64, arm64) is the only supported platform: nothing is built or
+tested elsewhere. Its binary wheels carry the C kernels and are attached
+to GitHub releases when one is published. An install from source compiles
+them too. To see which kernels you are running:
+
+```
+python -c "from origam import _design as d; print('C kernels' if d._kernels is not None else 'NumPy kernels')"
+```
 
 ## Project history
 
@@ -248,8 +179,6 @@ its numerical solver, statistical methods and API.
 The goal was to address correctness and stability issues while providing a
 more efficient implementation.
 
-## origam vs pyGAM
-
 origam 1.0.0 introduces several changes compared with pyGAM 0.12.0:
 
 | Area                    | Improvements                                                                  |
@@ -260,60 +189,6 @@ origam 1.0.0 introduces several changes compared with pyGAM 0.12.0:
 | Scikit-learn            | Fixed configuration preservation with `clone()` and `GridSearchCV`.           |
 | Offsets                 | Added standard GLM offset support for fitting and prediction.                 |
 | Serialization           | Introduced version-stamped NPZ archives instead of pickle-based persistence.  |
-
-### Detailed benchmarks
-
-Benchmarks measured on macOS on 2026-12-25, Python 3.13.7, NumPy 2.5.5 and
-SciPy 1.16.3, using 8 features and 20 splines per feature (best-of-3 wall
-time, tracemalloc peak):
-
-| Scenario                    | pyGAM 0.12.0 | origam 1.0.0 | Speedup |
-| --------------------------- | -----------: | -----------: | ------: |
-| Fit, n=10⁴                  |      0.097 s |      0.018 s |    5.4× |
-| GridSearch, n=10⁴           |       0.70 s |       0.12 s |    5.8× |
-| Confidence intervals, n=10⁴ |      0.036 s |      0.003 s |     12× |
-| Fit, n=10⁵                  |       1.14 s |      0.049 s |     23× |
-| GridSearch, n=10⁵           |       7.58 s |       0.31 s |     24× |
-| Confidence intervals, n=10⁵ |       0.57 s |      0.023 s |     25× |
-| Predict, n=10⁵              |       0.23 s |      0.008 s |     29× |
-| Fit Poisson, n=10⁵          |       3.95 s |       0.18 s |     22× |
-| GridSearch Poisson, n=10⁵   |      11.28 s |       0.58 s |     19× |
-| Fit Logistic, n=10⁵         |       2.68 s |       0.15 s |     18× |
-| GridSearch Logistic, n=10⁵  |      11.06 s |       0.68 s |     16× |
-
-Peak memory on the n=10⁵ fits: 49–56 MB for origam versus 988–995 MB for
-pyGAM — approximately 20× lower peak memory on large fitting workloads.
-
-Results depend on dataset size, model configuration, hardware and numerical
-libraries. These figures should therefore be interpreted as measurements of
-specific workloads, not universal performance guarantees.
-
-Reproduce the origam benchmarks with `benchmarks/bench.py`. The pyGAM
-comparison uses the equivalent scenarios in a separate environment with
-`pygam==0.12.0` and `OPENBLAS_NUM_THREADS=1`.
-
-The implementation uses optimized B-spline evaluation, a dedicated design
-matrix representation and more efficient statistical calculations. Results
-are validated against equivalence tests and differential comparisons.
-
-### Benchmark tracking (CI)
-
-Every merge to `main` measures the same scenarios against
-`pygam==0.12.0` on the ubuntu runners and appends one row per scenario
-and operation to [docs/benchmarks.csv](docs/benchmarks.csv) (best of 3,
-`OPENBLAS_NUM_THREADS=1`). The table below fills at the first merge
-after the tracking workflow lands; runner ratios compare merges with
-each other, not with the macOS/Accelerate table above.
-
-<!-- benchmarks:start -->
-Mean pyGAM/origam ratio per operation, measured on the ubuntu
-runners at every merge to `main` (`docs/benchmarks.csv`, best of
-3, `OPENBLAS_NUM_THREADS=1`): runner ratios compare merges with
-each other, not with the macOS/Accelerate table above.
-
-| merge | fit | gridsearch | predict | confidence_intervals |
-|---|---|---|---|---|
-<!-- benchmarks:end -->
 
 ## Acknowledgments
 

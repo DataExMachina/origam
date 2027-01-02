@@ -10,6 +10,8 @@ The motivating property: outliers are downweighted, so the t fit
 tracks the uncontaminated truth where the Gaussian fit is pulled.
 """
 
+import warnings
+
 import numpy as np
 from scipy import stats as st
 
@@ -67,6 +69,26 @@ def test_tdist_degenerate_constant_y():
     gam = TGAM(s(0, n_splines=8, lam=1.0)).fit(X, np.full(60, 2.0))
     assert np.isfinite(gam.statistics_["scale"])
     assert np.all(np.isfinite(gam.predict(X)))
+
+
+def test_tdist_scale_does_not_depend_on_the_unit_of_y():
+    """The scale is iterated until it settles, relative to itself: with y
+    around 1e-6, the loop stopped at once and the scale was 7% too large."""
+    X, y, _, _ = _contaminated_fixture()
+    gam, scaled = TGAM(s(0)).fit(X, y), TGAM(s(0)).fit(X, y * 1e-9)
+    np.testing.assert_allclose(
+        scaled.statistics_["scale"] / 1e-9, gam.statistics_["scale"], rtol=1e-6
+    )
+
+
+def test_tgam_scale_alternation_converges():
+    """10 passes left the scale wobbling: the warning fired on almost every
+    fit, for an error that stays. At 50 the alternation settles and the
+    warning only fires on a real non-convergence."""
+    X, y, _, _ = _contaminated_fixture()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        TGAM(s(0)).fit(X, y)
 
 
 def test_tdist_gaussian_limit():

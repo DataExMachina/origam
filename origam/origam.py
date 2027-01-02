@@ -1,7 +1,8 @@
-"""pyGAM Model Clases"""
+"""origam model classes"""
 
 import html
 import importlib.metadata
+import io
 import json
 import numbers
 import warnings
@@ -102,9 +103,9 @@ from origam.utils import (
 EPS = np.finfo(np.float64).eps  # machine epsilon
 
 _P_VALUE_CAVEAT = (
-    "WARNING: p-values calculated in this manner behave correctly for un-penalized models or models with\n"  # noqa: E501
-    "         known smoothing parameters, but when smoothing parameters have been estimated, the p-values\n"  # noqa: E501
-    "         are typically lower than they should be, meaning that the tests reject the null too readily."
+    "WARNING: p-values behave correctly for un-penalized models or models with known\n"
+    "         smoothing parameters. Once these have been estimated, the p-values are\n"
+    "         typically too low: the tests reject the null too readily."
 )
 
 
@@ -125,7 +126,7 @@ def _collect_knots(terms):
     """Collect per-term compiled edge knots and data-derived n_splines,
     recursively.
 
-    n_splines is data-derived for factor terms (the level count) and
+    n_splines and the levels are data-derived for factor terms and
     must be restored for the coefficient layout to match the saved
     coefficients.
     """
@@ -136,12 +137,14 @@ def _collect_knots(terms):
         else:
             knots = getattr(term, "edge_knots_", None)
             n_splines = getattr(term, "n_splines", None)
+            levels = getattr(term, "levels_", None)
             state.append(
                 {
                     "edge_knots": (
                         None if knots is None else np.asarray(knots).tolist()
                     ),
                     "n_splines": None if n_splines is None else int(n_splines),
+                    "levels": None if levels is None else levels.tolist(),
                 }
             )
     return state
@@ -288,6 +291,8 @@ def _restore_knots(terms, state):
                 term.edge_knots_ = np.asarray(knots["edge_knots"])
             if knots.get("n_splines") is not None:
                 term.n_splines = int(knots["n_splines"])
+            if knots.get("levels") is not None:
+                term.levels_ = np.asarray(knots["levels"], dtype=float)
         elif knots is not None:
             term.edge_knots_ = np.asarray(knots)
 
@@ -379,12 +384,9 @@ class GAM(Core, MetaTermMixin):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -407,7 +409,7 @@ class GAM(Core, MetaTermMixin):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -427,16 +429,13 @@ class GAM(Core, MetaTermMixin):
 
     References
     ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
+    - Simon N. Wood (2006). Generalized Additive Models: an introduction
+      with R.
+    - Hastie, Tibshirani & Friedman. The Elements of Statistical Learning.
+      <http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf>
+    - Paul Eilers, Brian Marx & Maria Durbán (2015). Twenty years of
+      P-splines.
+      <https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content>
     """
 
     def __init__(
@@ -831,6 +830,7 @@ class GAM(Core, MetaTermMixin):
             features=self.feature,
             verbose=self.verbose,
         )
+        self.terms._refuse_unseen_levels(X)
 
         lp = self._term_design(X).dot(self.coef_)
         if offset is not None:
@@ -873,7 +873,7 @@ class GAM(Core, MetaTermMixin):
         Parameters
         ----------
         X : array-like of shape (n_samples, m_features)
-          containing the input dataset
+            containing the input dataset
 
         Returns
         -------
@@ -910,13 +910,28 @@ class GAM(Core, MetaTermMixin):
             features=self.feature,
             verbose=self.verbose,
         )
+        self.terms._refuse_unseen_levels(X)
 
         return self.terms.build_columns(X, term=term)
 
     def _term_design(self, X, term=-1):
-        """The design of the model, or of one term, evaluated on the fly."""
-        terms = self.terms if term == -1 else [self.terms[term]]
-        return Design(terms, X, store=False)
+        """The design of the model, or of one term, evaluated on the fly.
+
+        Only the basis values depend on X. The rest costs far more than the
+        values of a few rows: it is kept as long as the coefficients.
+        """
+        if self.__dict__.get("_designs_", (None,))[0] is not self.coef_:
+            self._designs_ = (self.coef_, {})
+        designs = self._designs_[1]
+        if term not in designs:
+            terms = self.terms if term == -1 else [self.terms[term]]
+            # copies: set_params may change a term before the next fit
+            designs[term] = Design(deepcopy(list(terms)), X[:0], store=False)
+        return designs[term].on(X)
+
+    def __getstate__(self):
+        # _designs_ is rebuilt by the first prediction
+        return {k: v for k, v in self.__dict__.items() if k != "_designs_"}
 
     def _design(self, X, chunk_size=None):
         """The structured model matrix of X (origam/_design.py).
@@ -967,6 +982,37 @@ class GAM(Core, MetaTermMixin):
                 A += constraint_l2 * diag
 
         raise NotPositiveDefiniteError("Matrix is not positive \ndefinite.")
+
+    def _ridge(self):
+        """What the ridge on the normal equations weighs on each coefficient.
+
+        It is in the units of the features, like the penalties. Next to a term
+        that has a unit, the intercept hardly counts: it is the value at zero,
+        as large as the slope times the mean, and a ridge on it drags the slope
+        of a timestamp to zero.
+        """
+        units = [getattr(t, "variance_", 1.0) for t in self.terms]
+        if any(unit != 1.0 for unit in units):
+            units = [
+                EPS if t.isintercept else unit
+                for t, unit in zip(self.terms, units, strict=True)
+            ]
+        return np.repeat(units, [t.n_coefs for t in self.terms])
+
+    def _loads(self, coef, load):
+        """The part of the penalty that only keeps the solve regular.
+
+        The ridge, `load` on the coefficients of a term whose constraint is
+        active at `coef`, and what _cholesky() had to add to it. None of them
+        says anything about the curve, unlike the penalties and constraints.
+        """
+        ridge = self._ridge() * np.sqrt(EPS) + (self._constraint_l2 - load)
+        loads = sp.sparse.diags(ridge).tocsc()
+        if self.terms.hasconstraint:
+            # next to a vanishing weight on the constraints, their load is left
+            tiny = np.finfo(float).tiny
+            loads = loads + self.terms.build_constraints(coef, tiny, load)
+        return loads
 
     def _P(self):
         """
@@ -1037,21 +1083,21 @@ class GAM(Core, MetaTermMixin):
         Parameters
         ----------
         X : array-like of shape (n_samples, m_features)
-          containing the input features
+            containing the input features
         y : array-like of shape (n_samples,)
-          containing the target values
+            containing the target values
         weights : array-like of shape (n_samples,), optional
-          containing sample weights
+            containing sample weights
         max_iter : int
-          maximum number of outer FS iterations
+            maximum number of outer FS iterations
         rtol : float
-          relative lambda change below which the loop declares
-          convergence
+            relative lambda change below which the loop declares
+            convergence
         max_lam : float
-          upper limit applied to the update (Wood & Fasiolo 2017:
-          a pre-defined upper limit when the wiggliness is ~ 0)
+            upper limit applied to the update (Wood & Fasiolo 2017:
+            a pre-defined upper limit when the wiggliness is ~ 0)
         min_lam : float
-          lower limit keeping lambda positive
+            lower limit keeping lambda positive
 
         Returns
         -------
@@ -1099,6 +1145,8 @@ class GAM(Core, MetaTermMixin):
         else:
             w = np.asarray(weights, dtype=float).ravel()
         N = design.gram(w)[0]
+        # what a flat term is compared to, in the unit of y
+        spread = np.cov(np.asarray(y, dtype=float).ravel(), aweights=w, ddof=0)
         self.fs_n_iter_ = 0
         for _ in range(max_iter):
             self.fs_n_iter_ += 1
@@ -1133,7 +1181,7 @@ class GAM(Core, MetaTermMixin):
                     continue
                 block = slice(offsets[j], offsets[j + 1])
                 betaSb = float(coef[block] @ (S_j @ coef[block]))
-                if betaSb <= 1e-12 * max(1.0, phi * rank_j):
+                if betaSb <= 1e-12 * max(spread, phi * rank_j):
                     updates.append((j, [max_lam]))
                     continue
                 tr_AinvS = float(np.sum(Ainv[block, block] * S_j))
@@ -1322,7 +1370,9 @@ class GAM(Core, MetaTermMixin):
 
         # solve the linear problem
         N, rhs = modelmat.gram(np.ones(len(y)), y_)
-        return np.linalg.solve(load_diagonal(N), rhs)
+        N = load_diagonal(N)
+        coef = solve_normal_equations(N, rhs)
+        return np.linalg.solve(N, rhs) if coef is None else coef
 
     def _legacy_coef(self, E, W, mm, z, mask, m, n):
         """Legacy dense QR+SVD coefficient draw - the fallback rung's
@@ -1337,8 +1387,10 @@ class GAM(Core, MetaTermMixin):
         # need to recompute the number of singular values
         min_n_m = np.min([m, n, mask.sum()])
 
-        # SVD
-        U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
+        # SVD of unit columns: the cutoff must not depend on the features' units
+        stacked = np.vstack([R, E])
+        units = np.linalg.norm(stacked, axis=0)
+        U, d, Vt = np.linalg.svd(stacked / units, full_matrices=False)
         # invert, zeroing near-singular values (mgcv-style cutoff, #25)
         d_inv = _mask_small_singular_values(d)
 
@@ -1348,7 +1400,7 @@ class GAM(Core, MetaTermMixin):
 
         # update coefficients: coef = (V d^-1) U1' (Q' z), applied
         # on the fly (#575)
-        A1 = Vt_c.T * d_inv_c
+        A1 = Vt_c.T * d_inv_c / units[:, None]
         pseudo_data = W.dot(z)  # the legacy path consumes W z
         return A1.dot(U1.T.dot(Q.T.dot(pseudo_data))).flatten()
 
@@ -1375,7 +1427,7 @@ class GAM(Core, MetaTermMixin):
 
         Returns
         -------
-        edof_per_coef, cov_base, confound_bases
+        edof_per_coef, cov_base, wald_base, confound_bases
         """
         WB = W.dot(mm)  # sparse nxm
         # One QR on the full weighted design, densified once. The
@@ -1414,7 +1466,7 @@ class GAM(Core, MetaTermMixin):
 
         Returns
         -------
-        edof_per_coef, cov_base, confound_bases
+        edof_per_coef, cov_base, wald_base, confound_bases
         """
         R = None
         n_rows = 0
@@ -1428,22 +1480,52 @@ class GAM(Core, MetaTermMixin):
             raise ValueError("design matrix has no rows after masking")
         return self._stats_from_R(R, n_rows, m, E)
 
-    def _stats_from_R(self, R, n_rows, m, E):
-        """SVD tail of `_stats_from_blocks`: R'R is the weighted Gram matrix."""
+    def _stats_from_R(self, R, n_rows, m, E, loads=None):
+        """SVD tail of `_stats_from_blocks`: R'R is the weighted Gram matrix.
+
+        `loads` is the part of E'E that is there for the solver only.
+        """
         if not np.isfinite(R).all():
             raise ValueError("QR decomposition produced NaN or Inf. Check X data.")
         n_effective = int(min(m, n_rows))
 
         # SVD
-        U, d, Vt = np.linalg.svd(np.vstack([R, E]), full_matrices=False)
+        stacked = np.vstack([R, E])
+        U, d, Vt = np.linalg.svd(stacked, full_matrices=False)
+        edof_per_coef = _edof_per_coef_from_svd(U[:n_effective, :], Vt.T)
         # invert, zeroing near-singular values (mgcv-style cutoff, #25)
         d_inv = _mask_small_singular_values(d)
+        units = np.ones(m)
+        if not d_inv.all():
+            # the unit of a feature (bytes, a timestamp) widens the spectrum
+            # without making anything singular: judge again on unit columns
+            units = np.linalg.norm(stacked, axis=0)
+            U, d, Vt = np.linalg.svd(stacked / units, full_matrices=False)
+            d_inv = _mask_small_singular_values(d)
 
         U1 = U[:n_effective, :n_effective]
-        A1 = Vt[:n_effective].T * d_inv[:n_effective]
-        edof_per_coef = _edof_per_coef_from_svd(U[:n_effective, :], Vt.T)
-        cov_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
-        return edof_per_coef, cov_base, self._term_confound_bases(R)
+        A1 = Vt[:n_effective].T * d_inv[:n_effective] / units[:, None]
+        # two covariances from the same masked pseudo-inverse:
+        # - the Bayesian posterior variance of the coefficients, as mgcv
+        #   (Wood 2006 section 4.8): the intervals, the se and sample()
+        #   come from it. The frequentist sandwich (the extra U1'U1
+        #   data-precision factor) leaves out the smoothing bias and
+        #   undercovers at nominal 95% wherever the penalty bites.
+        # - the frequentist sandwich, kept for the coefficient Wald tests:
+        #   mgcv's p-values (Wood 2013) agree with it at the matched edof.
+        cov_base = A1.dot(A1.T)
+        wald_base = A1.dot(U1.T.dot(U1)).dot(A1.T)
+        # A load is not a belief. In a direction that nothing else holds (the
+        # level of a constrained spline against the intercept, the straight
+        # line that s(0) and te(0, 1) can both draw), the posterior variance
+        # would be 1 / load, thousands of times that of the fit, and all of it
+        # would go to the intervals of the terms. Such a direction is held
+        # fixed, as the sandwich does; it cancels out in a prediction.
+        if loads is not None and loads.multiply(cov_base).sum() > 0.5:
+            share, Q = np.linalg.eigh(A1.T.dot(loads.dot(A1)))
+            A1 = A1.dot(Q[:, share < 0.5])
+            cov_base = A1.dot(A1.T)
+        return edof_per_coef, cov_base, wald_base, self._term_confound_bases(R)
 
     def _term_confound_bases(self, R):
         """Per-term identifiability confound bases (#163).
@@ -1455,18 +1537,16 @@ class GAM(Core, MetaTermMixin):
         original coordinates and orthonormalized. These are the
         coefficient directions the data cannot test *given the other
         terms*: exact confounds (a factor's indicators against the
-        intercept), the spline constant against the intercept, and
-        near-confounded / weakly data-supported directions. The
+        intercept) and the spline constant against the intercept. The
         sqrt(EPS) ridge in the covariance renders them spuriously
         estimable; _compute_p_value excludes them from the Wald score
         and reference df.
 
-        Tolerance 0.08 on the equilibrated (correlation-scale)
-        residual spectrum: a direction the other terms predict >= ~92%
-        of is treated as untestable. Measured on the X1b fixtures
-        (n=300): flagged directions at 0.046-0.052, kept directions at
-        >= 0.124 (~1.6x margin on each side); fully-confounded 1x1
-        blocks land at ~1e-16. The spectra are read off the inverse of
+        Tolerance 1e-12 on the equilibrated (correlation-scale)
+        residual spectrum, i.e. rounding: an exact confound lands
+        below 1e-14. A direction that the other terms merely predict well
+        stays testable - its variance already says how little the data
+        know about it. The spectra are read off the inverse of
         the R factor itself, never off a pseudo-inverse of N_rr: near
         confounds among the *other* terms sit right at a pseudo-inverse
         cut-off, and a wrong rank there corrupts the verdict.
@@ -1491,7 +1571,7 @@ class GAM(Core, MetaTermMixin):
                 bases.append(None)
                 continue
             U, sv, _ = np.linalg.svd(K[start:stop], full_matrices=False)
-            Z = U[:, sv**-2.0 <= 0.08]
+            Z = U[:, sv**-2.0 <= 1e-12]
             if not Z.shape[1]:
                 bases.append(None)
                 continue
@@ -1546,7 +1626,7 @@ class GAM(Core, MetaTermMixin):
         )
 
         P = self._P()
-        S = sp.sparse.diags(np.ones(m) * np.sqrt(EPS))  # improve condition
+        S = sp.sparse.diags(self._ridge() * np.sqrt(EPS))  # improve condition
         # S += self._H # add any user-chosen minimum penalty to the diagonal
 
         # if we don't have any constraints, the penalty-side cholesky is
@@ -1555,6 +1635,7 @@ class GAM(Core, MetaTermMixin):
         # iteration because _cholesky escalates self._constraint_l2,
         # which _C() reads on the next iteration (legacy ordering)
         constrained = self.terms.hasconstraint
+        loaded_at = self.coef_, self._constraint_l2
         if not constrained:
             E = self._cholesky(S + P, sparse=False, verbose=self.verbose)
             penalty = (S + P).toarray()
@@ -1565,6 +1646,7 @@ class GAM(Core, MetaTermMixin):
         for _ in range(self.max_iter):
             # recompute penalties/constraints when constraints are present
             if constrained:
+                loaded_at = self.coef_, self._constraint_l2
                 P = self._P()
                 C = self._C()
                 E = self._cholesky(S + P + C, sparse=False, verbose=self.verbose)
@@ -1644,6 +1726,7 @@ class GAM(Core, MetaTermMixin):
             "w2": w2,
             "gram": N,
             "E": E,
+            "loaded_at": loaded_at,
             "mask": mask,
         }
         if self._score_only:
@@ -1728,8 +1811,12 @@ class GAM(Core, MetaTermMixin):
         """Full statistics from the state left by the last PIRLS iteration."""
         st = self._final_state
         R = self._final_r()
-        edof_per_coef, cov_base, confound_bases = self._stats_from_R(
-            R, int(st["mask"].sum()), R.shape[1], st["E"]
+        edof_per_coef, cov_base, wald_base, confound_bases = self._stats_from_R(
+            R,
+            int(st["mask"].sum()),
+            R.shape[1],
+            st["E"],
+            loads=self._loads(*st["loaded_at"]),
         )
         # ExpectileGAM also passes the REML gate, but its working weights are
         # asymmetric: only the sample-weight product may be reused
@@ -1738,6 +1825,7 @@ class GAM(Core, MetaTermMixin):
             st["y"],
             st["design"],
             cov_base=cov_base,
+            wald_base=wald_base,
             weights=st["weights"],
             edof_per_coef=edof_per_coef,
             confound_bases=confound_bases,
@@ -1761,6 +1849,10 @@ class GAM(Core, MetaTermMixin):
         intercept, so the re-scaled coefficients reproduce the
         garrote's predictions exactly.
 
+        The coordinate descent runs up to 200 sweeps per budget (the
+        warm-started path converges in a few sweeps; a warning is
+        issued on exhaustion).
+
         Parameters
         ----------
         X : array-like of shape (n_samples, m_features)
@@ -1775,6 +1867,7 @@ class GAM(Core, MetaTermMixin):
         -------
         dict
             the selection path with the keys:
+
             - ``budgets``: the lasso penalty multipliers along the path
               (descending; the smallest is t_max * 1e-3, the path's
               effectively unpenalized end)
@@ -1788,10 +1881,6 @@ class GAM(Core, MetaTermMixin):
               zeroed, the intercept at the garrote's implied value)
             - ``preds_unpenalized``: the predictions at the smallest
               budget
-
-        The coordinate descent runs up to 200 sweeps per budget (the
-        warm-started path converges in a few sweeps; a warning is
-        issued on exhaustion).
         """
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
@@ -1944,9 +2033,9 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like, shape (n_samples, m_features)
+        X : array-like of shape (n_samples, m_features)
             Training vectors.
-        y : array-like, shape (n_samples, )
+        y : array-like of shape (n_samples, )
             Target values,
             (e.g. integers in classification, real numbers in
             regression)
@@ -2035,10 +2124,10 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
-            Input data array of shape (n_samples, m_features)
-        y : array-like
-            Output data vector of shape (n_samples, )
+        X : array-like of shape (n_samples, m_features)
+            Input data.
+        y : array-like of shape (n_samples, )
+            Output data.
         weights : array-like shape (n_samples, ) or None, optional
             Sample weights.
             if None, defaults to array of ones
@@ -2060,10 +2149,10 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
-            Input data array of shape (n_samples, m_features)
-        y : array-like
-            Output data vector of shape (n_samples, )
+        X : array-like of shape (n_samples, m_features)
+            Input data.
+        y : array-like of shape (n_samples, )
+            Output data.
         weights : array-like shape (n_samples, ) or None, optional
             Sample weights.
             if None, defaults to array of ones
@@ -2110,6 +2199,7 @@ class GAM(Core, MetaTermMixin):
         y,
         modelmat,
         cov_base=None,
+        wald_base=None,
         weights=None,
         edof_per_coef=None,
         confound_bases=None,
@@ -2146,8 +2236,11 @@ class GAM(Core, MetaTermMixin):
         modelmat : array-like, default: None
             contains the spline basis for each feature evaluated at the input
         cov_base : array of shape (m, m)
-            scale-free frequentist covariance of the coefficients,
-            (V d^-1 U1'U1 d^-1 V') from the stable optimizer
+            scale-free posterior covariance of the coefficients, V d^-2 V'
+            from the stable optimizer: the intervals
+        wald_base : array of shape (m, m)
+            their scale-free frequentist covariance, V d^-1 U1'U1 d^-1 V':
+            the p-values
         weights : array-like shape (n_samples, ) or None, default: None
             containing sample weights
         edof_per_coef : array of per-coefficient effective dof from _pirls
@@ -2178,6 +2271,13 @@ class GAM(Core, MetaTermMixin):
             )
         self.statistics_["scale"] = self.distribution.scale
         self.statistics_["cov"] = cov_base * self.distribution.scale**2
+        # the frequentist sandwich, for the Wald tests of the terms only: they
+        # run at the end of the fit, so save() leaves it out
+        self._wald_cov = (
+            wald_base * self.distribution.scale**2
+            if wald_base is not None
+            else self.statistics_["cov"]
+        )
         # exactly confounded coefficients have a zero variance, up to a
         # rounding error of either sign
         self.statistics_["se"] = self.statistics_["cov"].diagonal().clip(min=0) ** 0.5
@@ -2422,12 +2522,14 @@ class GAM(Core, MetaTermMixin):
         beta_P_beta = float(coef @ (Pd @ coef))
 
         A = N + Pd
-        p_vals = np.linalg.eigvalsh(Pd)
-        p_max = p_vals.max()
-        if p_max > 0:
-            Lam = p_vals[p_vals > 1e-10 * p_max]
-        else:
-            Lam = p_vals[:0]  # exactly unpenalized: no Occam term
+        # term by term: the penalty of l() is in the unit of its feature, and a
+        # cutoff relative to the largest of all would drop the other terms
+        ends = np.cumsum([t.n_coefs for t in self.terms])
+        spectra = [
+            np.linalg.eigvalsh(Pd[start:end, start:end])
+            for start, end in zip([0, *ends], ends, strict=False)
+        ]
+        Lam = np.concatenate([v[v > 1e-10 * v.max(initial=0.0)] for v in spectra])
 
         # a singular A has no determinant, only rounding noise of either sign:
         # decide on the condition number of the unit-diagonal matrix
@@ -2590,7 +2692,7 @@ class GAM(Core, MetaTermMixin):
             raise AttributeError("GAM has not been fitted. Call fit first.")
 
         idxs = self.terms.get_coef_indices(term_i)
-        cov = self.statistics_["cov"][idxs][:, idxs]
+        cov = self._wald_cov[idxs][:, idxs]
         coef = self.coef_[idxs]
         Z = self.statistics_["confound_bases"][term_i]
 
@@ -2672,6 +2774,7 @@ class GAM(Core, MetaTermMixin):
             features=self.feature,
             verbose=self.verbose,
         )
+        self.terms._refuse_unseen_levels(X)
 
         return self._get_quantiles(X, width, quantiles, prediction=False)
 
@@ -2938,10 +3041,12 @@ class GAM(Core, MetaTermMixin):
         probability : bool, optional (default=False)
             when True, the partial dependence is returned on the
             response scale (the inverse link applied) - aligned with
-            `predict_proba` units for LogisticGAM (#426). The
-            confidence intervals are computed on the link scale only:
-            combining these options with ``width``/``quantiles``
-            raises NotImplementedError.
+            `predict_proba` units for LogisticGAM (#426). This is the
+            shape of one effect, without the intercept and the other
+            terms, not the probability of an observation: for that,
+            call `predict_proba` on a grid. The confidence intervals are
+            computed on the link scale only: combining these options with
+            ``width``/``quantiles`` raises NotImplementedError.
 
         meshgrid : bool, whether to return and accept meshgrids.
 
@@ -3074,9 +3179,10 @@ class GAM(Core, MetaTermMixin):
 
         Returns
         -------
-        None for 'text' (or the statistics dictionary when
-        ``return_dict=True``); the markdown or HTML string for the
-        other formats (``None`` when written to ``file``).
+        None, dict or str
+            None for 'text' (or the statistics dictionary when
+            ``return_dict=True``); the markdown or HTML string for the
+            other formats (``None`` when written to ``file``).
         """
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
@@ -3085,8 +3191,8 @@ class GAM(Core, MetaTermMixin):
             raise ValueError("format must be one of 'text', 'markdown' or 'html'")
 
         # high-level model summary
-        width_details = 47
-        width_results = 58
+        width_details = 37
+        width_results = 41
 
         model_fmt = [
             (self.__class__.__name__, "model_details", width_details),
@@ -3206,12 +3312,12 @@ class GAM(Core, MetaTermMixin):
             )
 
         fmt = [
-            ("Feature Function", "feature_func", 33),
+            ("Feature Function", "feature_func", 23),
             ("Lambda", "lam", 20),
-            ("Rank", "rank", 12),
-            ("EDoF", "edof", 12),
-            ("P > x", "p_value", 12),
-            ("Sig. Code", "sig_code", 12),
+            ("Rank", "rank", 6),
+            ("EDoF", "edof", 7),
+            ("P > x", "p_value", 9),
+            ("Sig. Code", "sig_code", 9),
         ]
 
         if format != "text":
@@ -3290,9 +3396,9 @@ class GAM(Core, MetaTermMixin):
             emit = print
 
         emit(TablePrinter(model_fmt, ul="=", sep=" ")(model_details))
-        emit("=" * 106)
+        emit("=" * 79)
         emit(TablePrinter(fmt, ul="=")(data))
-        emit("=" * 106)
+        emit("=" * 79)
         emit("Significance codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1")
         emit("")
         emit(_P_VALUE_CAVEAT)
@@ -3348,11 +3454,11 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        X : array-like
-          input data of shape (n_samples, m_features)
+        X : array-like of shape (n_samples, m_features)
+            input data
 
-        y : array-like
-          label data of shape (n_samples, )
+        y : array-like of shape (n_samples, )
+            label data
 
         weights : array-like shape (n_samples, ), optional
             sample weights
@@ -3405,7 +3511,7 @@ class GAM(Core, MetaTermMixin):
             seed for ``n_iter`` subsampling. None gives a different
             subset on every call.
 
-        **kwargs
+        **param_grids
             pairs of parameters and iterables of floats, or
             parameters and iterables of iterables of floats.
 
@@ -3449,14 +3555,14 @@ class GAM(Core, MetaTermMixin):
         This is useful for when the dimensionality of the search space
         is very large, and we would prefer to execute a randomized search:
 
-        >>> lams = np.exp(np.random.random(50, 4) * 6 - 3)
+        >>> lams = np.exp(np.random.random((50, 4)) * 6 - 3)
         >>> gam.gridsearch(X, y, lam=lams)
 
         3. copying grids for parameters with multiple dimensions.
         if we specify a 1D np.ndarray for lam, we are implicitly testing the
         space where all points have the same value
 
-        >>> gam.gridsearch(lam=np.logspace(-3, 3, 11))
+        >>> gam.gridsearch(X, y, lam=np.logspace(-3, 3, 11))
 
         is equivalent to:
 
@@ -3488,15 +3594,14 @@ class GAM(Core, MetaTermMixin):
         # validate objective
         if objective not in ["auto", "GCV", "UBRE", "AIC", "AICc"]:
             raise ValueError(
-                "objective mut be in "
-                f"['auto', 'GCV', 'UBRE', 'AIC', 'AICc'], '\
-                             'but found objective = {objective}"
+                "objective must be in ['auto', 'GCV', 'UBRE', 'AIC', 'AICc'], "
+                f"but found {objective}"
             )
 
         # check objective
         if self.distribution._known_scale:
             if objective == "GCV":
-                raise ValueError("GCV should be used for models withunknown scale")
+                raise ValueError("GCV should be used for models with unknown scale")
             if objective == "auto":
                 objective = "UBRE"
 
@@ -3825,9 +3930,9 @@ class GAM(Core, MetaTermMixin):
 
         References
         ----------
-        | Simon N. Wood, 2006
-        | Generalized Additive Models: an introduction with R
-        | Section 4.9.3 (pages 198–199) and Section 5.4.2 (page 256–257).
+        Simon N. Wood (2006). Generalized Additive Models: an introduction
+        with R. Section 4.9.3 (pages 198–199) and Section 5.4.2 (pages
+        256–257).
         """
         if quantity not in {"mu", "coef", "y"}:
             raise ValueError(
@@ -3913,9 +4018,9 @@ class GAM(Core, MetaTermMixin):
 
         References
         ----------
-        | Simon N. Wood, 2006.
-        | Generalized Additive Models: an introduction with R
-        | Section 4.9.3 (pages 198–199) and Section 5.4.2 (page 256–257).
+        Simon N. Wood (2006). Generalized Additive Models: an introduction
+        with R. Section 4.9.3 (pages 198–199) and Section 5.4.2 (pages
+        256–257).
         """
         if not self._is_fitted:
             raise AttributeError("GAM has not been fitted. Call fit first.")
@@ -3945,7 +4050,7 @@ class GAM(Core, MetaTermMixin):
         """
         mu = self.predict_mu(X)  # Wood pg. 198 step 1
         coef_bootstraps = [self.coef_]
-        cov_bootstraps = [load_diagonal(self.statistics_["cov"])]
+        cov_bootstraps = [self.statistics_["cov"]]
 
         for _ in range(n_bootstraps - 1):  # Wood pg. 198 step 2
             # generate response data from fitted model (Wood pg. 198 step 3)
@@ -3983,10 +4088,7 @@ class GAM(Core, MetaTermMixin):
             gam.fit(X, y, weights=weights)
 
             coef_bootstraps.append(gam.coef_)
-
-            cov = load_diagonal(gam.statistics_["cov"])
-
-            cov_bootstraps.append(cov)
+            cov_bootstraps.append(gam.statistics_["cov"])
         return coef_bootstraps, cov_bootstraps
 
     def _simulate_coef_from_bootstraps(self, n_draws, coef_bootstraps, cov_bootstraps):
@@ -4012,11 +4114,15 @@ class GAM(Core, MetaTermMixin):
         coef_draws = np.empty((n_draws, len(self.coef_)))
 
         for bootstrap, draw_indices in bootstrap_index_to_draw_indices.items():
-            coef_draws[draw_indices] = np.random.multivariate_normal(
-                coef_bootstraps[bootstrap],
-                cov_bootstraps[bootstrap],
-                size=len(draw_indices),
+            # drawn in units of the standard errors: an absolute jitter on the
+            # diagonal swamps the variance of a slope per year or per byte
+            cov = cov_bootstraps[bootstrap]
+            se = np.sqrt(np.diag(cov).clip(0.0))
+            se[se == 0.0] = 1.0
+            draws = np.random.multivariate_normal(
+                np.zeros(len(se)), cov / se / se[:, None], size=len(draw_indices)
             )
+            coef_draws[draw_indices] = coef_bootstraps[bootstrap] + draws * se
 
         return coef_draws
 
@@ -4031,7 +4137,7 @@ class GAM(Core, MetaTermMixin):
 
         Parameters
         ----------
-        path : str or path-like
+        path : str or os.PathLike
             destination file
 
         Raises
@@ -4101,25 +4207,28 @@ class GAM(Core, MetaTermMixin):
             "statistics": statistics,
         }
 
+        # in memory first: an error must not cost the archive already there
+        archive = io.BytesIO()
+        np.savez(
+            archive,
+            meta=np.array(json.dumps(meta)),
+            coef_=self.coef_,
+            stat__edof_per_coef=self.statistics_["edof_per_coef"],
+            stat__cov=self.statistics_["cov"],
+            stat__se=self.statistics_["se"],
+        )
         with open(path, "wb") as fh:
-            np.savez(
-                fh,
-                meta=np.array(json.dumps(meta)),
-                coef_=self.coef_,
-                stat__edof_per_coef=self.statistics_["edof_per_coef"],
-                stat__cov=self.statistics_["cov"],
-                stat__se=self.statistics_["se"],
-            )
+            fh.write(archive.getbuffer())
 
     @classmethod
     def load(cls, path):
         """
-        Load a model saved with :meth:`save` (#491, #344).
+        Load a model saved with `save` (#491, #344).
 
         Parameters
         ----------
-        path : str or path-like
-            archive written by :meth:`save`
+        path : str or os.PathLike
+            archive written by `save`
 
         Returns
         -------
@@ -4128,23 +4237,33 @@ class GAM(Core, MetaTermMixin):
         Raises
         ------
         ValueError
-            if the file is not a pyGAM archive, or was saved from a
+            if the file is not an origam archive, or was saved from a
             different model class than the one load was called on
+        OSError
+            if the file cannot be read, e.g. FileNotFoundError
         """
-        try:
-            with np.load(path, allow_pickle=False) as data:
-                meta = json.loads(str(data["meta"]))
-                coef_ = data["coef_"]
-                stats_arrays = {
-                    "edof_per_coef": data["stat__edof_per_coef"],
-                    "cov": data["stat__cov"],
-                    "se": data["stat__se"],
-                }
-        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
-            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+        with open(path, "rb") as fh:  # a missing file raises FileNotFoundError
+            try:
+                with np.load(fh, allow_pickle=False) as data:
+                    meta = json.loads(str(data["meta"]))
+                    coef_ = data["coef_"]
+                    stats_arrays = {
+                        "edof_per_coef": data["stat__edof_per_coef"],
+                        "cov": data["stat__cov"],
+                        "se": data["stat__se"],
+                    }
+            except (
+                OSError,
+                EOFError,
+                ValueError,
+                KeyError,
+                TypeError,
+                zipfile.BadZipFile,
+            ) as error:
+                raise ValueError(f"{path} is not a valid origam archive") from error
 
         if not isinstance(meta, dict):
-            raise ValueError(f"{path} is not a valid pyGAM archive")
+            raise ValueError(f"{path} is not a valid origam archive")
         try:
             class_name = meta["class"]
             classes_meta = meta["classes_"]
@@ -4154,9 +4273,9 @@ class GAM(Core, MetaTermMixin):
             statistics_meta = meta["statistics"]
             params = meta["params"]
         except (KeyError, TypeError) as error:
-            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+            raise ValueError(f"{path} is not a valid origam archive") from error
         if not isinstance(class_name, str) or not isinstance(statistics_meta, dict):
-            raise ValueError(f"{path} is not a valid pyGAM archive")
+            raise ValueError(f"{path} is not a valid origam archive")
 
         if cls is not GAM:
             if class_name != cls.__name__:
@@ -4198,7 +4317,7 @@ class GAM(Core, MetaTermMixin):
             gam.link = link
             gam._validate_params()
         except (KeyError, TypeError, ValueError, RecursionError) as error:
-            raise ValueError(f"{path} is not a valid pyGAM archive") from error
+            raise ValueError(f"{path} is not a valid origam archive") from error
 
         if coef_.ndim != 1 or len(coef_) != gam.terms.n_coefs:
             raise ValueError(
@@ -4388,12 +4507,9 @@ class LinearGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -4410,7 +4526,7 @@ class LinearGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -4427,19 +4543,6 @@ class LinearGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -4511,6 +4614,7 @@ class LinearGAM(GAM):
             features=self.feature,
             verbose=self.verbose,
         )
+        self.terms._refuse_unseen_levels(X)
 
         return self._get_quantiles(X, width, quantiles, prediction=True)
 
@@ -4661,7 +4765,7 @@ class TGAM(DistributionParamMixin, GAM):
         """Fit the model with the robust scale and mean alternating
         (Lange, Little and Taylor 1989): each PIRLS pass re-estimates
         the scale from the new mean fit; iterate until the relative
-        scale change drops below 1e-6, with a hard cap of 10 passes
+        scale change drops below 1e-6, with a hard cap of 50 passes
         (a warning is issued on exhaustion, mirroring the PIRLS
         convention).
 
@@ -4680,10 +4784,13 @@ class TGAM(DistributionParamMixin, GAM):
         """
         prev = None
         with self._refits(X, _modelmat) as design:
-            for _ in range(10):
+            # 50 passes: at 10 the alternation had not settled in virtually
+            # every fit, so the warning fired on everything and meant
+            # nothing. All fits settle within 50.
+            for _ in range(50):
                 super(TGAM, self).fit(X, y, weights=weights, _modelmat=design)
                 sigma = self.distribution.scale
-                if prev is not None and abs(sigma - prev) <= 1e-6 * max(1.0, sigma):
+                if prev is not None and abs(sigma - prev) <= 1e-6 * sigma:
                     break
                 prev = sigma
             else:
@@ -4821,12 +4928,9 @@ class LogisticGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -4843,7 +4947,7 @@ class LogisticGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -4860,19 +4964,6 @@ class LogisticGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -5021,10 +5112,10 @@ class LogisticGAM(GAM):
 
         Parameters
         ----------
-        X : array-like
-            Input data array of shape (n_samples, m_features)
-        y : array-like
-            Output data vector of shape (n_samples, )
+        X : array-like of shape (n_samples, m_features)
+            Input data.
+        y : array-like of shape (n_samples, )
+            Output data.
 
         Returns
         -------
@@ -5080,12 +5171,9 @@ class PoissonGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -5102,7 +5190,7 @@ class PoissonGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -5119,19 +5207,6 @@ class PoissonGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -5237,11 +5312,11 @@ class PoissonGAM(GAM):
 
         Parameters
         ----------
-        X : array-like, shape (n_samples, m_features)
+        X : array-like of shape (n_samples, m_features)
             Training vectors, where n_samples is the number of samples
             and m_features is the number of features.
 
-        y : array-like, shape (n_samples, )
+        y : array-like of shape (n_samples, )
             Target values (integers in classification, real numbers in
             regression)
             For classification, labels must correspond to classes.
@@ -5698,12 +5773,9 @@ class NegativeBinomialGAM(DistributionParamMixin, GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> NegativeBinomialGAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
     """
 
     _dist_param = "alpha"
@@ -5812,11 +5884,8 @@ class GammaGAM(GAM):
     difficult to enforce the requirement that the mean of the Gamma distribution
     be positive. The log link guarantees this.
 
-    If you need to use the inverse link function, simply construct a custom GAM:
-
-    >>> from origam import GAM
-    >>> gam = GAM(distribution='gamma', link='inverse')
-
+    If you need to use the inverse link function, simply construct a custom
+    GAM: ``GAM(distribution='gamma', link='inverse')``.
 
     Parameters
     ----------
@@ -5824,12 +5893,9 @@ class GammaGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -5846,7 +5912,7 @@ class GammaGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -5863,19 +5929,6 @@ class GammaGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -5931,11 +5984,8 @@ class InvGaussGAM(GAM):
     difficult to enforce the requirement that the mean of the Inverse Gaussian
     distribution be positive. The log link guarantees this.
 
-    If you need to use the inverse squared link function, simply construct a custom GAM:
-
-    >>> from origam import GAM
-    >>> gam = GAM(distribution='inv_gauss', link='inv_squared')
-
+    If you need to use the inverse squared link function, simply construct a
+    custom GAM: ``GAM(distribution='inv_gauss', link='inv_squared')``.
 
     Parameters
     ----------
@@ -5943,12 +5993,9 @@ class InvGaussGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        For example:
-
-        >>> GAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -5965,7 +6012,7 @@ class InvGaussGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -5982,19 +6029,6 @@ class InvGaussGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -6043,14 +6077,11 @@ class ExpectileGAM(GAM):
     """Expectile GAM.
 
     This is a GAM with a Normal distribution and an Identity Link,
-    but minimizing the Least Asymmetrically Weighted Squares
+    but minimizing the Least Asymmetrically Weighted Squares.
 
-    .. hint::
-       In general, a quantile of value `q` will NOT equal an expectile of value `q`.
-
-       However, we can automatically search for the for a desired quantile:
-
-       >>>  ExpectileGAM().fit_quantile(0.95, X, y)
+    In general, a quantile of value ``q`` does NOT equal an expectile of
+    value ``q``. To fit a given quantile, search for its expectile:
+    ``ExpectileGAM().fit_quantile(X, y, quantile=0.95)``.
 
     Parameters
     ----------
@@ -6058,24 +6089,12 @@ class ExpectileGAM(GAM):
 
         By default a univariate spline term will be allocated for each feature.
 
-        We can be more specific:
-
-        >>> ExpectileGAM(s(0) + l(1) + f(2) + te(3, 4))
-
-        will fit a spline term on feature 0, a linear term on feature 1,
-        a factor term on feature 2, and a tensor term on features 3 and 4.
+        For example, ``s(0) + l(1) + f(2) + te(3, 4)`` will fit a spline term
+        on feature 0, a linear term on feature 1, a factor term on feature 2,
+        and a tensor term on features 3 and 4.
 
     expectile : float on [0, 1], default: 0.5,
         expectile to fit.
-
-        .. note::
-           In general an quantile of value `q` will NOT equal an expectile of value `q`
-
-           However, we can automatically search for the expectile that maximally approximates a quantile.
-
-           For example, we can fit a model equivalent to the ``0.95`` quantile:
-
-           >>>  ExpectileGAM().fit_quantile(0.95, X, y)
 
     callbacks : list of str or list of CallBack objects, optional
         Names of callback objects to call during the optimization loop.
@@ -6083,9 +6102,7 @@ class ExpectileGAM(GAM):
     fit_intercept : bool, optional
         Specifies if a constant (a.k.a. bias or intercept) should be
         added to the decision function.
-
-        .. note::
-           The intercept receives no smoothing penalty.
+        Note: the intercept receives no smoothing penalty.
 
     max_iter : int, optional
         Maximum number of iterations allowed for the solver to converge.
@@ -6094,7 +6111,7 @@ class ExpectileGAM(GAM):
         Tolerance for stopping criteria.
 
     verbose : bool, optional
-        whether to show pyGAM warnings.
+        whether to show origam warnings.
 
     Attributes
     ----------
@@ -6111,19 +6128,6 @@ class ExpectileGAM(GAM):
         optimization loop.
 
         The logs are structured as ``{callback: [...]}``
-
-    References
-    ----------
-    | Simon N. Wood, 2006
-    | Generalized Additive Models: an introduction with R
-    |
-    | Hastie, Tibshirani, Friedman
-    | The Elements of Statistical Learning
-    | http://www.stat.ucla.edu/~ywu/research/documents/BOOKS/ElementsLearningII.pdf
-
-    | Paul Eilers, Brian Marx, and Maria Durbán, 2015
-    | Twenty years of P-splines
-    | https://e-archivo.uc3m.es/rest/api/core/bitstreams/4e23bd9f-c90d-4598-893e-deb0a6bf0728/content
     """
 
     def __init__(
@@ -6239,10 +6243,10 @@ class ExpectileGAM(GAM):
 
         Parameters
         ----------
-        X : array-like, shape (n_samples, m_features)
+        X : array-like of shape (n_samples, m_features)
             Training vectors, where n_samples is the number of samples
             and m_features is the number of features.
-        y : array-like, shape (n_samples, )
+        y : array-like of shape (n_samples, )
             Target values (integers in classification, real numbers in
             regression)
             For classification, labels must correspond to classes.

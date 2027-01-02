@@ -1,4 +1,5 @@
-# Builds the mkdocs documentation and deploys it to GitHub Pages.
+# Builds the documentation with Zensical on every pull request, and deploys
+# main to GitHub Pages.
 #
 # Requires the repository to have Pages enabled with Source:
 # "GitHub Actions" (Settings -> Pages). The deployment uses the
@@ -9,10 +10,12 @@ name: Docs
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: pages
+  # one group per branch: a pull request must not cancel the deployment of main
+  group: docs-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -33,19 +36,16 @@ jobs:
         run: uv sync --locked --all-extras
 
       - name: Build
-        env:
-          NO_MKDOCS_2_WARNING: "1"
-        run: |
-          uv run mkdocs build --site-dir _site 2> build_warnings.txt
-          BUDGET=147
-          echo "mkdocs warnings: $(grep -c WARNING build_warnings.txt) / budget ${BUDGET} (the nbconvert-template divs emitted while converting the quick-start notebook - an upstream artifact, recorded follow-up)"
-          test "$(grep -c WARNING build_warnings.txt)" -le "${BUDGET}"
+        # any warning fails the build
+        run: uv run zensical build --strict
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        if: github.ref == 'refs/heads/main'
         with:
-          path: _site
+          path: site
 
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

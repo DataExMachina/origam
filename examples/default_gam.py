@@ -1,14 +1,15 @@
 """The default dataset: credit-default classification with a GAM.
 
 LogisticGAM fits the probability of default from the student flag,
-the credit card balance, and income. The figures show the partial
-dependence in probability units (the fork's `probability=True`,
-https://github.com/dswah/pyGAM/issues/426) and the estimated
-probability density by class.
+the credit card balance, and income. The figure shows the predicted
+probability against the balance, for students and for the others, with
+its 95% confidence band and the default rates observed in the data.
 
     python examples/default_gam.py
-    # writes docs/figures/default_pdep.png and docs/figures/default_fit.png
+    # writes docs/figures/default_risk.png
 """
+
+from pathlib import Path
 
 import matplotlib
 
@@ -16,41 +17,61 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.stats import gaussian_kde
 
 from origam import LogisticGAM, f, s
 from origam.datasets import default
 
+plt.style.use(Path(__file__).with_name("origam.mplstyle"))
+
 X, y = default()
 gam = LogisticGAM(f(0) + s(1, n_splines=10) + s(2, n_splines=10)).fit(X, y)
 
-fig, axes = plt.subplots(1, 3, figsize=(12, 3.5))
-for ax, term, label in (
-    (axes[0], 0, "student"),
-    (axes[1], 1, "balance"),
-    (axes[2], 2, "income"),
-):
-    grid = gam.generate_X_grid(term)
-    pdep = gam.partial_dependence(term, grid, probability=True)
-    ax.plot(grid[:, term], pdep)
-    ax.set_xlabel(label)
-    ax.set_ylabel("default probability")
-fig.tight_layout()
-fig.savefig("docs/figures/default_pdep.png", dpi=130)
-print("wrote docs/figures/default_pdep.png")
+balance = np.linspace(0, 2500, 300)
+step = 250  # the observed rates are means over steps of $250
 
-# 5. estimated probability density by class
-p = gam.predict_proba(X)[:, 1]
-grid = np.linspace(0, 1, 200)
-fig, ax = plt.subplots(figsize=(7, 4))
-for label, mask in (("no default", y == 0), ("default", y == 1)):
-    density = gaussian_kde(p[mask])(grid)
-    ax.plot(grid, density, label=label)
-    ax.fill_between(grid, density, alpha=0.2)
-ax.set_title("Default: estimated probability by class")
-ax.set_xlabel("predicted P(default)")
-ax.set_ylabel("density")
-ax.legend()
-fig.tight_layout()
-fig.savefig("docs/figures/default_fit.png", dpi=130)
-print("wrote docs/figures/default_fit.png")
+fig, ax = plt.subplots()
+for flag, name, color, side in (
+    (0, "not a student", "#4b5563", -1),
+    (1, "student", "#2a9d8f", 1),
+):
+    group = X[:, 0] == flag
+    # the same person at every balance: the median income of the group
+    grid = np.column_stack(
+        [
+            np.full_like(balance, flag),
+            balance,
+            np.full_like(balance, np.median(X[group, 2])),
+        ]
+    )
+    low, high = gam.confidence_intervals(grid, width=0.95).T
+    ax.fill_between(balance, low, high, color=color, alpha=0.25, lw=0)
+    risk = gam.predict_proba(grid)[:, 1]
+    ax.plot(balance, risk, color=color)
+    ax.annotate(
+        name,
+        (np.interp(0.5, risk, balance), 0.5),
+        xytext=(side * 42, 0),
+        textcoords="offset points",
+        ha="right" if side < 0 else "left",
+        va="center",
+        fontweight="bold",
+    )
+
+    for start in np.arange(0, 2500, step):
+        bin_ = group & (X[:, 1] >= start) & (X[:, 1] < start + step)
+        if bin_.sum() >= 30:  # a rate over a few people says nothing
+            ax.scatter(
+                X[bin_, 1].mean(), y[bin_].mean(), s=50, color=color, ec="w", zorder=3
+            )
+
+ax.plot([], [], color="#9aa4b2", label="model, with its 95% band")
+ax.scatter([], [], s=50, color="#9aa4b2", label="rate observed in the data")
+ax.set_xlim(0, 2500)
+ax.set_ylim(-0.01, 1.01)
+ax.xaxis.set_major_formatter("${x:,.0f}")
+ax.yaxis.set_major_formatter(lambda p, _: f"{p:.0%}")
+ax.set_xlabel("credit card balance")
+ax.set_ylabel("probability of default")
+ax.legend(loc="upper left")
+fig.savefig("docs/figures/default_risk.png")
+print("wrote docs/figures/default_risk.png")

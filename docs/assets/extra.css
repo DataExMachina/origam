@@ -1,0 +1,27 @@
+/* the crane is drawn in black: white on the dark theme */
+.md-header .md-logo img {
+  height: 1.5rem;
+}
+[data-md-color-scheme="slate"] .md-logo img {
+  filter: invert(1);
+}
+
+/* figures have a white page and dark ink: turn them over on the dark theme */
+[data-md-color-scheme="slate"] .md-content img {
+  filter: invert(1) hue-rotate(180deg);
+  mix-blend-mode: lighten;
+}
+
+/* links and buttons in the green of the figures */
+[data-md-color-scheme="default"][data-md-color-primary] {
+  --md-primary-fg-color: #0f766e;
+  --md-typeset-a-color: #0f766e;
+  --md-accent-fg-color: #2a9d8f;
+  --md-accent-fg-color--transparent: #2a9d8f1a;
+}
+[data-md-color-scheme="slate"][data-md-color-primary] {
+  --md-primary-fg-color: #2a9d8f;
+  --md-typeset-a-color: #4fb8aa;
+  --md-accent-fg-color: #7fd1c6;
+  --md-accent-fg-color--transparent: #2a9d8f33;
+}

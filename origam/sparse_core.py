@@ -6,7 +6,8 @@ C-speed sparse products (exploiting the B-spline basis sparsity), the
 penalized matrix ``A = N + penalty`` is factored with a symmetric
 eigendecomposition, and the solve applies the #25 singular-value mask
 translated to the eigenvalue cutoff (``lambda <= lambda_max * EPS``,
-equivalent to the legacy ``d <= d.max() * sqrt(EPS)`` rule). No n×m
+equivalent to the legacy ``d <= d.max() * sqrt(EPS)`` rule), once ``A``
+is scaled to a unit diagonal: the units of the features play no part. No n×m
 dense array is materialized in the iteration loop; only m×m work
 remains.
 
@@ -60,7 +61,7 @@ def solve_normal_equations(A, rhs):
     coef or None
         ``None`` for non-finite inputs, a non-finite spectrum, a
         non-positive spectrum, or a genuinely indefinite matrix
-        (min << -lambda_max*EPS) - the caller falls back to the legacy
+        (min < -m*lambda_max*EPS) - the caller falls back to the legacy
         dense path, whose cholesky owns the l2-escalation semantics.
         Rank-deficient systems are solved with the masked
         pseudoinverse, matching the legacy #25 semantics.
@@ -70,13 +71,17 @@ def solve_normal_equations(A, rhs):
     if not (np.isfinite(A_dense).all() and np.isfinite(rhs).all()):
         return None
 
+    # unit diagonal: whether a direction is singular must not depend on the
+    # units of the features (a linear term in bytes would hide the intercept)
+    d = np.sqrt(np.clip(np.diag(A_dense), 0.0, None))
+    d[d == 0.0] = 1.0
     try:
-        lam, V = np.linalg.eigh(A_dense)
+        lam, V = np.linalg.eigh(A_dense / d / d[:, None])
     except np.linalg.LinAlgError:
         return None
     if not np.isfinite(lam).all() or lam.max() <= 0:
         return None
-    if lam.min() < -lam.max() * EPS:
+    if lam.min() < -lam.max() * EPS * len(lam):
         # genuinely indefinite: eps-noise negatives are handled by the
         # mask below, worse is not this module's contract
         return None
@@ -90,7 +95,7 @@ def solve_normal_equations(A, rhs):
     lam_inv = np.zeros_like(lam)
     np.divide(1.0, lam, out=lam_inv, where=lam > cutoff)
 
-    coef = V @ (lam_inv * (V.T @ rhs))
+    coef = V @ (lam_inv * (V.T @ (rhs / d))) / d
     if not np.isfinite(coef).all():
         return None
     return coef

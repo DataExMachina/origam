@@ -1,6 +1,7 @@
 # Builds the release files and uploads them to PyPI when a release is created:
-#   - stable-ABI wheels per platform (Python >= 3.11): manylinux and musllinux
-#     variants per Linux runner, plus one free-threaded wheel
+#   - stable-ABI wheels per Linux runner (Python >= 3.11): manylinux and
+#     musllinux variants, plus one free-threaded wheel - the C kernels ship
+#     for Linux only
 #   - one pure-Python wheel for every other platform (NumPy kernels)
 #   - the source distribution
 
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       # configuration in pyproject.toml, [tool.cibuildwheel]; the tests of the
@@ -56,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false  # to not fail all combinations if just one fail
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     # no checkout here: `python -m pytest` would import ./origam, without its
     # compiled kernels, and the wheel would not be tested at all

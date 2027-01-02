@@ -1,7 +1,7 @@
 """The pyGAM 0.12 mirror of bench.py: the same scenarios, the same
 methodology constants (grids, repeats, tracemalloc pass), the pygam
-library instead of origam - the pyGAM column of the benchmark tracking
-(docs/benchmarks.csv, written per merge by benchmarks.yml).
+library instead of origam - the pyGAM side of docs/benchmarks.csv, which
+compare_pygam.py writes.
 
 The scenario table is derived from bench's, with each model class
 mapped to a kind string, so the two harnesses cannot drift apart; pygam

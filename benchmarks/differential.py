@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import warnings
+from collections import Counter
 from copy import deepcopy
 
 import numpy as np
@@ -183,7 +184,7 @@ def difference(x, y):
 def compare(ref, new, noise=None):
     a, b = np.load(ref), np.load(new)
     c = np.load(noise) if noise else {}
-    failures, worst, unstable, judged = [], {}, {}, 0
+    failures, worst, unstable, judged, raised = [], {}, {}, 0, Counter()
     agreed = 0
     for name in a.files:
         seed, key = name.split("/")
@@ -194,6 +195,8 @@ def compare(ref, new, noise=None):
         if x.dtype.kind in "US":
             if str(x) != str(y):
                 failures.append(f"{name}: {x} != {y}")
+            elif key.endswith("error"):
+                raised[str(x)] += 1
             continue
         judged += 1
         allowed = TOLERANCES.get(key.split(":")[-1])
@@ -243,6 +246,9 @@ def compare(ref, new, noise=None):
         print(f"{key:26s} worst {diff:.1e} (case {seed}), allowed {allowed:.0e}")
     for key, seeds in unstable.items():
         print(f"{key:26s} {len(seeds)} case(s) skipped: unstable in the reference")
+    if raised:
+        errors = ", ".join(f"{error} {n}" for error, n in raised.most_common())
+        print(f"{raised.total()} fit(s) raise on both sides: {errors}")
     skipped = sum(len(seeds) for seeds in unstable.values())
     print(f"{judged} outputs, {skipped} skipped, {agreed} non-finite in both")
     print(f"{len(failures)} failure(s)")

@@ -1,13 +1,13 @@
 site_name: origam
-site_description: Generalized Additive Models in Python — a fork of pyGAM.
+site_description: Generalized Additive Models in Python.
 site_url: https://dataexmachina.github.io/origam/
 repo_url: https://github.com/DataExMachina/origam
 repo_name: DataExMachina/origam
 
 theme:
   name: material
-  logo: assets/logo.svg
-  favicon: assets/logo.svg
+  logo: assets/icon.svg
+  favicon: assets/favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -21,25 +21,51 @@ theme:
         name: switch to light mode
   features:
     - content.code.copy
+    - navigation.footer
+    - navigation.indexes
     - navigation.sections
+    - navigation.top
+    - search.highlight
+    - toc.follow
 
 plugins:
   - search
-  - mkdocs-jupyter
+  - mkdocs-jupyter:
+      # not the .md pages: pandoc reads the ::: of api/ as unclosed divs
+      ignore: ["*.md"]
   - mkdocstrings:
       handlers:
         python:
           paths: [.]
           options:
             docstring_style: numpy
-            show_source: true
+            docstring_section_style: list
+            filters: ["!^_"]
+            heading_level: 3
+            separate_signature: true
+            show_bases: false
+            show_root_full_path: false
+            show_root_heading: true
+            show_source: false
 
 nav:
   - Home: index.md
-  - Usage: usage.md
+  - Why GAMs?: why-gams.md
   - Quick start: notebooks/quick_start.ipynb
+  - Usage: usage.md
   - Examples: examples.md
-  - API reference: api.md
+  - Performance: benchmarks.md
+  - API reference:
+      - api/index.md
+      - Models: api/models.md
+      - Terms: api/terms.md
+      - Distributions and links: api/families.md
+      - Callbacks and checks: api/utilities.md
+  - References: references.md
+
+# with --strict (docs.yml), a link to a missing anchor fails the build
+validation:
+  anchors: warn
 
 # Fail-closed allowlist: everything in docs/ is excluded unless listed.
 # docs/ also holds internal records (identity notes, session recaps, the
@@ -47,19 +73,30 @@ nav:
 exclude_docs: |
   /*
   !index.md
+  !why-gams.md
   !usage.md
   !examples.md
-  !api.md
+  !api/
+  !benchmarks.md
+  !benchmarks.csv
+  !references.md
   !notebooks/
   !assets/
   !figures/
+  !javascripts/
 
 markdown_extensions:
+  - attr_list
+  - pymdownx.arithmatex:
+      generic: true
   - pymdownx.superfences:
-      custom_fences:
-        - name: mermaid
-          class: mermaid
-          format: !!python/name:pymdownx.superfences.fence_code_format
+
+extra_css:
+  - assets/extra.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
 
 watch:
   - origam

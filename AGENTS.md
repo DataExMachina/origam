@@ -29,7 +29,20 @@ in [CONTRIBUTING.md](CONTRIBUTING.md), which wins on any disagreement.
   pressure (SIGKILL): retry it on a quiet machine before treating a
   failure as real.
 - Lint: `uvx ruff check origam`. Fix findings on the lines you touched;
-  leave the pre-existing baseline alone.
+  leave the pre-existing baseline alone. The CI actually gates on
+  **pre-commit over your changed files** — run it before pushing:
+
+  ```
+  uv run --no-sync pre-commit run --files <files you touched>
+  ```
+
+  (ruff-format + ruff + hygiene hooks; subprocess calls need the repo's
+  `# noqa: S603 - fixed argv, no input` pattern, see
+  `benchmarks/compare_pygam.py`.)
+- Docs: the build is **strict** (any warning or broken anchor fails
+  `docs.yml`). Verify docs edits with
+  `uv run --no-sync zensical build --strict` (Zensical reads `mkdocs.yml`),
+  look at them with `uv run --no-sync zensical serve`.
 - Never report success without fresh command output from the current
   session.
 
@@ -77,6 +90,48 @@ A build failure is silent (`optional=True`): without the variable, the
 NumPy twin keeps the suite green. `ORIGAM_REQUIRE_NATIVE=1` is what turns
 that into an error.
 
+## This machine is macOS: the C side needs a container
+
+The dev machine does not compile the C extension, so a local suite run
+exercises the **NumPy twins only** — never claim the C kernels were
+tested from a local run. On a machine without the C kernels, importing
+origam emits a UserWarning (added on purpose, see `origam/_design.py`);
+`ORIGAM_DISABLE_NATIVE=1` forces the NumPy path and silences it.
+
+Validate the C side in a Linux container — the full suite, heavy files
+last and one at a time (the same script the maintainer uses):
+
+```bash
+git archive HEAD | docker run --rm -i -v origam-uv:/root/.cache/uv \
+    ghcr.io/astral-sh/uv:python3.13-bookworm bash -ec '
+mkdir /w && cd /w && tar x && uv sync -q --locked --all-extras
+export OPENBLAS_NUM_THREADS=1 ORIGAM_REQUIRE_NATIVE=1
+uv run --no-sync pytest -q origam/tests \
+    --ignore=origam/tests/test_perf_m3.py --ignore=origam/tests/test_sparse_core.py \
+    --ignore=origam/tests/test_gridsearch_memory.py --ignore=origam/tests/test_benchmarks.py
+for t in sparse_core perf_m3 benchmarks gridsearch_memory; do
+    uv run --no-sync pytest -q origam/tests/test_$t.py
+done'
+```
+
+## Bot-owned blocks and golden archives
+
+- The benchmark tables in `README.md` (between
+  `<!-- performance:start -->` and `<!-- performance:end -->`) and in
+  `docs/benchmarks.md` (between the `<!-- benchmarks:... -->` markers)
+  are **written by the workflow `Benchmarks vs pyGAM`**
+  (`benchmarks/compare_pygam.py`), which a maintainer starts by hand.
+  Never hand-edit the delimited blocks or their numbers; performance
+  figures come from the ubuntu CI only — never from a macOS run.
+- `origam/tests/golden_harness.py` verifies committed npz archives. The
+  archives are **reproduced, not regenerated**: when a change moves
+  semantics, encode it in the scenario (e.g. the `lam` compensations in
+  `SCENARIOS`), so the committed archive still verifies.
+- When an output has to move, replace that output alone, scenario by
+  scenario, and explain every jump. Re-recording everything in one pass
+  can freeze a defect with the suite still green (#77 re-recorded all
+  seventeen archives at once and froze two of them with it).
+
 ## Workflow
 
 - **One branch per change**, merged into `main` with `--no-ff` after
@@ -91,6 +146,9 @@ that into an error.
 - Commit identity: the repo-local `user.name` / `user.email`, per
   [docs/maintainer-identity.md](docs/maintainer-identity.md). Verify
   your commit's author before reporting done.
+- `pypi.yml` outside a release builds and tests everything and
+  **publishes nothing** (Upload job skipped): safe to trigger as a
+  dry-run after touching packaging or the C build.
 
 ## Hard lines
 

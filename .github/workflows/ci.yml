@@ -6,8 +6,18 @@ name: CI
 on:
   push:
     branches: [ "main" ]
+    # docs-only pushes change no code: the full matrix would be wasted
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "CHANGELOG.md"
   pull_request:
-    branches: [ "main" ]
+    # whatever its base: limited to main, a pull request stacked on another one
+    # had no check (PR #85), and a change of base alone starts none
+    #
+    # no paths-ignore here: on this repository GitHub applied the PR
+    # evaluation over-broadly and skipped CI on code PRs too (PR #53 ran
+    # zero checks). The waste on docs-only PRs is cheaper than a blind CI.
 
 permissions:
   contents: read
@@ -94,11 +104,19 @@ jobs:
         shell: bash
 
   test:
+    # full matrix on every push: other compilers and another kernel set
+    # (the NumPy twins) give other answers. Linux only - the C kernels
+    # are built and shipped for Linux; every other platform runs the
+    # NumPy kernels (see pypi.yml).
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-    runs-on: ubuntu-latest
+        os: [
+          ubuntu-latest,
+          ubuntu-24.04-arm,
+        ]
+    runs-on: ${{ matrix.os }}
 
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -154,10 +172,14 @@ jobs:
         python-version: "3.11"
     # the floors of pyproject.toml: every other job installs the newest
     # releases and would not notice a function that the oldest ones lack
-    - run: uv pip install --system -e ".[dev]" "numpy==1.23.5" "scipy==1.15.0"
-    # the golden references come from a recent NumPy: with 1.23.5 the AIC of
+    - run: uv pip install --system -e ".[dev]" "numpy==1.24.0" "scipy==1.15.0"
+    # the golden references come from a recent NumPy: with 1.24.0 the AIC of
     # the weighted case differs by 4e-9, above their tolerance of 1e-9
+    # NumPy 1.23.5 is out: its OpenBLAS (0.3.20) multiplies matrices wrongly
+    # on the CPUs with AVX512-BF16, so the job followed the VM it was given.
+    # Do not pin OPENBLAS_CORETYPE here: it would hide the next one.
     - run: >-
+        env OPENBLAS_NUM_THREADS=1
         pytest origam/tests -q
         --ignore=origam/tests/test_benchmarks.py
         --ignore=origam/tests/test_golden_outputs.py

@@ -151,6 +151,17 @@ def test_fs_leaves_unpenalized_terms_unchanged():
     assert np.isfinite(gam.statistics_["REML"])
 
 
+@pytest.mark.parametrize("unit", [1e-12, 1e-6, 1e6])
+def test_fs_does_not_depend_on_the_unit_of_y(unit):
+    """A term was taken for flat below an absolute threshold: with y around
+    1e-6, fit_fs set every lam to its maximum and returned a flat model."""
+    X, y = _signal_fixture()
+    gam = LinearGAM(s(0)).fit_fs(X, y)
+    scaled = LinearGAM(s(0)).fit_fs(X, y * unit)
+    np.testing.assert_allclose(scaled.terms[0].lam, gam.terms[0].lam, rtol=1e-6)
+    np.testing.assert_allclose(scaled.predict(X) / unit, gam.predict(X), atol=1e-6)
+
+
 def test_reml_reduces_to_classic_gaussian_reml_for_all_fixed():
     """RED-0 (closed form): a model with only unpenalized terms at
     lam=0 has no random effects - the REML score must equal the

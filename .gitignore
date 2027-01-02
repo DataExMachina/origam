@@ -67,3 +67,11 @@ site/
 ######################
 *.so
 *.pyd
+
+# opencode session artefacts: plans, recaps and design briefs stay local
+README-opencode*.md
+origam-plan-*.md
+docs/2026-*.md
+docs/*-design-brief.md
+docs/*-design-brief.md
+docs/cookbook-*.md

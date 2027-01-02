@@ -9,6 +9,66 @@ fixtures.
 
 ### Fixed
 
+- **Linear terms on large features** (bytes, revenue, timestamps, dates
+  written as integers) keep their slope and the intercept. The solver
+  zeroes the directions it takes for singular, and judged them on the raw
+  columns: one large feature was enough to lose the intercept, or its own
+  slope, without a warning.
+- **`l()` no longer depends on the unit or the origin of its feature** (it
+  did in pyGAM too). The penalty was on the raw slope: with 1,500 rows, a
+  rate between 0 and 1% kept 2% of its slope. And a ridge on the intercept
+  flattened a feature that varies little around a large mean: six hours of
+  Unix seconds kept 58% of theirs, even with `lam=0`. The penalty is now on
+  the slope per standard deviation, so every model with an `l()` term moves
+  a little. `l(i, lam=0.6 / X[:, i].var())` gives the former penalty.
+- **`s(i, by=j)` no longer depends on the unit of `j`** (it did in pyGAM
+  too), and neither does `te(s(i), l(j))`. With `j` divided by 100, the R²
+  of an example fell from 0.999 to 0.83; with `j` in the thousands,
+  `constraints=` no longer held, without a warning. Only the models with a
+  numeric `by=` or a linear marginal move; an indicator (0 or 1) does not,
+  unless it is 1 on more than 99% of the rows. `lam=0.6 / term.variance_`,
+  read on the fitted term, gives the former penalty.
+- **`ti()`** fits next to a constrained spline; it raised `IndexError`.
+- **`f()` accepts any codes.** The levels were cut into equal bins of the
+  range of the codes (also in pyGAM): with 0, 1, 2 and 10, the first three
+  categories shared one effect, without a warning. `predict` now refuses
+  a category that the fit has not seen, even between two known codes.
+- **p-values of correlated terms.** A term that the others predicted at 92%
+  or more was reported at 1.0: a slope per year, or two features with a
+  correlation of 0.96. Only an exact combination of the other terms is
+  now untestable.
+- **Cyclic splines** (`basis="cp"`): the penalty goes around the circle. It
+  tied the first coefficients to the wrong ones (also in pyGAM), so the
+  fit depended on where the circle is cut.
+- **`sample`** no longer adds a jitter of 1.5e-8 to every variance: with a
+  year as linear feature, its draws were 13 times too wide.
+- **`load`** raises `FileNotFoundError` on a missing file; it used to say
+  "not a valid archive".
+- **`save`** leaves the existing archive alone when it fails: it used to
+  empty it first.
+- **Breaking**: the coefficient covariance behind `statistics_["cov"]`,
+  `se` and the confidence/prediction intervals is now the **Bayesian
+  posterior variance** `(X'WX + S)^-1 scale^2`, as in mgcv (Wood 2006
+  section 4.8) - the frequentist sandwich left out the smoothing bias
+  and undercovered at nominal 95% wherever the penalty bites. Every
+  interval bound moves. A direction that only a numerical load holds, such
+  as the level of a constrained spline against the intercept, is held fixed.
+  The p-values keep the frequentist Wald statistic (validated against exact
+  OLS at `lam=0` and against the mgcv oracle at matched edof). A model saved
+  before this change keeps its former intervals: refit it to get the new
+  ones.
+- **The credit-default figure** of the documentation showed one term alone,
+  without the intercept, under the label "default probability": 76% at a
+  balance of $1,000, where the model predicts less than 1%. It now shows
+  predicted probabilities. Every effect is drawn with its 95% band.
+- **`s()`, `f()`, `l()`, `te()` and `ti()`** show their parameters in the API
+  reference and in editors, which read the source: their docstrings were
+  put together at import time.
+- **`TGAM`** alternates the scale and the mean for up to 50 passes. It
+  stopped at 10, before settling, and warned on almost every fit.
+- **`fit_fs`** no longer returns a flat model when `y` is tiny (around
+  1e-6): the threshold under which a term counts as flat was absolute. So was
+  the stopping rule of `TGAM`, and its scale was 7% too large there.
 - **p-values** of a term are now right when two other terms are confounded
   with each other (`s(0) + l(0) + s(1)`): a pseudo-inverse let rounding
   decide the rank. 6 of 289 random test models were wrong by more than 0.01,
@@ -21,8 +81,9 @@ fixtures.
 - **`gridsearch(constraints=[...])`** no longer drops the constrained
   candidates without a warning, and a refit after
   `set_params(constraints=...)` no longer raises `ValueError`.
-- The minimum versions are now **SciPy 1.15** and NumPy 1.23.5. SciPy 1.11
+- The minimum versions are now **SciPy 1.15** and **NumPy 1.24**. SciPy 1.11
   was accepted but could not fit any model, and 1.12 to 1.14 failed on some.
+  NumPy 1.23.5 multiplies matrices wrongly on recent Xeons.
 - **Standard errors** are now `0.0` instead of `NaN` when an exactly
   confounded coefficient's variance rounds to a negative value (about one
   fit in two of `s(0) + l(0)` at λ ≥ 10 on the reference host).
@@ -38,6 +99,19 @@ fixtures.
 
 ### Changed
 
+- **Breaking**: Linux (x86_64, arm64) is the only supported platform; the
+  binary wheels, with the C kernels, ship for it alone.
+- Importing origam without its C kernels warns that the NumPy ones, which
+  are slower, take over. `ORIGAM_DISABLE_NATIVE=1` chooses them silently.
+- `predict` keeps what does not depend on `X` from one call to the next: a
+  row at a time, a model of 8 splines is about five times faster.
+- `summary()` prints a table of 79 columns instead of 106: a terminal or a
+  notebook no longer folds it. The statistics do not move. To read them from
+  a program, use `summary(return_dict=True)`.
+- **The comparison with pyGAM** measures one commit on five GitHub runners,
+  when a maintainer starts it, and gives the median and the range. It ran
+  after the merges, on one runner each time: its numbers followed the
+  processor more than the code.
 - `gridsearch` computes the full statistics of the winner only, and
   `fit_fs`, `TGAM`, `ZeroInflatedPoissonGAM` and `fit_quantile` evaluate the
   basis once for all their refits. With `n_jobs`, every candidate now starts
@@ -49,23 +123,21 @@ fixtures.
   rung still builds a dense `mm` locally). A callback reading them must
   switch to `design.gram(...)` / `design.dot(...)` (the model matrix is
   still available via `lpmatrix` for prediction-side needs).
-- The documentation build is now **warning-budget-gated**: the numpydoc
-  corrections across `terms`, `origam`, `distributions` and `callbacks`
-  (the empty/`None` parameter sections, the stale `**kwargs` name in
-  `gridsearch`, the 2-space continuations, the mis-documented parameter
-  lists) took the content warnings to zero; the remaining 147 are
-  nbconvert-template divs emitted while converting the quick-start
-  notebook (an upstream artifact), and the CI fails on any new warning.
+- The documentation build is now **strict**: any warning fails the CI. The
+  numpydoc corrections across `terms`, `origam`, `distributions` and
+  `callbacks` (the empty/`None` parameter sections, the stale `**kwargs`
+  name in `gridsearch`, the 2-space continuations, the mis-documented
+  parameter lists) took the content warnings to zero.
 - **Breaking**: the distribution and the import name are now
   **`origam`** (they were `pygam` — upstream's own name, so installing
   the fork shadowed upstream's PyPI distribution). `import origam`
   replaces `import pygam`; no `pygam` alias is kept. References to the
   upstream pyGAM project are unchanged.
-- The documentation stack is now **mkdocs-material** (replacing
-  Sphinx): a fresh home, a usage guide, an examples page, and the API
-  reference rendered from the numpydoc docstrings by mkdocstrings; the
-  quick-start notebook renders via mkdocs-jupyter; the site deploys to
-  GitHub Pages on push to `main`. The examples are rebuilt from the bundled
+- The documentation is now built by **Zensical** (replacing Sphinx), the
+  successor of mkdocs-material: a fresh home, a usage guide, an examples
+  page, and the API reference rendered from the numpydoc docstrings by
+  mkdocstrings; the quick start is a notebook; the site deploys to GitHub
+  Pages on push to `main`. The examples are rebuilt from the bundled
   datasets (wage, credit default, Chicago pollution-mortality)
   with matplotlib graphs; all previous-package images, the gen_imgs
   generator and its tests are removed. The tour notebook is retired:
@@ -96,7 +168,7 @@ fixtures.
   content removed; the documentation site uses the new logo; two unreferenced
   images removed.
 - The README becomes a reader-facing landing page: a "What is a GAM?"
-  explainer with the model equation and a mermaid overview, a "Why
+  explainer with the model equation and an ASCII flow diagram, a "Why
   origam?" capability list, and a quick start whose fit is shown in a
   figure. The examples sit behind a summary table and a collapsed
   accordion, each with a new fit-quality figure written by the example
@@ -105,10 +177,12 @@ fixtures.
   over time); the raw `summary()` output (fit statistics, per-term
   p-values, the p-value caveat) lives on the documentation site's
   examples page, keeping the README light. The performance summary
-  returns to the main body; the detailed benchmarks stay in the
-  collapsed pyGAM heritage block next to the CI tracking, whose
-  recorded numbers are unchanged and whose CI-owned benchmarks block
-  is preserved byte-identical.
+  returns to the main body, driven by the CI-tracked measurements: a
+  chart regenerated from docs/benchmarks.csv at every merge, with the
+  detailed benchmarks, the CI tracking block and the benchmark
+  methodology living in docs/benchmarks.md, whose recorded numbers are
+  unchanged and whose CI-owned benchmarks block is preserved
+  byte-identical.
 
 ### Fixed
 
