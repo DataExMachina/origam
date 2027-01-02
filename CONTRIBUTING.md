@@ -47,6 +47,24 @@ Lint before submitting:
 uvx ruff check origam
 ```
 
+## Speed
+
+Every pull request that changes the code is timed against its base, on one
+machine and in turns. The table is in the summary of the `Speed` check, which
+fails when an operation takes 25% more time or 10% more memory: fix it, or say
+in the pull request why it is worth it.
+
+To do the same on your machine, with the base in another worktree:
+
+```
+git worktree add --detach ../before main
+uv sync --locked --project ../before
+OPENBLAS_NUM_THREADS=1 .venv/bin/python benchmarks/compare_versions.py ../before/.venv/bin/python .venv/bin/python
+```
+
+The comparison with pyGAM is another measurement, which a maintainer starts:
+see [docs/benchmarks.md](docs/benchmarks.md).
+
 ## Documentation
 
 Zensical builds the site from `mkdocs.yml` and `docs/`:
