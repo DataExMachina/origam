@@ -137,7 +137,8 @@ origam has two interchangeable sets of kernels, and both are measured:
 **origam-C**, compiled at the installation, and **origam-NumPy**, the
 pure-NumPy twins that take over without a compiler. The
 [benchmark report](docs/benchmarks.md) has the method, and the same table for
-`gridsearch`, `predict` and `confidence_intervals`.
+`gridsearch`, `predict` and `confidence_intervals`. Every pull request that
+changes the code is also timed against the version before it.
 
 Results depend on dataset size, model configuration, hardware and numerical
 libraries: these figures are measurements of specific workloads, not

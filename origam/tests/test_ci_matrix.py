@@ -20,6 +20,7 @@ except ModuleNotFoundError:  # installed trees without the dev extras
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
 WHEELS = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "pypi.yml"
 DOCS = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "docs.yml"
+SPEED = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "speed.yml"
 BENCHMARKS = (
     Path(__file__).resolve().parents[2] / ".github" / "workflows" / "benchmarks.yml"
 )
@@ -94,6 +95,24 @@ def test_the_benchmark_starts_by_hand():
     assert checkout["with"]["persist-credentials"] is False
     assert not any("pip" in step.get("run", "") for step in publish["steps"])
     assert not any("uv" in step.get("run", "").split() for step in publish["steps"])
+
+
+def test_the_speed_check_times_both_versions_on_one_machine():
+    """Two runners differ more than two versions of origam do. The base of the
+    pull request is the first parent of the commit that GitHub checks out. The
+    job starts on every pull request, and ends at once when the code does not
+    change: a path filter would leave a required check waiting for ever."""
+    workflow = _load_workflow(SPEED)
+    on = workflow.get("on", workflow.get(True))
+    assert on == {"pull_request": None}
+    assert workflow["permissions"] == {"contents": "read"}
+    (job,) = workflow["jobs"].values()
+    assert "strategy" not in job and "permissions" not in job
+    checkout = job["steps"][0]
+    assert checkout["with"] == {"fetch-depth": 2, "persist-credentials": False}
+    commands = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "git worktree add ../before HEAD^1" in commands
+    assert "benchmarks/compare_versions.py" in commands
 
 
 def test_every_pull_request_is_checked():
