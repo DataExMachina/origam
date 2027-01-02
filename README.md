@@ -120,20 +120,17 @@ The `fit` operation, timed on the same data and the same machine for origam
 and `pygam==0.12.0`:
 
 <!-- performance:start -->
-Every cell is pyGAM divided by origam - above 1×, origam is the
-faster (resp. leaner) side. Timing = best of 3 wall clock; memory =
-Python/NumPy tracked peak allocated memory (`tracemalloc`, not
-total process RSS). `OPENBLAS_NUM_THREADS=1`,
-pyGAM 0.12.0, at merge 2026-12-30 01f1ec5. Full history:
-`docs/benchmarks.csv`; the per-operation detail lives in
-[docs/benchmarks.md](docs/benchmarks.md).
+origam at `61ae752` against pyGAM 0.12.0, measured on 2027-01-02 on 5 GitHub
+runners. Each value is pyGAM divided by origam: above 1×, origam is faster, or
+needs less memory. It is the median of the runners, with their range in
+parentheses when they differ.
 
 | Model | Samples | origam-NumPy speed-up | origam-C speed-up | origam-NumPy memory saving | origam-C memory saving |
-|---|---|---|---|---|---|
-| Linear | 10k | 5.075× | 7.077× | 9.932× | 13.525× |
-| Linear | 100k | 14.955× | 35.268× | 20.155× | 20.154× |
-| Logistic | 100k | 9.967× | 31.221× | 18.289× | 18.287× |
-| Poisson | 100k | 9.868× | 36.953× | 18.991× | 18.99× |
+| --- | --- | --- | --- | --- | --- |
+| Linear | 10k | 5.5× (4.8–⁠6.8) | 7.2× (6–⁠8.9) | 9.9× | 13× |
+| Linear | 100k | 14× (14–⁠18) | 37× (33–⁠41) | 20× | 20× |
+| Poisson | 100k | 10× (9.9–⁠14) | 38× (34–⁠44) | 19× | 19× |
+| Logistic | 100k | 9.6× (9.1–⁠13) | 31× (27–⁠36) | 18× | 18× |
 <!-- performance:end -->
 
 origam has two interchangeable sets of kernels, and both are measured:
