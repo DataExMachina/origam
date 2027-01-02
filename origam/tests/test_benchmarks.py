@@ -4,6 +4,7 @@ The harness is dev tooling under benchmarks/; these tests pin its
 structure so later M3 tasks can rely on its output shape.
 """
 
+import csv
 import json
 import sys
 from pathlib import Path
@@ -265,6 +266,29 @@ def test_publish_rewrites_the_blocks_and_nothing_else(tmp_path):
     assert "### Predict" in report.read_text(encoding="utf-8")
     assert "###" not in homepage.read_text(encoding="utf-8")  # the fit alone
     assert len((tmp_path / "benchmarks.csv").read_text().splitlines()) == 1 + 3 * 2
+
+
+def test_the_published_figures_come_from_one_run():
+    """publish writes the README, the report and the CSV together. A hand edit,
+    or one side of a merge conflict, would show two runs as one."""
+    root = compare_pygam.HERE.parent
+    blocks = []
+    for path, name in (
+        ("README.md", "performance"),
+        ("docs/benchmarks.md", "benchmarks"),
+    ):
+        text = (root / path).read_text(encoding="utf-8")
+        block = text.split(f"<!-- {name}:start -->\n")[1]
+        blocks.append(block.split(f"\n<!-- {name}:end -->")[0])
+    homepage, report = blocks
+    with open(root / "docs" / "benchmarks.csv", newline="") as fh:
+        runs = {(row["commit"], row["date"]) for row in csv.DictReader(fh)}
+    assert len(runs) == 1
+    ((commit, date),) = runs
+    # what: the commit, the date, the version of pyGAM, the number of machines
+    what, table = homepage.split("\n\n")
+    assert f"`{commit}`" in what and date in what
+    assert report.startswith(what) and table in report
 
 
 def test_measure_gives_each_side_its_own_interpreter(monkeypatch):
