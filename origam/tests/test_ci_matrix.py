@@ -19,6 +19,7 @@ except ModuleNotFoundError:  # installed trees without the dev extras
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
 WHEELS = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "pypi.yml"
+DOCS = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "docs.yml"
 
 
 def _load_workflow(path):
@@ -70,12 +71,26 @@ def test_docs_only_pushes_skip_ci_and_benchmarks():
     )
     on_ci = ci.get("on", ci.get(True))
     assert set(on_ci["push"].get("paths-ignore", [])) == ignore
-    assert "paths-ignore" not in on_ci["pull_request"]
+    assert "paths-ignore" not in (on_ci["pull_request"] or {})
     benchmarks = _load_workflow(
         Path(__file__).resolve().parents[2] / ".github" / "workflows" / "benchmarks.yml"
     )
     on_bench = benchmarks.get("on", benchmarks.get(True))
     assert set(on_bench["push"].get("paths-ignore", [])) == ignore
+
+
+def test_every_pull_request_is_checked():
+    """A pull request stacked on another one is not based on main: with a
+    filter on the base it had no check at all (PR #85), and its documentation
+    was first built after the merge. Only main is deployed, and no pull
+    request may cancel that deployment."""
+    for path in (WORKFLOW, DOCS):
+        workflow = _load_workflow(path)
+        on = workflow.get("on", workflow.get(True))
+        assert "pull_request" in on, path.name
+        assert "branches" not in (on["pull_request"] or {}), path.name
+    assert workflow["concurrency"]["group"] == "docs-${{ github.ref }}"
+    assert workflow["jobs"]["deploy"]["if"] == "github.ref == 'refs/heads/main'"
 
 
 def test_wheel_matrix():
