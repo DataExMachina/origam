@@ -23,6 +23,8 @@ SCRIPTS = (
     "wage_gam",
     "default_gam",
     "chicago_gam",
+    "sklearn_classification",
+    "sklearn_pipeline",
 )
 reference = Path(__file__).resolve().parents[1] / "docs" / "figures"
 examples = Path("examples").resolve()
