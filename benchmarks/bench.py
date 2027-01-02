@@ -3,7 +3,8 @@
 Measures wall time (best of N repeats) and peak allocated memory
 (tracemalloc, single pass) for representative fit / gridsearch /
 confidence_intervals workloads. Every M3 optimization task verifies
-against the numbers recorded in docs/benchmarks-baseline.md.
+against the numbers asserted in the test docstrings (test_sparse_core,
+test_gridsearch_memory).
 
 Run:  uv run --no-sync python benchmarks/bench.py [--json out.json]
       [--scenario linear_8x20_n1e5 ...] [--repeats 1] [--quick]

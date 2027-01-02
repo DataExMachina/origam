@@ -1,8 +1,7 @@
 """Parallel gridsearch tests (M3-04, #406, #124).
 
-Timing speedups are recorded in docs/benchmarks-baseline.md, not
-asserted here; tests pin deterministic equivalence with the sequential
-path.
+Timing speedups are not asserted here; tests pin deterministic
+equivalence with the sequential path.
 """
 
 import sys
