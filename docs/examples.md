@@ -1,8 +1,8 @@
 # Examples
 
 Three real datasets, three model families. Each example fits a model and
-then *reads* it: the effect of every feature is a curve, drawn with its
-margin of error.
+then *reads* it: the plots show what the features do, with a margin of
+error.
 
 | Example | Dataset | Task | Model | n |
 |---|---|---|---|---|

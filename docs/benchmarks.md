@@ -75,9 +75,10 @@ The processors: AMD EPYC 9V74 (3), AMD EPYC 7763 (1), Intel Xeon 6973P-C (1).
   origam-C, compiled at the installation, and origam-NumPy, the
   pure-NumPy twins that take over without a compiler.
 - **Machines**: a speed-up depends on the processor, and GitHub gives
-  one or another. A run therefore measures one commit on five runners.
-  Compare the ratios, not the times, and expect other ratios on your
-  hardware.
+  one or another. A run therefore measures one commit on five runners,
+  and each value is the median of their five ratios. The memory does not
+  change with the processor, so it has no range. Compare the ratios, not
+  the times, and expect other ratios on your hardware.
 
 ## From one version to the next
 

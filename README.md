@@ -6,11 +6,11 @@
 </picture>
 
 **Generalized Additive Models in Python: the flexibility of machine learning
-with the interpretability of a straight line.**
+with the interpretability of a linear model.**
 
-A Generalized Additive Model (GAM) learns one smooth curve per feature and
-adds them up. It bends where the data bend, and you can still read, plot and
-explain what each feature does.
+A Generalized Additive Model (GAM) learns one effect per feature, usually a
+smooth curve, and adds them up. It bends where the data bend, and you can still
+read, plot and explain what each feature does.
 
 [Documentation](https://dataexmachina.github.io/origam/) ·
 [Quick start](https://dataexmachina.github.io/origam/notebooks/quick_start/) ·
@@ -24,8 +24,8 @@ explain what each feature does.
   <img src="docs/figures/linear_vs_gam.png" alt="A straight line misses a curved effect, with an R² of 0.25; a GAM follows it, with an R² of 0.97">
 </picture>
 
-*The same data, two models. The straight line explains a quarter of the
-variation; the GAM finds the true effect.*
+*The same simulated data, two models. The straight line explains a quarter of
+the variation; the GAM finds the true effect.*
 
 ## Install
 
@@ -64,9 +64,9 @@ With no hint about the sine, the fit finds its shape, and says how sure it is.
 
 ## How it works
 
-Each feature goes through its own curve. The curves are added up, and the
-inverse of the link function turns the sum into a prediction. Here, a model of
-the wage:
+Each feature has its own piece: a curve for a number, steps for a category. The
+pieces are added up, and the inverse of the link function turns the sum into a
+prediction. Here, a model of the wage:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/images/gam-additive-dark.svg">

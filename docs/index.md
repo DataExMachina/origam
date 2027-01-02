@@ -1,16 +1,16 @@
 # origam
 
 **Generalized Additive Models in Python: the flexibility of machine
-learning with the interpretability of a straight line.**
+learning with the interpretability of a linear model.**
 
-A Generalized Additive Model (GAM) learns one smooth curve per feature and
-adds them up. It bends where the data bend, and you can still read, plot and
-explain what each feature does.
+A Generalized Additive Model (GAM) learns one effect per feature, usually a
+smooth curve, and adds them up. It bends where the data bend, and you can still
+read, plot and explain what each feature does.
 
 ![A straight line misses a curved effect, with an R² of 0.25; a GAM follows it, with an R² of 0.97](figures/linear_vs_gam.png)
 
-*The same data, two models. The straight line explains a quarter of the
-variation; the GAM finds the true effect.*
+*The same simulated data, two models. The straight line explains a quarter of
+the variation; the GAM finds the true effect.*
 
 [Quick start](notebooks/quick_start.ipynb){ .md-button .md-button--primary }
 [Why GAMs?](why-gams.md){ .md-button }
@@ -49,16 +49,15 @@ With no hint about the sine, the fit finds its shape, and says how sure it is.
 
 ## How it works
 
-Each feature goes through its own curve. The curves are added up, and the
-inverse of the link function turns the sum into a prediction. Here, a model
-of the wage:
+Each feature has its own piece: a curve for a number, steps for a category.
+The pieces are added up, and the inverse of the link function turns the sum
+into a prediction. Here, a model of the wage:
 
 ![A GAM of the wage: a base level, plus a slow rise for the year, a hump for the age and steps for the education; the pieces are added up, then the inverse link gives the prediction](figures/gam-additive.excalidraw.svg)
 
 Because the pieces stay separate, you can plot any of them and read how the
-model uses that feature: this is its partial dependence. The page
-[Why GAMs?](why-gams.md) makes the full case, equation included, and says when
-to reach for something else.
+model uses that feature. The page [Why GAMs?](why-gams.md) makes the full case,
+equation included, and says when to reach for something else.
 
 ## What is in origam
 

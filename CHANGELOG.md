@@ -153,39 +153,12 @@ fixtures.
   reached EOL in October 2026). 3.15 is supported on scipy
   `>=1.17,<1.19` via a python-version marker split; 3.11–3.14 stay on
   the tested scipy 1.16.x.
-- The README gained an origam-vs-pyGAM comparison: a feature table
-  (solver, statistics, terms, the sklearn contract, offsets, save/load)
-  and a measured performance table (upstream 0.12.0 vs origam 1.0.0 on
-  identical workloads — after the M9 acceleration series, fits and
-  gridsearches run 16–24× faster with a ~20× smaller peak memory, after
-  launching 2–2.4× slower at the rewrite's first release; crash-free
-  statistics throughout); pyGAM moved to
-  reference 1. The README gained a quick start; the changelog's issue
-  references now link to the
-  upstream repository (`[dswah/pyGAM#NNN](https://github.com/dswah/pyGAM/issues/NNN)`); a GitHub Pages workflow
-  builds and deploys the documentation site on push to `main`; the
-  documentation index states the fork and the repository install.
-- The README now documents the fork: the origam logo, installation from
-  the repository (the package still installs and imports as `origam`),
-  the upstream pyGAM attribution and links, and the stale upstream-only
-  content removed; the documentation site uses the new logo; two unreferenced
-  images removed.
-- The README becomes a reader-facing landing page: a "What is a GAM?"
-  explainer with the model equation and an ASCII flow diagram, a "Why
-  origam?" capability list, and a quick start whose fit is shown in a
-  figure. The examples sit behind a summary table and a collapsed
-  accordion, each with a new fit-quality figure written by the example
-  scripts (decile-binned predicted vs observed wages, estimated
-  probability density by class, observed vs fitted daily deaths
-  over time); the raw `summary()` output (fit statistics, per-term
-  p-values, the p-value caveat) lives on the documentation site's
-  examples page, keeping the README light. The performance summary
-  returns to the main body, driven by the CI-tracked measurements: a
-  chart regenerated from docs/benchmarks.csv at every merge, with the
-  detailed benchmarks, the CI tracking block and the benchmark
-  methodology living in docs/benchmarks.md, whose recorded numbers are
-  unchanged and whose CI-owned benchmarks block is preserved
-  byte-identical.
+- The README is a landing page: what a GAM is, a first model, three examples
+  on real data and the comparison with pyGAM. It states the fork: its logo,
+  its installation from the repository and the attribution to pyGAM. The
+  details are on the documentation site.
+- The changelog's issue references link to the upstream repository
+  (`[dswah/pyGAM#NNN](https://github.com/dswah/pyGAM/issues/NNN)`).
 
 ### Fixed
 
