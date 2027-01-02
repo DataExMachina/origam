@@ -1,0 +1,15 @@
+{
+  "name": "origam-drawings",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "draw": "node render.mjs"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}
