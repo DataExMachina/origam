@@ -170,9 +170,7 @@ def test_legacy_stats_qr_transient_bounded():
     single QR/fit stays under (A/B against test_gridsearch_memory:
     blocked 3/3 crash, one-shot 0/4). The transient is therefore the n×m
     dense design plus the QR's internal/output copies (~3x measured) - the
-    documented F1
-    memory trade-off (docs/benchmarks-baseline.md): stability over the
-    chunked memory win. Measured ~99 MB at n=1e5, m=40 (n*m*8 = 32 MB
+    documented F1 memory trade-off: stability over the chunked memory win. Measured ~99 MB at n=1e5, m=40 (n*m*8 = 32 MB
     dense). The bound below only catches a super-linear (n²) or
     repeated-materialization regression; it accepts the dense transient.
     """

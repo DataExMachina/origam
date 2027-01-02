@@ -1438,7 +1438,7 @@ class GAM(Core, MetaTermMixin):
         # QR/fit stays under the threshold (verified by A/B against
         # test_gridsearch_memory: blocked 3/3 crash, one-shot 0/4). The
         # nxm dense transient is the documented F1 memory trade-off
-        # (docs/benchmarks-baseline.md) - stability over the chunked-QR
+        # (test_sparse_core.py) - stability over the chunked-QR
         # memory win. A fit with chunk_size still streams blocks by
         # necessity and keeps the accumulation.
         return self._stats_from_blocks([WB.toarray()], m, E)
