@@ -140,6 +140,7 @@ done'
   and clarity findings come from review, not self-assessment.
 - **Conventional Commits** (`feat(scope): summary`, `fix:`, `docs:`,
   ...) with the issue reference in the body.
+- Stage files by name, never with `git add -A`.
 - **Never force-push, rewrite history, or bypass hooks or signing.**
 - **Never push** unless the maintainer asks in the current
   instruction; `main` stays local until then.
