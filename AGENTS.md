@@ -123,6 +123,9 @@ done'
   (`benchmarks/compare_pygam.py`), which a maintainer starts by hand.
   Never hand-edit the delimited blocks or their numbers; performance
   figures come from the ubuntu CI only — never from a macOS run.
+- The check `Speed` times every pull request that changes the code against its
+  base (`benchmarks/compare_versions.py`). When it fails, fix the slowdown or
+  explain it in the pull request. Never raise its limits to make it pass.
 - `origam/tests/golden_harness.py` verifies committed npz archives. The
   archives are **reproduced, not regenerated**: when a change moves
   semantics, encode it in the scenario (e.g. the `lam` compensations in

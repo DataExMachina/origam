@@ -112,6 +112,9 @@ fixtures.
   when a maintainer starts it, and gives the median and the range. It ran
   after the merges, on one runner each time: its numbers followed the
   processor more than the code.
+- Every pull request that changes the code is timed against its base, on one
+  machine and in turns. The check fails when an operation takes 25% more time
+  or 10% more memory.
 - `gridsearch` computes the full statistics of the winner only, and
   `fit_fs`, `TGAM`, `ZeroInflatedPoissonGAM` and `fit_quantile` evaluate the
   basis once for all their refits. With `n_jobs`, every candidate now starts
